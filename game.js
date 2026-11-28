@@ -3558,10 +3558,10 @@ const EXITS = { // area -> () => [{x,y,to,tx,ty}] (state-dependent)
     if (G.save.world.ch >= 3 && (G.save.world.flags.buildStep || 0) >= 3) ex.push({ x: 20, y: 11, to: 'green', tx: 6, ty: 7 });
     return ex;
   },
-  barnIn: () => [G.save.world.flags.stairsBuilt ? { x: 14, y: 5, to: 'oma', tx: 10, ty: 5 } : { x: 14, y: 5, to: 'barnOut', tx: 13, ty: 5 }],
+  barnIn: () => [G.save.world.flags.stairsBuilt ? { x: 14, y: 5, to: 'oma', tx: 5, ty: 5 } : { x: 14, y: 5, to: 'barnOut', tx: 13, ty: 5 }],
   oma: () => {
     const ex = [{ x: 6, y: 7, to: 'barnOut', tx: 18, ty: 5 }];
-    if (G.save.world.flags.stairsBuilt) ex.push({ x: 10, y: 6, to: 'barnIn', tx: 14, ty: 6 });
+    if (G.save.world.flags.stairsBuilt) ex.push({ x: 5, y: 6, to: 'barnIn', tx: 14, ty: 6 });
     return ex;
   },
   green: () => [{ x: 6, y: 8, to: 'barnOut', tx: 20, ty: 11 }],
@@ -3607,6 +3607,7 @@ function npcsFor(a) {
     if (a === 'barnIn' && w.ch === 5) list.push({ id: 'constance', tx: 4, ty: 3, dir: 'down', set: 'constance', name: 'CONSTANCE' });
     if (a === 'barnIn' && w.ch === 10 && w.step === 5) { // the tasting: the pastor at the table, Constance beside Frank — as the book has it
       list.push({ id: 'pastor', tx: 7, ty: 4, dir: 'right', set: 'pastor', name: 'PASTOR' });
+      list.push({ id: 'pastorwife', tx: 7, ty: 5, dir: 'right', set: 'pastorwife', name: "PASTOR'S WIFE" });
       list.push({ id: 'constance', tx: 12, ty: 4, dir: 'left', set: 'constance', name: 'CONSTANCE' });
     }
   }
@@ -4333,7 +4334,7 @@ function repot() {
   // ~55–65%, scaled by the player's mitigation, read at dawn as a number
   if (s.company && !s.company.gone && s.company.n > 0) {
     const c = s.company;
-    const loss = Math.min(c.n, Math.round(c.n * (w.flags.mitAny ? 0.35 : 0.45)));
+    const loss = Math.min(c.n, Math.round(c.n * (w.flags.mitAny ? 0.125 : 0.167)));
     c.n -= loss;
     if (s.germ) s.germ.lost = (s.germ.lost || 0) + loss;
     if (loss > 0) lines.push(F(w.flags.mitAny ? TEXT.planting.companyTollRescued : TEXT.planting.companyToll, { n: loss, left: c.n }));
@@ -5505,8 +5506,8 @@ function drawAreaProps() {
     });
     return;
   }
-  if (area === 'oma' && G.save.world.flags.stairsBuilt) { // the new stairs, in the corner
-    const sx = 10 * TILE - camX, sy = 6 * TILE - camY;
+  if (area === 'oma' && G.save.world.flags.stairsBuilt) { // the new stairs, near the middle of the room (audit fix, Nov 28, 2026)
+    const sx = 5 * TILE - camX, sy = 6 * TILE - camY;
     ctx.fillStyle = '#6b5136'; ctx.fillRect(sx, sy, TILE, TILE);
     ctx.fillStyle = '#8a6f45'; ctx.fillRect(sx, sy + 10, TILE, 3); ctx.fillRect(sx, sy + 5, TILE, 3); ctx.fillRect(sx, sy, TILE, 3);
     ctx.fillStyle = '#c9a86a'; ctx.fillRect(sx, sy, TILE, 1); ctx.fillRect(sx, sy + 5, TILE, 1); ctx.fillRect(sx, sy + 10, TILE, 1); // lit tread edges
@@ -7056,7 +7057,7 @@ function ch2Dawn(ev) {
   if (w.step === 6) {
     // the winter deepens until the tray has had its ten cold days
     if (s.tray.stratDays < 10) { if (s.day < 54) s.day = 54; s.tray.stratDays = 12; }
-    s.tray.ready = true; s.tray.n = 40;
+    s.tray.ready = true; s.tray.n = 96; // the novel's tray: a hundred or so sprouts from 96 seeds (audit fix, Nov 28, 2026)
     w.step = 7; w.flags.frostIn = 2;
     return TEXT.dawns.inTheNightIn;
   }
@@ -8787,7 +8788,7 @@ function ttAct() {
         if (!f.carried) ttTalk('jeremiah');
       }
       else if (w.step === 5) { storageTrip(); ttFlush(); }
-      else if (w.step === 7 && f.frostDone) { let g = 0; while (w.step === 7 && g++ < 45) { potUp(); ttFlush(); } }
+      else if (w.step === 7 && f.frostDone) { let g = 0; while (w.step === 7 && g++ < 110) { potUp(); ttFlush(); } }
       else if (w.step === 8) { signSale(); ttFlush(); }
       break;
     }

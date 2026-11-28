@@ -851,7 +851,7 @@ function findChromium() {
   await page.evaluate(() => window.__hss.advanceDay());
   await dismissDialogue(8);
   s = await S();
-  check('the sprout flood: tray ready, 40 strong', s.tray.ready === true && s.tray.n === 40 && s.world.step === 7, JSON.stringify(s.tray));
+  check('the sprout flood: tray ready, 96 strong', s.tray.ready === true && s.tray.n === 96 && s.world.step === 7, JSON.stringify(s.tray));
   await page.evaluate(() => { window.__hss.potUp(); window.__hss.potUp(); window.__hss.potUp(); });
   await dismissDialogue(12);
   s = await S();
@@ -877,8 +877,8 @@ function findChromium() {
   await page.evaluate(() => { while (G.save.tray.n > 0) potUp(); });
   await dismissDialogue(8);
   s = await S();
-  check('potting complete: the Company stands 40 strong, germ record, six at the window',
-    s.plants.length === 6 && s.company && s.company.n === 40 && s.germ && s.germ.sown === 96 && s.germ.potted === 40 && s.pots.every(p => p.location === 'WINDOW') && s.world.step === 8,
+  check('potting complete: the Company stands 96 strong, germ record, six at the window',
+    s.plants.length === 6 && s.company && s.company.n === 96 && s.germ && s.germ.sown === 96 && s.germ.potted === 96 && s.pots.every(p => p.location === 'WINDOW') && s.world.step === 8,
     'plants=' + s.plants.length + ' company=' + (s.company && s.company.n) + ' step=' + s.world.step);
   await page.evaluate(() => window.__hss.signSale());
   await dismissDialogue(10);
@@ -1053,8 +1053,8 @@ function findChromium() {
   await tap('z'); await page.waitForTimeout(300);
   await dismissDialogue(8);
   // the downstairs stairs share the deliberate door: entry lands at
-  // (10,5), the up-stairs tile is (10,6) — brushing it must not climb
-  await page.evaluate(() => window.__hss.gotoArea('oma', 10, 5));
+  // (5,5), the up-stairs tile is (5,6) — brushing it must not climb
+  await page.evaluate(() => window.__hss.gotoArea('oma', 5, 5));
   await page.keyboard.down('ArrowDown'); await page.waitForTimeout(200); await page.keyboard.up('ArrowDown');
   await page.waitForTimeout(300);
   s = await S();
@@ -1530,11 +1530,11 @@ function findChromium() {
   check('barn exit (facing): Frank turns to the stairs from the landing', s.world.area === 'barnIn' && s.player.dir === 'up', JSON.stringify(s.player));
   await tap('z'); await page.waitForTimeout(300);
   s = await S();
-  check("barn exit (facing): A on the stairs climbs down to Oma's", s.world.area === 'oma' && s.player.x === 10 && s.player.y === 5, 'area=' + s.world.area + ' pos=' + s.player.x + ',' + s.player.y);
+  check("barn exit (facing): A on the stairs climbs down to Oma's", s.world.area === 'oma' && s.player.x === 5 && s.player.y === 5, 'area=' + s.world.area + ' pos=' + s.player.x + ',' + s.player.y);
   // Oma's, both ways: the stairs back up, and the door out
-  await stepOnto(10, 6);
+  await stepOnto(5, 6);
   s = await S();
-  check('downstairs: stepping on the stairs tile does not climb by itself', s.world.area === 'oma' && s.player.x === 10 && s.player.y === 6, 'area=' + s.world.area + ' pos=' + s.player.x + ',' + s.player.y);
+  check('downstairs: stepping on the stairs tile does not climb by itself', s.world.area === 'oma' && s.player.x === 5 && s.player.y === 6, 'area=' + s.world.area + ' pos=' + s.player.x + ',' + s.player.y);
   await tap('z'); await page.waitForTimeout(300);
   s = await S();
   check('downstairs exit: A on the stairs climbs back to the barn', s.world.area === 'barnIn' && s.player.x === 14 && s.player.y === 6, 'area=' + s.world.area + ' pos=' + s.player.x + ',' + s.player.y);
@@ -1674,7 +1674,7 @@ function findChromium() {
   await faceUpAt(14, 6);
   await tap('z'); await page.waitForTimeout(300); await settle();
   s = await S();
-  check("barn on foot (ch5 built): the stairs climb down to Oma's", s.world.area === 'oma' && s.player.x === 10 && s.player.y === 5, 'area=' + s.world.area + ' pos=' + s.player.x + ',' + s.player.y);
+  check("barn on foot (ch5 built): the stairs climb down to Oma's", s.world.area === 'oma' && s.player.x === 5 && s.player.y === 5, 'area=' + s.world.area + ' pos=' + s.player.x + ',' + s.player.y);
   await walkTo(6, 6);
   await walkTo(6, 7); // the downstairs door tile
   await tap('z'); await page.waitForTimeout(300); await settle();
@@ -2473,8 +2473,8 @@ function findChromium() {
   // chapter 6, the field-prep morning: the crisis already weathered
   idx = findSnap(6, 5);
   s = await checkLanding(idx, 'travel ch.6 field prep');
-  check('the crisis toll is the story\u2019s: the Company stands 26, a gift bush in the glass, the vent open',
-    s.company && s.company.n === 26 && s.plants.some(p => p.giftName && p.location === 'GREENHOUSE') && s.field.vent === true,
+  check('the crisis toll is the story\u2019s: the Company stands 84, a gift bush in the glass, the vent open',
+    s.company && s.company.n === 84 && s.plants.some(p => p.giftName && p.location === 'GREENHOUSE') && s.field.vent === true,
     'company=' + (s.company && s.company.n) + ' vent=' + s.field.vent);
   check('travel ch.6 plays out to its card', await finishChapter(6), '');
 
@@ -2819,7 +2819,7 @@ function findChromium() {
               if (as.world.area !== 'oma') throw new Error('built stairs -> ' + as.world.area);
               mark('stairs', true);
               try {
-                await auWalk(10, 6);
+                await auWalk(5, 6);
                 as = await S();
                 if (as.world.area !== 'oma') throw new Error('stepping on oma stairs left by itself');
                 as = await auPressA();
@@ -2834,9 +2834,9 @@ function findChromium() {
               const w = await auWalk(14, 6, 'up');
               if (!w.ok) throw new Error('walk to stairs landing: ' + JSON.stringify(w));
               as = await auPressA();
-              if (as.world.area !== 'oma' || !(as.player.x === 10 && as.player.y === 5)) throw new Error('stairs -> ' + as.world.area + '@' + as.player.x + ',' + as.player.y);
+              if (as.world.area !== 'oma' || !(as.player.x === 5 && as.player.y === 5)) throw new Error('stairs -> ' + as.world.area + '@' + as.player.x + ',' + as.player.y);
               mark('stairs', true);
-              const w2 = await auWalk(10, 6);
+              const w2 = await auWalk(5, 6);
               as = await S();
               if (as.world.area !== 'oma') throw new Error('stepping on oma stairs tile left by itself -> ' + as.world.area);
               as = await auPressA();
@@ -2863,9 +2863,9 @@ function findChromium() {
               as = await S();
               if (!r.ok) throw new Error(r.why);
               if (as.world.area !== 'oma' || !(as.player.x === 6 && as.player.y === 6)) throw new Error('downstairs door -> ' + as.world.area + '@' + as.player.x + ',' + as.player.y);
-              const w2 = await auWalk(10, 6);
+              const w2 = await auWalk(5, 6);
               as = await S();
-              if (!w2.ok || as.world.area !== 'oma') throw new Error('(10,6) without stairs -> ' + as.world.area + ' walk=' + JSON.stringify(w2));
+              if (!w2.ok || as.world.area !== 'oma') throw new Error('(5,6) without stairs -> ' + as.world.area + ' walk=' + JSON.stringify(w2));
               await auWalk(6, 6); await auWalk(6, 7); as = await auPressA();
               if (as.world.area !== 'barnOut' || !(as.player.x === 18 && as.player.y === 5)) throw new Error('oma door -> ' + as.world.area + '@' + as.player.x + ',' + as.player.y);
               mark('omadoor', true);
@@ -3165,6 +3165,10 @@ function findChromium() {
   }
   /* the field row menu (a built list): LEAVE IT last, WATER mid-list */
   await landCF(11, 0);
+  // the landing's dawn may have seeded a lane weed on Frank's tile or
+  // the row's crop tile — pulling it (correctly) pre-empts the menu,
+  // so clear the field's weeds for this scenario (yard weeds stay)
+  await page.evaluate(() => { const sv = __hss.debugSave(); sv.weeds = (sv.weeds || []).filter(w => w.area !== 'field'); __hss.setSave(sv); });
   {
     const st = await S();
     const rn = [4, 5, 6, 7, 8, 9, 10, 11, 12].find(r => (st.rows[r - 1] && (st.rows[r - 1].bushCount || 0) > 0) || st.plants.some(p => p.row === r && !p.memorial && !p.gone));
