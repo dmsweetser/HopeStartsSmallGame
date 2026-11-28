@@ -3188,6 +3188,41 @@ function findChromium() {
     s = await S();
     check('choice fix: the row is watered from the list', s.rows[rn - 1].watered === true, 'row ' + rn + ' watered=' + s.rows[rn - 1].watered);
   }
+  /* tree depth (Daniel's playtest, Nov 28, 2026: 'you render on top of
+     trees when you go behind them'): the canopies now depth-sort with
+     the actors. Sampled from the canvas itself — Frank's cap green and
+     shirt blue are the markers: behind a tree, neither shows at his
+     head/chest; in front, his cap paints over the canopy. */
+  {
+    const pxAt = async (gx, gy) => page.evaluate(([x, y]) => {
+      const c = document.getElementById('game'), g = c.getContext('2d'), S = c.width / 160;
+      const d = g.getImageData(Math.round(x * S), Math.round(y * S), 1, 1).data;
+      return [d[0], d[1], d[2]];
+    }, [gx, gy]);
+    const CAP = [45, 165, 61], SHIRT = [39, 116, 231];
+    const samePx = (a, b) => !!a && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+    const frankPts = () => page.evaluate(() => ({ cap: [player.px - camX + 8, player.py - camY - 5], chest: [player.px - camX + 8, player.py - camY + 6] }));
+    const placeForTree = async (a2, tx, ty) => {
+      await page.evaluate(([a, x, y]) => { window.__hss.gotoArea(a, x, y); player.dir = 'down'; alvin.tx = x + 3; alvin.ty = y; syncPixels(alvin); }, [a2, tx, ty]);
+      await page.waitForTimeout(350);
+    };
+    await placeForTree('yard', 4, 5); // north of the yard tree at (4,6): behind it
+    let pts = await frankPts();
+    const bCap = await pxAt(pts.cap[0], pts.cap[1]), bChest = await pxAt(pts.chest[0], pts.chest[1]);
+    check('tree depth: behind the yard tree, the canopy covers Frank', !samePx(bCap, CAP) && !samePx(bChest, SHIRT), 'cap=' + bCap + ' chest=' + bChest);
+    await placeForTree('yard', 4, 7); // south of it: in front
+    pts = await frankPts();
+    const fCap = await pxAt(pts.cap[0], pts.cap[1]);
+    check('tree depth: in front of the yard tree, Frank covers the canopy', samePx(fCap, CAP), 'cap=' + fCap);
+    await placeForTree('barnOut', 5, 16); // north of the south pine line: behind it
+    pts = await frankPts();
+    const pCap = await pxAt(pts.cap[0], pts.cap[1]);
+    check('tree depth: behind the Berryhill pine line, the canopy covers Frank', !samePx(pCap, CAP), 'cap=' + pCap);
+    await placeForTree('barnOut', 5, 1); // south of the north pine line: in front
+    pts = await frankPts();
+    const pfCap = await pxAt(pts.cap[0], pts.cap[1]);
+    check('tree depth: in front of the pine line, Frank covers the canopy', samePx(pfCap, CAP), 'cap=' + pfCap);
+  }
   /* the wine measures, batch two in ch.10 (7 options, windowed) */
   {
     await landCF(10, 2);

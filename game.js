@@ -5133,6 +5133,7 @@ function renderBerry() {
   camX = Math.round(Math.max(0, Math.min(AW * TILE - VW, player.px + 8 - VW / 2)));
   camY = Math.round(Math.max(0, Math.min(AH * TILE - VH, player.py + 8 - VH / 2)));
   const winter = seasonOf(G.save.day).idx === 3;
+  const treeEnts = []; // canopies depth-sort with the actors (see the 'T' branch)
   const x0 = Math.floor(camX / TILE), y0 = Math.floor(camY / TILE);
   for (let ty = y0; ty <= y0 + 9; ty++) for (let tx = x0; tx <= x0 + 10; tx++) {
     if (tx < 0 || ty < 0 || tx >= AW || ty >= AH) continue;
@@ -5145,10 +5146,16 @@ function renderBerry() {
     if (ch === 'o') t = TILES.flower;
     if (winter && SNOW_TILES[TILEMAP[ch]]) t = SNOW_TILES[TILEMAP[ch]];
     if (t && TILEMAP[ch] !== 'grass') ctx.drawImage(t, sx, sy);
-    if (ch === 'T') { // soft ground shadow, then the canopy anchored bottom-centre on its tile
+    if (ch === 'T') { // soft ground shadow in the tile pass; the canopy itself
+      // joins the depth-sorted actor pass, keyed to its tile row like an
+      // NPC standing there — so a walker BEHIND the tree (feet north of
+      // its base) is overlapped by the canopy, and one in front overlaps
+      // it (Daniel's playtest, Nov 28, 2026: 'you render on top of trees
+      // when you go behind them')
       ctx.fillStyle = 'rgba(30,60,25,0.30)';
       ctx.beginPath(); ctx.ellipse(sx + 10, sy + 14, 20, 4, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.drawImage(winter && SNOW_TREE ? SNOW_TREE : TREE, sx - 16, sy - 40);
+      const timg = winter && SNOW_TREE ? SNOW_TREE : TREE;
+      treeEnts.push({ y: ty * TILE, draw: () => ctx.drawImage(timg, sx - 16, sy - 40) });
     }
     if (ch === 's' && ty >= 13) { // the field: combed soil, waiting for stakes
       ctx.fillStyle = 'rgba(90,58,30,0.35)'; ctx.fillRect(sx, sy + 3, TILE, 1); ctx.fillRect(sx, sy + 10, TILE, 1);
@@ -5271,7 +5278,8 @@ function renderBerry() {
   const spkName = spk && dlg.chars < spk.text.length ? spk.name : null;
   player.talk = spkName === 'FRANK';
   const ents = [];
-  ents.push({ y: constance.py, draw: () => charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET) });
+  for (const t of treeEnts) ents.push(t);
+  ents.push({ y: constance.ty * TILE, draw: () => charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET) });
   for (const n of npcList) ents.push({ y: n.ty * TILE, draw: () => drawNPCFigure(n, n.tx * TILE - camX, n.ty * TILE - camY, spkName === n.name) });
   if (!alvinAway()) ents.push({ y: alvin.py, draw: () => charSprite(alvin, ALVIN_SET) });
   ents.push({ y: player.py, draw: () => charSprite(player, FRANK_SET) });
@@ -7633,6 +7641,7 @@ function renderOverworld() {
   camX = Math.round(Math.max(0, Math.min(AW * TILE - VW, player.px + 8 - VW / 2)));
   camY = Math.round(Math.max(0, Math.min(AH * TILE - VH, player.py + 8 - VH / 2)));
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
+  const treeEnts = []; // canopies depth-sort with the actors (see the 'T' branch)
   const x0 = Math.floor(camX / TILE), y0 = Math.floor(camY / TILE);
   for (let ty = y0; ty <= y0 + 9; ty++) for (let tx = x0; tx <= x0 + 10; tx++) {
     if (tx < 0 || ty < 0 || tx >= AW || ty >= AH) continue;
@@ -7651,14 +7660,20 @@ function renderOverworld() {
     if (ch === 'T') {
       ctx.fillStyle = 'rgba(30,60,25,0.30)'; // the canopy's soft ground shadow
       ctx.beginPath(); ctx.ellipse(sx + 10, sy + 14, 20, 4, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.drawImage(winter && SNOW_TREE ? SNOW_TREE : TREE, sx - 16, sy - 40);
-      // now and then a leaf lets go and spirals down the canopy
-      const lt = (perfNow * 0.22 + tx * 0.37 + ty * 0.11) % 1;
-      if (lt < 0.7) {
-        const lx = Math.round(sx + 8 + Math.sin(lt * 9 + tx) * 9), ly = Math.round(sy - 22 + lt * 34);
-        ctx.fillStyle = lt < 0.35 ? '#54c95e' : '#7ed957';
-        ctx.fillRect(lx, ly, 2, 1); ctx.fillRect(lx, ly + 1, 1, 1);
-      }
+      // the canopy (and its falling leaf) draw in the depth-sorted actor
+      // pass, keyed to the tree's tile row: behind the tree, the canopy
+      // covers you; in front, you cover it (Daniel, Nov 28, 2026)
+      const timg = winter && SNOW_TREE ? SNOW_TREE : TREE;
+      treeEnts.push({ y: ty * TILE, draw: () => {
+        ctx.drawImage(timg, sx - 16, sy - 40);
+        // now and then a leaf lets go and spirals down the canopy
+        const lt = (perfNow * 0.22 + tx * 0.37 + ty * 0.11) % 1;
+        if (lt < 0.7) {
+          const lx = Math.round(sx + 8 + Math.sin(lt * 9 + tx) * 9), ly = Math.round(sy - 22 + lt * 34);
+          ctx.fillStyle = lt < 0.35 ? '#54c95e' : '#7ed957';
+          ctx.fillRect(lx, ly, 2, 1); ctx.fillRect(lx, ly + 1, 1, 1);
+        }
+      } });
     }
     if (ch === 'c') { // chimney smoke: three puffs rising, growing, drifting off
       for (let i = 0; i < 3; i++) {
@@ -7754,7 +7769,8 @@ function renderOverworld() {
   const spkName = spk && dlg.chars < spk.text.length ? spk.name : null;
   player.talk = spkName === 'FRANK';
   const ents = [];
-  ents.push({ y: constance.py, draw: () => { contactShadow(constance.tx * TILE, constance.ty * TILE); charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET); } });
+  for (const t of treeEnts) ents.push(t);
+  ents.push({ y: constance.ty * TILE, draw: () => { contactShadow(constance.tx * TILE, constance.ty * TILE); charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET); } });
   if (G.save.deerPresent && !G.save.deerBeaten) ents.push({ y: DEER_POS.y * TILE, draw: () => { contactShadow(DEER_POS.x * TILE, DEER_POS.y * TILE); const bob = Math.floor(perfNow * 1.5) % 2; ctx.drawImage(DEER_SMALL, DEER_POS.x * TILE - camX, DEER_POS.y * TILE - camY + bob, 16, 16); } });
   ents.push({ y: alvin.py, draw: () => { contactShadow(alvin.px, alvin.py); charSprite(alvin, ALVIN_SET); } });
   ents.push({ y: player.py, draw: () => { contactShadow(player.px, player.py); charSprite(player, FRANK_SET); } });
