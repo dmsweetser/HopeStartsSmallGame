@@ -981,7 +981,9 @@ const G = {
   tiles: null, cols: 0, rows: 0, startTile: { x: 0, y: 0 }, endTile: { x: 0, y: 0 },
   time: 0, titleSel: 0, selIdx: 0, controlsFrom: "title", pauseSel: 0,
   dialogue: null, choice: null, battle: null, battleFx: 0, shop: null,
-  paused: false, registerOpen: false, hasSave: !!localStorage.getItem(SAVE_KEY),
+  paused: false, registerOpen: false, mapOpen: false, intro: null,
+  visited: null, _visCell: -1, _visitedVer: 0,
+  hasSave: !!localStorage.getItem(SAVE_KEY),
   toast: null, areaKey: "", areaToastT: 0,
   // run state (reset by newGame)
   lead: "frank", px: 0, py: 0, face: 1, moving: false, walkPhase: 0,
@@ -1402,6 +1404,7 @@ function saveGame(silent) {
     arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
     restX: G.restX, restY: G.restY, forageDay: G.forageDay,
     wild: G.wildOrder, fullGather: G.fullGatherDone ? 1 : 0,
+    visited: visitedToB64(),
     standsVisited: G.stands.map(s => s.visited),
     endgame: G.endgame ? {
       day: G.endgame.day, totalHarvested: G.endgame.totalHarvested,
@@ -1433,6 +1436,16 @@ function loadGame() {
   G.wildFound = {};
   for (const id of G.wildOrder) G.wildFound[id] = true;
   G.fullGatherDone = !!d.fullGather;
+  // Explored-fog cells for the valley map. Old saves carry none:
+  // migrate by lighting the ground around home and around wherever
+  // the player was standing when the save was made.
+  if (d.visited) visitedFromB64(d.visited);
+  else {
+    ensureVisited();
+    revealAround(G.startTile.x, G.startTile.y, 2);
+    revealAround(Math.floor(G.px / TILE), Math.floor(G.py / TILE), 2);
+  }
+  G._visCell = -1;
   (d.standsVisited || []).forEach((v, i) => { if (G.stands[i]) G.stands[i].visited = v; });
   for (const s of G.sites) s.done = !!G.rescues[s.name];
   if (d.endgame) {
@@ -1481,12 +1494,175 @@ function newGame(lead) {
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
   G.trail = []; G.ax = G.px - 54; G.ay = G.py;
+  G.visited = null; ensureVisited(); G._visCell = -1; // fresh map fog
+  revealAround(Math.floor(G.px / TILE), Math.floor(G.py / TILE), 1);
   G.mode = "play";
   saveGame(true);
   startDialogue(TEXT.leads[lead].intro.slice(), null);
 }
 function toast(text, ms) {
   G.toast = { text: text, until: G.time + (ms || 2600) };
+}
+
+// ---------------- explored fog + the valley map ----------------
+// The pause-menu map tracks where the player has walked on a coarse
+// grid (MAP_CELL tiles per cell). The set lives in memory as a byte
+// array and rides in the save as a base64 bitset (~1 KB).
+const MAP_CELL = 8;
+function mapCellDims() {
+  return { cw: Math.max(1, Math.ceil(G.cols / MAP_CELL)), ch: Math.max(1, Math.ceil(G.rows / MAP_CELL)) };
+}
+function ensureVisited() {
+  if (!G.visited) { const d = mapCellDims(); G.visited = new Uint8Array(d.cw * d.ch); }
+  return G.visited;
+}
+function revealCell(cx, cy) {
+  const d = mapCellDims();
+  if (cx < 0 || cy < 0 || cx >= d.cw || cy >= d.ch) return;
+  const i = cy * d.cw + cx;
+  if (!G.visited[i]) { G.visited[i] = 1; G._visitedVer++; }
+}
+function revealAround(tx, ty, r) {
+  ensureVisited();
+  const cx = Math.floor(tx / MAP_CELL), cy = Math.floor(ty / MAP_CELL);
+  for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) revealCell(x, y);
+}
+function markVisited(tx, ty) {
+  const d = mapCellDims();
+  const c = Math.floor(ty / MAP_CELL) * d.cw + Math.floor(tx / MAP_CELL);
+  if (c === G._visCell) return; // same cell as last frame: nothing new
+  G._visCell = c;
+  revealAround(tx, ty, 1); // your cell and its neighbours
+}
+function visitedToB64() {
+  if (!G.visited) return "";
+  const d = mapCellDims(), n = d.cw * d.ch;
+  const bytes = new Uint8Array(Math.ceil(n / 8));
+  for (let i = 0; i < n; i++) if (G.visited[i]) bytes[i >> 3] |= 1 << (i & 7);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  }
+  return btoa(s);
+}
+function visitedFromB64(b64) {
+  const d = mapCellDims(), n = d.cw * d.ch;
+  const v = new Uint8Array(n);
+  if (b64) {
+    try {
+      const bin = atob(b64);
+      for (let i = 0; i < n; i++) v[i] = ((bin.charCodeAt(i >> 3) || 0) >> (i & 7)) & 1;
+    } catch (e) { /* corrupt fog: start dark, it re-lights as you walk */ }
+  }
+  G.visited = v;
+  G._visitedVer++;
+}
+// The whole valley rendered once from the tile grid (2px per tile),
+// then a fog composite baked over it: unexplored cells go dark. The
+// composite is re-baked only when the visited set changes.
+const MAP_COLORS = {
+  ".": "#3f9e33", "F": "#8a5a30", "M": "#54b843", "R": "#57b846",
+  "C": "#9aa0a4", "W": "#1d5c24", "S": "#6da344", "O": "#2f7d2c",
+  "~": "#2b83f0", "=": "#d9c48f", "-": "#e0c184", "T": "#7a5230",
+};
+let MAP_CANVAS = null, MAP_FOG_CANVAS = null, MAP_FOG_VER = -1;
+function ensureMapCanvas() {
+  if (MAP_CANVAS || !G.tiles) return MAP_CANVAS;
+  const c = document.createElement("canvas");
+  c.width = G.cols * 2; c.height = G.rows * 2;
+  const g = c.getContext("2d");
+  for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) {
+    g.fillStyle = MAP_COLORS[G.tiles[y].charAt(x)] || "#3f9e33";
+    g.fillRect(x * 2, y * 2, 2, 2);
+  }
+  MAP_CANVAS = c;
+  return c;
+}
+function ensureMapFog() {
+  const base = ensureMapCanvas();
+  if (!base) return null;
+  if (MAP_FOG_CANVAS && MAP_FOG_VER === G._visitedVer) return MAP_FOG_CANVAS;
+  const c = document.createElement("canvas");
+  c.width = base.width; c.height = base.height;
+  const g = c.getContext("2d");
+  g.drawImage(base, 0, 0);
+  if (G.visited) {
+    const d = mapCellDims();
+    g.fillStyle = "rgba(7,11,7,0.87)";
+    for (let cy = 0; cy < d.ch; cy++) for (let cx = 0; cx < d.cw; cx++) {
+      if (!G.visited[cy * d.cw + cx]) g.fillRect(cx * MAP_CELL * 2, cy * MAP_CELL * 2, MAP_CELL * 2, MAP_CELL * 2);
+    }
+  }
+  MAP_FOG_CANVAS = c; MAP_FOG_VER = G._visitedVer;
+  return c;
+}
+function mapFitRect(maxW, maxH) { // screen/stage px per tile + extents
+  const s = Math.min(maxW / G.cols, maxH / G.rows);
+  return { s: s, w: G.cols * s, h: G.rows * s };
+}
+function drawMap() {
+  ctx.fillStyle = "#101410"; ctx.fillRect(0, 0, VW, VH);
+  drawText(TEXT.map.heading, VW / 2, 8, 15, "#ffd97a", "center");
+  const fog = ensureMapFog();
+  if (fog) {
+    const fit = mapFitRect(VW - 20, VH - 64);
+    const ox = (VW - fit.w) / 2, oy = (VH - fit.h) / 2 - 6;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fog, ox, oy, fit.w, fit.h);
+    ctx.imageSmoothingEnabled = false;
+    ctx.strokeStyle = "#cdbf9f"; ctx.lineWidth = 1;
+    ctx.strokeRect(ox - 0.5, oy - 0.5, fit.w + 1, fit.h + 1);
+    const MX = tx => ox + tx * fit.s, MY = ty => oy + ty * fit.s;
+    // area names: context that shows even over the fog, kept faint
+    const label = (tx, ty, str, size) => {
+      ctx.globalAlpha = 0.62;
+      drawText(str, MX(tx) + 1, MY(ty) + 1, size || 11, "#0c140a", "center");
+      drawText(str, MX(tx), MY(ty), size || 11, "#f2ead8", "center");
+      ctx.globalAlpha = 1;
+    };
+    label(712, 168, TEXT.areas.deerbrook);
+    label(430, 52, TEXT.areas.towpath);
+    label(520, 336, TEXT.areas.flats);
+    label(348, 352, TEXT.areas.fields);
+    label(242, 322, TEXT.areas.crossing);
+    label(108, 352, TEXT.areas.berryhill);
+    // home + barn markers: little drawn glyphs, always visible
+    const glyph = (tx, ty, body, roof, str) => {
+      const x = MX(tx), y = MY(ty);
+      ctx.fillStyle = roof;
+      ctx.beginPath(); ctx.moveTo(x - 6, y - 2); ctx.lineTo(x, y - 8); ctx.lineTo(x + 6, y - 2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = body; ctx.fillRect(x - 4.5, y - 2, 9, 7);
+      ctx.strokeStyle = "#141a10"; ctx.lineWidth = 1; ctx.strokeRect(x - 4.5, y - 2, 9, 7);
+      ctx.globalAlpha = 0.85;
+      drawText(str, x + 9, y - 5, 9, "#f2ead8");
+      ctx.globalAlpha = 1;
+    };
+    if (G.houseTile) glyph(G.houseTile.x + 2, G.houseTile.y + 2, "#f0e4c8", "#9c5133", TEXT.map.house);
+    if (G.barnTile) glyph(G.barnTile.x + 2, G.barnTile.y + 1, "#a33327", "#7c7c84", TEXT.areas.barn);
+    // stands appear once visited; rescued plants as berry dots
+    for (const s of G.stands) {
+      if (!s.visited) continue;
+      const x = MX(s.x + 1), y = MY(s.y);
+      ctx.fillStyle = "#e8c832"; ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+      ctx.strokeStyle = "#141a10"; ctx.lineWidth = 1; ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
+    }
+    for (const s of G.sites) {
+      if (!s.done) continue;
+      ctx.fillStyle = "#7a5fd0";
+      ctx.beginPath(); ctx.arc(MX(s.x), MY(s.y), 2.6, 0, 7); ctx.fill();
+    }
+    // you are here (blinking)
+    if (((G.time / 450) | 0) % 2 === 0) {
+      const pt = playerTile();
+      const x = MX(pt.x), y = MY(pt.y);
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.stroke();
+      ctx.fillStyle = "#4a3a8e";
+      ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
+      drawText(TEXT.map.you, x, y - 15, 9, "#ffffff", "center");
+    }
+  }
+  drawText(TEXT.map.legend, VW / 2, VH - 22, 10, "#cdbf9f", "center");
 }
 
 // ---------------- dialogue & choice ----------------
@@ -1678,6 +1854,7 @@ function updatePlay(dt) {
     G.areaKey = ak;
     if (G.playtime > 2) { G.areaToastT = G.time + 2400; }
   }
+  markVisited(pt.x, pt.y); // light the map fog around wherever you walk
   // boss triggers (westward crossings)
   const tx = Math.floor(G.px / TILE);
   if (!G.bosses.stag && prevTx > 245 && tx <= 245) {
@@ -2708,13 +2885,388 @@ function doWine() {
   }
 }
 
+// ---------------- intro cutscene ----------------
+// Plays once per NEW GAME, between the title and character select:
+// the drive home, the idea, the seedlings, the scattering. A step
+// list of {scene, lines, minT}: dialogue advances on confirm like
+// normal dialogue; when a step's lines run out, the scene plays on
+// silently until minT, then the next step begins. B / Esc skips the
+// whole thing at any moment. All animation is a pure function of
+// the step clock, so nothing here can get stuck.
+let INTRO_STEPS = null;
+function startIntro() {
+  const T = TEXT.intro;
+  INTRO_STEPS = [
+    { scene: "drive", lines: T.drive, minT: 5 },
+    { scene: "idea", lines: T.idea, minT: 5, card: "last", cardText: T.startsSmall },
+    { scene: "home", lines: T.home, minT: 8 },
+    { scene: "weeks", lines: T.weeks, minT: 3.5, card: "timed", cardText: T.weeksCard },
+    { scene: "scatter", lines: T.scatter, minT: 8 },
+    { scene: "map", lines: T.map, minT: 4.5 },
+  ];
+  G.intro = { step: 0, t: 0, line: 0, chars: 0, tail: 0 };
+  G.mode = "intro";
+}
+function endIntro() {
+  G.intro = null;
+  G.mode = "select";
+  G.selIdx = 0;
+}
+function updateIntro(dt) {
+  const I = G.intro;
+  if (!I || !INTRO_STEPS) { endIntro(); return; }
+  if (Input.back()) { endIntro(); return; } // B / Esc skips, any time
+  I.t += dt;
+  const st = INTRO_STEPS[I.step];
+  if (I.line < st.lines.length) {
+    I.chars += dt * 55;
+    if (Input.confirm()) {
+      const line = st.lines[I.line];
+      if (I.chars < line.length) I.chars = line.length;
+      else { I.line++; I.chars = 0; }
+    }
+  } else if (I.t >= st.minT) {
+    I.tail += dt;
+    if (I.tail > 0.7) {
+      I.step++; I.t = 0; I.line = 0; I.chars = 0; I.tail = 0;
+      if (I.step >= INTRO_STEPS.length) { endIntro(); return; }
+    }
+  }
+}
+function seg(t, a, b) { return clamp((t - a) / (b - a), 0, 1); }
+function easeOutBack(p) {
+  const c = 1.70158;
+  return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
+}
+// -- scene 1/2 backdrop: golden-hour roadside with vineyard rows --
+function drawVineBand(y, s, off) {
+  const v = stageView();
+  const spacing = 52 * s;
+  const shift = ((off % spacing) + spacing) % spacing;
+  ctx.fillStyle = "#5d3a1e";
+  ctx.fillRect(v.x0 - 4, y - 24 * s, v.x1 - v.x0 + 8, 1.6 * s); // the wire
+  for (let x = v.x0 - spacing - shift; x < v.x1 + spacing; x += spacing) {
+    ctx.fillRect(x, y - 27 * s, 3 * s, 27 * s); // post
+    ctx.fillRect(x - 8 * s, y - 23 * s, 19 * s, 2 * s); // crossbar
+    ctx.fillStyle = "#2f7d33";
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath(); ctx.arc(x + (k + 0.6) * spacing / 3, y - 26 * s, 7.5 * s, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = "#55a83e";
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath(); ctx.arc(x + (k + 0.45) * spacing / 3, y - 29 * s, 4 * s, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = "#5d3a1e";
+  }
+}
+function drawIntroWheel(x, y, r, ang) {
+  ctx.fillStyle = "#26221e";
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#8f959c"; ctx.lineWidth = 2;
+  for (let k = 0; k < 3; k++) {
+    const a = ang + k * Math.PI / 3;
+    ctx.beginPath();
+    ctx.moveTo(x - Math.cos(a) * r * 0.78, y - Math.sin(a) * r * 0.78);
+    ctx.lineTo(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#c9ccd4";
+  ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill();
+}
+function drawIntroTruck(x, groundY, wheelAng, bob) {
+  const y = groundY - (bob || 0);
+  ctx.fillStyle = "rgba(30,45,25,0.25)";
+  ctx.fillRect(x - 62, groundY + 2, 130, 4); // shadow stays on the road
+  ctx.fillStyle = "#8a3b2a"; // deep red-brown, silhouette-simple
+  ctx.fillRect(x - 60, y - 34, 122, 20); // body band
+  ctx.fillRect(x - 60, y - 41, 46, 8); // bed wall
+  ctx.fillStyle = "#a85f32"; // two pots riding in the bed
+  ctx.fillRect(x - 54, y - 49, 10, 9); ctx.fillRect(x - 40, y - 49, 10, 9);
+  ctx.fillStyle = "#3e7d33";
+  ctx.beginPath(); ctx.arc(x - 49, y - 50, 4, 0, 7); ctx.arc(x - 35, y - 50, 4, 0, 7); ctx.fill();
+  ctx.fillStyle = "#8a3b2a";
+  ctx.fillRect(x + 16, y - 56, 46, 24); // cab
+  ctx.fillStyle = "#bcd8e8";
+  ctx.fillRect(x + 35, y - 52, 21, 14); // window
+  // Frank at the wheel: head, beard, a flannel shoulder
+  ctx.fillStyle = "#e8b88a";
+  ctx.beginPath(); ctx.arc(x + 43, y - 44, 6, 0, 7); ctx.fill();
+  ctx.fillStyle = "#5d3a1e"; ctx.fillRect(x + 37, y - 51, 12, 4); // hair
+  ctx.fillStyle = "#7a4a26"; ctx.fillRect(x + 38, y - 41, 10, 4); // beard
+  ctx.fillStyle = "#a33327"; ctx.fillRect(x + 36, y - 38, 13, 6); // shoulder
+  drawIntroWheel(x - 38, y - 11, 11, wheelAng);
+  drawIntroWheel(x + 36, y - 11, 11, wheelAng);
+}
+function drawIntroStand(x, groundY) {
+  ctx.fillStyle = "#6f4a26";
+  ctx.fillRect(x, groundY - 76, 4, 76); ctx.fillRect(x + 66, groundY - 76, 4, 76); // posts
+  for (let i = 0; i < 5; i++) { // striped canopy
+    ctx.fillStyle = i % 2 ? "#f2ead8" : "#b03a2e";
+    ctx.fillRect(x - 6 + i * 17, groundY - 88, 17, 12);
+  }
+  ctx.fillStyle = "#8a5a33"; ctx.fillRect(x - 2, groundY - 34, 74, 8); // counter
+  ctx.fillStyle = "#a85f32"; // crates, one of them berries
+  ctx.fillRect(x + 6, groundY - 46, 20, 12); ctx.fillRect(x + 44, groundY - 46, 20, 12);
+  ctx.fillStyle = "#4a3a8e";
+  for (let k = 0; k < 5; k++) ctx.fillRect(x + 9 + (k % 3) * 6, groundY - 44 + ((k / 3) | 0) * 5, 3, 3);
+  ctx.fillStyle = "#e8c832"; ctx.fillRect(x + 52, groundY - 44, 4, 6); // honey glint
+}
+function drawIntroDrive(I, parked) {
+  const v = stageView();
+  const t = I.t;
+  const scroll = parked ? 0 : t;
+  ctx.fillStyle = "#ef9f4d"; ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, 62 - v.y0);
+  ctx.fillStyle = "#f4b95e"; ctx.fillRect(v.x0, 62, v.x1 - v.x0, 50);
+  ctx.fillStyle = "#f8d98a"; ctx.fillRect(v.x0, 112, v.x1 - v.x0, 40);
+  ctx.fillStyle = "rgba(255,217,122,0.28)"; // low golden sun + halo
+  ctx.beginPath(); ctx.arc(398, 94, 42, 0, 7); ctx.fill();
+  ctx.fillStyle = "#ffd97a";
+  ctx.beginPath(); ctx.arc(398, 94, 25, 0, 7); ctx.fill();
+  ctx.fillStyle = "#3a6b2f"; // hill line
+  ctx.fillRect(v.x0, 140, v.x1 - v.x0, 26);
+  ctx.beginPath(); ctx.arc(90, 142, 34, 0, 7); ctx.arc(300, 140, 44, 0, 7); ctx.arc(470, 142, 30, 0, 7); ctx.fill();
+  ctx.fillStyle = "#4c8a3a"; ctx.fillRect(v.x0, 152, v.x1 - v.x0, 96); // vineyard ground
+  drawVineBand(178, 0.55, scroll * 26);
+  drawVineBand(216, 0.95, scroll * 58);
+  ctx.fillStyle = "#c8ab7c"; ctx.fillRect(v.x0, 248, v.x1 - v.x0, v.y1 - 248); // the road
+  ctx.fillStyle = "#e8d9ae";
+  const dashOff = parked ? 0 : (t * 58) % 46;
+  for (let x = v.x0 - dashOff; x < v.x1; x += 46) ctx.fillRect(x, 292, 24, 3);
+  if (!parked) {
+    drawIntroTruck(150, 296, t * 58 / 11, Math.sin(t * 9) * 0.9);
+  } else {
+    drawIntroTruck(138, 296, 0, 0);
+    drawIntroStand(322, 296);
+    if (I.line >= 2) { // the thought lands: bubbles up to a berry cluster
+      ctx.fillStyle = "rgba(248,248,240,0.85)";
+      ctx.beginPath(); ctx.arc(196, 196, 4, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(216, 172, 6, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(242, 144, 9, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(248,248,240,0.94)";
+      ctx.beginPath(); ctx.ellipse(306, 108, 66, 40, 0, 0, 7); ctx.fill();
+      const berry = [[284, 98], [300, 92], [316, 98], [292, 110], [308, 110], [300, 120]];
+      for (const b of berry) {
+        ctx.fillStyle = "#4a3a8e";
+        ctx.beginPath(); ctx.arc(b[0], b[1], 8, 0, 7); ctx.fill();
+        ctx.fillStyle = "#8f7fe0";
+        ctx.beginPath(); ctx.arc(b[0] - 2.5, b[1] - 2.5, 2.6, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = "#3e7d33"; ctx.fillRect(298, 82, 4, 7); // stem
+    }
+  }
+}
+// -- scene 3/4 backdrop: the yard at home (title diorama, no wanderers) --
+function drawIntroYard() {
+  const v = stageView();
+  for (let ty = Math.floor(v.y0 / 16); ty <= Math.floor(v.y1 / 16); ty++)
+    for (let tx = Math.floor(v.x0 / 16); tx <= Math.floor(v.x1 / 16); tx++)
+      ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
+  ctx.fillStyle = "#c9b083"; ctx.fillRect(v.x0, 216, v.x1 - v.x0, 14); // path
+  drawHouseProp(ctx, 26, 42);
+  drawBarnProp(ctx, 372, 36);
+  ctx.fillStyle = "#8a5a33";
+  for (let x = 150; x < 340; x += 14) ctx.fillRect(x, 120, 3, 10);
+  ctx.fillRect(150, 123, 190, 2);
+}
+function drawIntroTrays(sprouted) {
+  for (let i = 0; i < 3; i++) {
+    const x = 292 + i * 34, y = 236;
+    ctx.fillStyle = "#6f4a26"; ctx.fillRect(x, y, 28, 10);
+    ctx.fillStyle = "#4a3220"; ctx.fillRect(x + 2, y + 2, 24, 4); // soil
+    if (sprouted) {
+      ctx.fillStyle = "#4c8a3a";
+      for (let k = 0; k < 4; k++) {
+        const sx = x + 5 + k * 6;
+        ctx.fillRect(sx, y - 3, 2, 4); ctx.fillRect(sx - 1, y - 4, 4, 2);
+      }
+    } else {
+      ctx.fillStyle = "#d8c9a0";
+      for (let k = 0; k < 4; k++) ctx.fillRect(x + 5 + k * 6, y + 3, 2, 2); // seeds
+    }
+  }
+}
+function introWalkTo(key, x0, y0, x1, y1, t, t0, t1, wpx) {
+  const p = seg(t, t0, t1);
+  const x = lerp(x0, x1, p), y = lerp(y0, y1, p);
+  const moving = p > 0 && p < 1;
+  const dir = Math.abs(x1 - x0) > Math.abs(y1 - y0)
+    ? (x1 < x0 ? "left" : "right") : (y1 < y0 ? "up" : "down");
+  drawWalkChar(ctx, key, x, y, wpx, moving ? dir : "down", moving,
+    Math.hypot(x1 - x0, y1 - y0) * p);
+}
+function drawIntroHome(I, sprouted) {
+  const t = I.t;
+  drawIntroYard();
+  drawIntroTrays(sprouted);
+  if (sprouted) { // weeks later: just the two of them, admiring green
+    drawWalkChar(ctx, "frank", 272, 248, 22, "down", false, 0);
+    drawWalkChar(ctx, "constance", 306, 234, 22, "down", false, 0);
+    drawWalkChar(ctx, "alvin", 240, 262, 26, "down", false, 0);
+    return;
+  }
+  introWalkTo("constance", 128, 158, 306, 234, t, 1.2, 3.8, 22);
+  introWalkTo("zoey", 505, 256, 356, 254, t, 2.6, 4.8, 20);
+  introWalkTo("lily", 525, 266, 384, 262, t, 3.1, 5.4, 18);
+  drawWalkChar(ctx, "alvin", 240, 262, 26, "down", false, 0);
+  const watering = I.line >= 3; // on the watering line, Frank waters
+  if (watering) {
+    drawWalkChar(ctx, "frank", 272, 248, 22, "right", false, 0);
+    ctx.fillStyle = "#8f959c"; // the can, tipped at his hand
+    ctx.fillRect(284, 224, 10, 7); ctx.fillRect(292, 227, 9, 2);
+    ctx.fillStyle = "#7ec8f2"; // an arc of drops onto the first tray
+    for (let i = 0; i < 9; i++) {
+      const ph = (t * 1.4 + i * 0.37) % 1;
+      ctx.fillRect(300 + ph * 13, 229 + ph * ph * 11, 2, 2);
+    }
+  } else {
+    introWalkTo("frank", 100, 158, 272, 248, t, 0.5, 3.2, 22);
+  }
+}
+// -- scene 4: the scatter --
+function drawIntroScatter(I) {
+  const t = I.t;
+  drawIntroYard();
+  // the family, watching it happen
+  drawWalkChar(ctx, "constance", 256, 246, 22, "right", false, 0);
+  drawWalkChar(ctx, "frank", 292, 258, 22, "right", false, 0);
+  drawWalkChar(ctx, "zoey", 228, 264, 20, "right", false, 0);
+  drawWalkChar(ctx, "lily", 210, 256, 18, "right", false, 0);
+  // the goose: saunters in, then thinks better of it
+  let gooseX;
+  if (t < 2.5) gooseX = 580;
+  else if (t < 4.2) gooseX = lerp(580, 404, seg(t, 2.5, 4.2));
+  else gooseX = lerp(404, 600, seg(t, 4.2, 6.0));
+  const gim = IMG.foes.goose;
+  if (gim && gim.complete && gim.naturalWidth > 0) {
+    const gw = 42, gh = gw * gim.naturalHeight / gim.naturalWidth;
+    ctx.drawImage(gim, gooseX - gw / 2, 250 - gh, gw, gh);
+  } else {
+    ctx.fillStyle = "#f2f2ee";
+    ctx.beginPath(); ctx.ellipse(gooseX, 240, 16, 9, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(gooseX - 13, 232, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#e8a832"; ctx.fillRect(gooseX - 20, 231, 6, 3);
+  }
+  // Alvin: sits, sees, chases
+  if (t < 4) drawWalkChar(ctx, "alvin", 368, 266, 26, "right", false, 0);
+  else if (t < 5.6) {
+    const p = seg(t, 4, 5.6);
+    drawWalkChar(ctx, "alvin", lerp(368, 452, p), lerp(266, 252, p), 26, "right", true, p * 90);
+  } else drawWalkChar(ctx, "alvin", 452, 252, 26, "left", false, 0);
+  // the wagon, and the tip
+  const wx = 340, wy = 268;
+  const tip = t < 5.2 ? 0 : 0.8 * easeOutBack(seg(t, 5.2, 6.2));
+  ctx.save();
+  ctx.translate(wx, wy); ctx.rotate(tip); ctx.scale(3, 3);
+  drawWagon(ctx, 0, -13, 6);
+  ctx.restore();
+  // the burst: berries, leaves, and pot shards, arcing out to rest
+  if (t > 6.0) {
+    const lt = t - 6.0, rng = mulberry32(4242);
+    for (let i = 0; i < 30; i++) {
+      const ang = rng() * Math.PI, sp = 30 + rng() * 90;
+      const rx = wx + Math.cos(ang) * sp * (0.4 + rng() * 0.9), ry = 272 + rng() * 14;
+      const p = clamp(lt / 0.9, 0, 1);
+      const x = lerp(wx + 6, rx, p), y = lerp(wy - 30, ry, p) - Math.sin(p * Math.PI) * 44;
+      ctx.fillStyle = ["#4a3a8e", "#5d4fb0", "#3e7d33", "#8a5a33"][i % 4];
+      ctx.fillRect(x, y, 3, 3);
+    }
+  }
+}
+// -- scene 5: the whole valley, and where they all landed --
+function drawIntroMap(t) {
+  const v = stageView();
+  ctx.fillStyle = "#16240f";
+  ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
+  const cols = G.cols || 813, rows = G.rows || 467; // world may still be loading
+  const ms = Math.min(456 / cols, 250 / rows);
+  const fit = { s: ms, w: cols * ms, h: rows * ms };
+  const ox = 240 - fit.w / 2, oy = 152 - fit.h / 2;
+  const base = ensureMapCanvas();
+  if (base) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(base, ox, oy, fit.w, fit.h);
+    ctx.imageSmoothingEnabled = false;
+    ctx.strokeStyle = "#cdbf9f"; ctx.lineWidth = 1;
+    ctx.strokeRect(ox - 0.5, oy - 0.5, fit.w + 1, fit.h + 1);
+  } else { // world still loading: a plain valley will do
+    ctx.fillStyle = "#2f7d33"; ctx.fillRect(ox, oy, fit.w, fit.h);
+    ctx.fillStyle = "#2b83f0"; ctx.fillRect(ox + fit.w * 0.24, oy, fit.w * 0.05, fit.h);
+  }
+  const MX = tx => ox + tx * fit.s, MY = ty => oy + ty * fit.s;
+  const org = G.startTile ? { x: MX(G.startTile.x), y: MY(G.startTile.y) } : { x: ox + fit.w * 0.85, y: oy + fit.h * 0.45 };
+  // home pulses at the start; sparkles arc out and land everywhere
+  const pulse = 3 + Math.sin(t * 4) * 1.2;
+  ctx.fillStyle = "#ffd97a";
+  ctx.beginPath(); ctx.arc(org.x, org.y, pulse, 0, 7); ctx.fill();
+  const rng = mulberry32(20240);
+  for (let i = 0; i < 44; i++) {
+    const tx = 16 + rng() * (cols - 32), ty = 14 + rng() * (rows - 28);
+    const lt = t - i * 0.085;
+    if (lt < 0) continue;
+    const dx = MX(tx), dy = MY(ty);
+    if (lt < 1.15) { // in flight: a little arc across the valley
+      const p = lt / 1.15;
+      const x = lerp(org.x, dx, p), y = lerp(org.y, dy, p) - Math.sin(p * Math.PI) * 42;
+      ctx.fillStyle = ["#b79aff", "#ffd97a", "#ffffff"][i % 3];
+      ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+    } else if (lt < 2.6) { // landed: a fading twinkle
+      ctx.globalAlpha = 1 - (lt - 1.15) / 1.45;
+      ctx.fillStyle = ["#b79aff", "#ffd97a", "#ffffff"][i % 3];
+      const s = 2.2;
+      ctx.fillRect(dx - s, dy - 0.8, s * 2, 1.6);
+      ctx.fillRect(dx - 0.8, dy - s, 1.6, s * 2);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+function drawIntroCard(text) {
+  ctx.fillStyle = "rgba(10,18,8,0.55)";
+  ctx.fillRect(0, 118, 480, 46);
+  ctx.font = "italic bold 24px Georgia, serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  ctx.fillStyle = "#ffd97a";
+  ctx.fillText(text, 240, 128);
+}
+function drawIntroDialogue() {
+  const I = G.intro, st = INTRO_STEPS[I.step];
+  if (I.line >= st.lines.length) return; // the scene plays out in quiet
+  const line = st.lines[I.line];
+  const w = 448, h = 66, bx = 16, by = 320 - 76;
+  drawBox(bx, by, w, h);
+  const shown = line.substring(0, Math.min(line.length, I.chars | 0));
+  const wrapped = wrapText(shown, 56);
+  ctx.font = "12px 'Courier New', monospace";
+  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
+  wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
+  if (I.chars >= line.length && ((G.time / 400) | 0) % 2 === 0) {
+    drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT);
+  }
+}
+function drawIntro() {
+  const I = G.intro;
+  if (!I || !INTRO_STEPS) return;
+  const st = INTRO_STEPS[I.step];
+  if (st.scene === "drive") drawIntroDrive(I, false);
+  else if (st.scene === "idea") drawIntroDrive(I, true);
+  else if (st.scene === "home") drawIntroHome(I, false);
+  else if (st.scene === "weeks") drawIntroHome(I, true);
+  else if (st.scene === "scatter") drawIntroScatter(I);
+  else if (st.scene === "map") drawIntroMap(I.t);
+  if (st.cardText && st.card === "last" && I.line === st.lines.length - 1) drawIntroCard(st.cardText);
+  if (st.cardText && st.card === "timed" && I.t < 2.2) drawIntroCard(st.cardText);
+  drawIntroDialogue();
+  ctx.globalAlpha = 0.75;
+  drawText(TEXT.intro.skip, 472, 8, 9, "#f2ead8", "right");
+  ctx.globalAlpha = 1;
+}
+
 // ---------------- overlays: pause / register / controls ----------------
 function drawPause() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const bx = (VW - 180) / 2, by = (VH - 158) / 2;
-  drawBox(bx, by, 180, 158);
+  const bx = (VW - 180) / 2, by = (VH - 184) / 2;
+  drawBox(bx, by, 180, 184);
   drawText(TEXT.pause.heading, VW / 2, by + 10, 14, ACCENT, "center");
-  const opts = [TEXT.pause.resume, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
+  const opts = [TEXT.pause.resume, TEXT.pause.map, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
   opts.forEach((o, i) => {
     const y = by + 40 + i * 26;
     if (i === G.pauseSel) drawText(">", bx + 18, y, 12, SELTXT);
@@ -2778,7 +3330,7 @@ function updateTitle(dt) {
   if (Input.down()) G.titleSel = (G.titleSel + 1) % items.length;
   if (Input.confirm()) {
     const pick = items[G.titleSel];
-    if (pick === TEXT.title.newGame) { G.mode = "select"; G.selIdx = 0; }
+    if (pick === TEXT.title.newGame) { startIntro(); }
     else if (pick === TEXT.title.continueGame) {
       if (G.worldReady && loadGame()) { G.mode = "play"; toast(TEXT.world.welcomeBack, 3000); }
     } else if (pick === TEXT.title.controls) {
@@ -2808,6 +3360,7 @@ function update(dt) {
   G.time += dt * 1000;
   Music.soft = G.mode !== "title";
   if (G.mode === "title") updateTitle(dt);
+  else if (G.mode === "intro") updateIntro(dt);
   else if (G.mode === "select") updateSelect(dt);
   else if (G.mode === "controls") {
     handleControlsInput(() => { G.mode = "title"; });
@@ -2816,15 +3369,18 @@ function update(dt) {
       handleControlsInput(() => { G.controlsOpen = false; G.paused = true; });
     } else if (G.registerOpen) {
       if (Input.back() || Input.registerKey()) G.registerOpen = false;
+    } else if (G.mapOpen) {
+      if (Input.back() || Input.pauseKey()) { G.mapOpen = false; G.paused = true; }
     } else if (G.paused) {
-      const opts = 4;
+      const opts = 5;
       if (Input.up()) G.pauseSel = (G.pauseSel + opts - 1) % opts;
       if (Input.down()) G.pauseSel = (G.pauseSel + 1) % opts;
       if (Input.confirm()) {
         if (G.pauseSel === 0) G.paused = false;
-        else if (G.pauseSel === 1) { G.paused = false; G.registerOpen = true; }
-        else if (G.pauseSel === 2) { G.paused = false; G.controlsOpen = true; G.ctrlSel = 0; }
-        else if (G.pauseSel === 3) { saveGame(true); G.paused = false; G.mode = "title"; }
+        else if (G.pauseSel === 1) { G.paused = false; G.mapOpen = true; }
+        else if (G.pauseSel === 2) { G.paused = false; G.registerOpen = true; }
+        else if (G.pauseSel === 3) { G.paused = false; G.controlsOpen = true; G.ctrlSel = 0; }
+        else if (G.pauseSel === 4) { saveGame(true); G.paused = false; G.mode = "title"; }
       }
       if (Input.pauseKey()) G.paused = false;
     } else {
@@ -2872,6 +3428,7 @@ function draw() {
   resetTransform();
   ctx.fillStyle = "#101410"; ctx.fillRect(0, 0, VW, VH); // page dark / letterbox
   if (G.mode === "title") { stageTransform(true); drawTitle(); resetTransform(); }
+  else if (G.mode === "intro") { stageTransform(true); drawIntro(); resetTransform(); }
   else if (G.mode === "select") { stageTransform(true); drawSelect(); resetTransform(); }
   else if (G.mode === "controls") { stageTransform(false); drawControls(); resetTransform(); }
   else if (G.mode === "play") {
@@ -2884,6 +3441,7 @@ function draw() {
       if (G.shop) drawShop();
       if (G.paused) drawPause();
       if (G.registerOpen) drawRegister();
+      if (G.mapOpen) drawMap();
       if (G.controlsOpen) drawControlsOverlay();
       if (G.battle) drawBattleFlash();
     }

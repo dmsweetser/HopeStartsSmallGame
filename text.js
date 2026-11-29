@@ -26,6 +26,7 @@ title: {
 pause: {
   heading: "PAUSED",
   resume: "Resume",
+  map: "Map",
   register: "The Register",
   controls: "Controls",
   saveQuit: "Save & Quit",
@@ -131,6 +132,57 @@ alvin: {
     guard: "Guard Stance",
     dig: "Dig",
   },
+},
+
+// ---------- the beginning (intro cutscene) ----------
+intro: {
+  skip: "B: skip",
+  startsSmall: "It starts small.",
+  weeksCard: "WEEKS PASS",
+  drive: [
+    "The drive home runs through vineyard country — row on row of somebody else's grapes, somebody else's harvest.",
+    "FRANK: A man can do a lot of thinking at forty miles an hour. Mostly I think about our little lot, and what a man's hands are for.",
+    "The lot is small. Suburban small. Constance calls it stamp-sized, and she is not wrong.",
+    "But the Lord doesn't measure a calling with a tape measure. He just asks what you'll plant in it.",
+  ],
+  idea: [
+    "A farm stand by the road. And by the register, a flat of blueberries, dark as bottled dusk.",
+    "FRANK: That's it. Blueberries.",
+    "They'd take to our soil. The kids would eat them by the handful — and what they missed, a man could ferment into something worth sharing.",
+    "You don't need a vineyard to begin. You need seeds, and trays, and one good windowsill.",
+    "It starts small.",
+  ],
+  home: [
+    "CONSTANCE: Trays on my windowsill, Frank. My good windowsill. The one the cat believes is hers.",
+    "FRANK: They'll have sun, water, and supervision. Mostly yours, if we're honest.",
+    "ZOEY: I poke the holes! One seed per hole. That's the rule, and I made it up, so it's official.",
+    "LILY: I'm naming them before they sprout. That's called confidence.",
+    "FRANK: Water them gentle, now. Everything God grows starts out thirsty and small.",
+  ],
+  weeks: [
+    "CONSTANCE: Green, Frank. Every single tray. I'll put my surprise in writing if required.",
+    "FRANK: The Lord gives the growth. We just keep the trays watered — and the cat off them.",
+  ],
+  scatter: [
+    "Moving day. Twelve pots in the wagon, riding like royalty, and the barn land waiting at the far end of the valley.",
+    "Then Alvin saw the canal goose. In fairness, the canal goose saw Alvin first.",
+    "CONSTANCE: Frank. Frank — the wagon—",
+    "FRANK: I see it. I am watching it happen in a calm and measured—",
+    "The wagon tipped. Thoroughly. With feeling. Twelve pots, everywhere a pot can go.",
+  ],
+  map: [
+    "FRANK: Well. They're out there now. Scattered the whole length of the valley, every last one.",
+    "CONSTANCE: Then we walk, and we gather them. Every one. It's what the wagon would have wanted.",
+    "FRANK: Lord, You scattered them farther than I ever would have. We'll trust the road You give us back.",
+  ],
+},
+
+// ---------- the valley map (pause menu) ----------
+map: {
+  heading: "THE VALLEY",
+  legend: "Land you've walked shows lit. Home is east, the barn west. B: back",
+  you: "YOU",
+  house: "HOME",
 },
 
 // ---------- areas ----------
