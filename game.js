@@ -4152,7 +4152,7 @@ function drawTitleScene() {
   }
   // a couple of clouds high in the sky — only visible where the
   // stage view extends above the stage on tall screens
-  ctx.fillStyle = "rgba(255,255,255,0.75)";
+  ctx.fillStyle = tsk.cloud;
   for (let i = 0; i < 2; i++) {
     const cx = v.x0 + ((i * 211 + G.time * 6) % Math.max(1, v.x1 - v.x0 + 160)) - 80;
     const cy = -150 + i * 62;
