@@ -19,16 +19,24 @@ const MUSIC_KEY = "hss-music";
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 ctx.imageSmoothingEnabled = false;
-// The canvas fills the whole viewport; its internal resolution
-// follows the window (capped at 1600px a side for perf). VW/VH are
-// the current canvas pixel size — all screen-space UI anchors to them.
+// RES: the canvas backing store is RES x the CSS size, for a crisper
+// picture. ALL layout code works in CSS-pixel logical coordinates
+// (VW/VH); every transform below carries the RES factor, so logical
+// drawing lands on the doubled backing store.
+const RES = 2;
+// The canvas fills the whole viewport; VW/VH are its CSS-pixel size
+// (capped at 1600 logical px a side, i.e. 3200 backing px) — all
+// screen-space UI anchors to them.
 let VW = 480, VH = 320;
 function resizeCanvas() {
   VW = Math.max(240, Math.min(window.innerWidth || 480, 1600));
   VH = Math.max(240, Math.min(window.innerHeight || 320, 1600));
-  if (canvas.width !== VW) canvas.width = VW;
-  if (canvas.height !== VH) canvas.height = VH;
+  if (canvas.width !== VW * RES) canvas.width = VW * RES;
+  if (canvas.height !== VH * RES) canvas.height = VH * RES;
+  ctx.imageSmoothingEnabled = false; // resizing the canvas resets context state
 }
+// The base screen-space transform: logical (CSS px) -> backing px.
+function baseTransform() { ctx.setTransform(RES, 0, 0, RES, 0, 0); }
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
 
@@ -461,21 +469,37 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
   const dw = widthPx, dh = widthPx * sh / sw;
   g.drawImage(im, sx, sy, sw, sh, cx - dw / 2, feetY - dh, dw, dh);
 }
+// The down-facing stand frame of the walk sheet at a given height,
+// with the same union trim as drawWalkChar. Select portraits and
+// battle sprites draw from THIS, so the character picked is
+// pixel-for-pixel the character played (the cast PNGs were an older
+// generation of art and no longer match — Constance most of all).
+// Returns false when the sheet has not loaded, so callers can fall
+// back to the cast portrait.
+function drawWalkPortrait(g, key, cx, topY, heightPx) {
+  const im = walkImg(key);
+  if (!im) return false;
+  const meta = walkMeta(key, im);
+  const sw = meta.r - meta.l, sh = meta.b - meta.t;
+  const w = heightPx * sw / sh;
+  g.drawImage(im, meta.l, meta.t, sw, sh, cx - w / 2, topY, w, heightPx);
+  return true;
+}
 
 // ---------------- procedural tiles ----------------
 const TILE_COLORS = {
-  ".": ["#63b245", "#4a8f33", "#8bd166"],
-  "F": ["#8a5a33", "#5d3a1e", "#79d24e"],
-  "M": ["#74c253", "#57a03a", "#95d977"],
-  "R": ["#84b45e", "#6da34a", "#a3cc7e"],
-  "C": ["#a8adb2", "#8b9096", "#c2c8cc"],
-  "W": ["#3e7d33", "#2a5c22", "#5aa244"],
-  "S": ["#84a64e", "#6b8c3e", "#bdb06a"],
-  "O": ["#63b245", "#4a8f33", "#356b2a"],
-  "~": ["#3574e0", "#2a56c4", "#9cc4ff"],
-  "=": ["#d3c2a0", "#a89372", "#e6dabc"],
-  "-": ["#dcba7e", "#bd9757", "#eed49e"],
-  "T": ["#7d5633", "#654222", "#96683d"],
+  ".": ["#5fb840", "#3e8c2a", "#93e06b"],
+  "F": ["#96603a", "#66401f", "#8be052"],
+  "M": ["#6fc24e", "#4da336", "#a4e582"],
+  "R": ["#7fb85c", "#5da344", "#abda85"],
+  "C": ["#aeb4ba", "#8f959c", "#ccd2d6"],
+  "W": ["#35702c", "#21511a", "#63c455"],
+  "S": ["#86ab4e", "#688c3a", "#c9bc72"],
+  "O": ["#5fb840", "#3e8c2a", "#2f6624"],
+  "~": ["#2f7fe8", "#2563c9", "#a9d6ff"],
+  "=": ["#dec9a4", "#b39a72", "#efdfc0"],
+  "-": ["#e6c584", "#c29c58", "#f4dda6"],
+  "T": ["#855c36", "#684526", "#9e7042"],
 };
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
@@ -519,9 +543,10 @@ function tileCanvas(ch, x, y, wframe) {
 }
 
 // ---------------- detailed overworld tile atlas ----------------
-// The overworld renders from this atlas (each world tile drawn into
-// a 48-unit destination — 48x72 for the tree tiles — in the spirit
-// of assets/tileset.png). The 16px tiles above remain in use for the
+// The overworld renders from this atlas: tiles are authored at 96px
+// (144 for the tree tiles) and drawn into 48-unit destinations —
+// 48x72 for the tree tiles — a 2x supersample in the spirit of
+// assets/tileset.png. The 16px tiles above remain in use for the
 // title and select backdrops only.
 // mask bits: 1=N, 2=E, 4=S, 8=W. For water it marks land neighbours
 // (shorelines); for residential it marks road neighbours (driveways).
@@ -554,221 +579,275 @@ function tileCanvas32(ch, x, y, wframe) {
   return TILE32_CACHE[key];
 }
 function makeTile32(ch, variant, wframe, mask, feat) {
-  const c = document.createElement("canvas"); c.width = 32;
-  c.height = (ch === "W" || ch === "O") ? 48 : 32; // tree canopy overhangs the tile above
+  // Authored at 96px per tile (144 for the tree tiles) and drawn into
+  // 48-unit destinations — a 2x supersample, so the in-game terrain
+  // reads detailed and GBA-rich instead of flat and chunky.
+  const TS = 96;
+  const c = document.createElement("canvas"); c.width = TS;
+  c.height = (ch === "W" || ch === "O") ? TS * 1.5 : TS; // tree canopy overhangs the tile above
   const g = c.getContext("2d");
   const P = TILE_COLORS[ch] || TILE_COLORS["."];
   const base = P[0], dark = P[1], light = P[2];
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
   function R(x, y, w, h, col) { g.fillStyle = col; g.fillRect(x, y, w, h); }
-  function blades(n, len, cols) {
+  function grain(n, cols, x0, y0, x1, y1, sMax) { // soil / surface speckle
     for (let i = 0; i < n; i++) {
-      const x = (rng() * 30) | 0, y = (rng() * 28) | 0, col = cols[(rng() * cols.length) | 0];
-      R(x, y, 1, len, col); R(x + 1, y + 1, 1, Math.max(1, len - 1), col);
+      const s = 2 + ((rng() * (sMax || 2)) | 0);
+      R(x0 + rng() * (x1 - x0 - s), y0 + rng() * (y1 - y0 - s), s, Math.max(2, s - 1), cols[(rng() * cols.length) | 0]);
     }
   }
-  function flowers(n, cols) {
-    for (let i = 0; i < n; i++) {
-      const x = 1 + ((rng() * 29) | 0), y = 1 + ((rng() * 29) | 0);
-      R(x, y, 2, 2, cols[(rng() * cols.length) | 0]); R(x, y, 1, 1, "#fff6c9");
-    }
+  function blade(x, yBase, len, colDark, colLight) { // one tapered grass blade
+    R(x, yBase - len, 3, len, colDark);
+    R(x + 1, yBase - len - 3, 1, 4, colLight);
   }
-  function scatterProp() {
-    if (feat === 1) { // rock
-      R(10, 19, 13, 3, "rgba(40,50,35,0.35)");
-      R(12, 12, 9, 7, "#8f959a"); R(13, 11, 6, 2, "#a9afb4"); R(14, 12, 4, 2, "#c3c9cd");
-      R(20, 15, 2, 4, "#767c81");
-    } else if (feat === 2) { // stump
-      R(11, 20, 12, 3, "rgba(40,50,35,0.35)");
-      R(13, 12, 8, 9, "#8a5a33"); R(13, 12, 8, 2, "#c9a06a"); R(15, 13, 4, 1, "#a87c4e");
-      R(21, 16, 2, 5, "#6f4525");
+  function tuft(x, yBase, h, cols) { // a little cluster of blades
+    const n = 3 + ((rng() * 3) | 0);
+    for (let i = 0; i < n; i++)
+      blade(x + ((rng() * 9) | 0) - 4, yBase, h * (0.7 + rng() * 0.5), cols[(rng() * cols.length) | 0], light);
+  }
+  function flower(x, y, petal) {
+    R(x - 3, y, 3, 3, petal); R(x + 2, y, 3, 3, petal); R(x, y - 3, 3, 3, petal); R(x, y + 2, 3, 3, petal);
+    R(x, y, 2, 2, "#fff6c9");
+  }
+  function flowers(n, cols, y0, y1) {
+    for (let i = 0; i < n; i++)
+      flower(5 + rng() * (TS - 10), (y0 || 5) + rng() * ((y1 || TS - 5) - (y0 || 5)), cols[(rng() * cols.length) | 0]);
+  }
+  function pebble(x, y, s) {
+    R(x, y, s, Math.round(s * 0.7), "#8f959a");
+    R(x + 1, y, Math.round(s * 0.55), 2, "#c3c9cd");
+    R(x + s - 2, y + Math.round(s * 0.4), 2, 2, "#767c81");
+  }
+  function canopyBlob(cx, cy, r, pal) { // layered leaf cluster with a dark outline base
+    g.fillStyle = pal[0]; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+    g.fillStyle = pal[1]; g.beginPath(); g.arc(cx, cy, r - 3, 0, 7); g.fill();
+    g.fillStyle = pal[2]; g.beginPath(); g.arc(cx, cy, Math.max(3, r - 7), 0, 7); g.fill();
+    g.fillStyle = pal[3]; g.beginPath(); g.arc(cx - r * 0.28, cy - r * 0.3, Math.max(2, r * 0.48), 0, 7); g.fill();
+    g.fillStyle = pal[4]; g.beginPath(); g.arc(cx - r * 0.38, cy - r * 0.42, Math.max(2, r * 0.2), 0, 7); g.fill();
+  }
+  const LEAF = ["#173d12", "#265c1e", "#37802c", "#54ac43", "#8bdd6d"];
+  function leafSpeckle(n, x0, y0, x1, y1) {
+    for (let i = 0; i < n; i++)
+      R(x0 + rng() * (x1 - x0), y0 + rng() * (y1 - y0), 3, 2, rng() < 0.5 ? "#8bdd6d" : "#a9e88d");
+  }
+  function softPatch(col, alpha, n, y0, y1) { // large low-contrast ground variation
+    g.fillStyle = col; g.globalAlpha = alpha;
+    for (let i = 0; i < n; i++) {
+      g.beginPath();
+      g.ellipse(rng() * TS, (y0 || 0) + rng() * ((y1 || TS) - (y0 || 0)), 10 + rng() * 16, 7 + rng() * 10, 0, 0, 7);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  function scatterProp(y0) { // on grass / meadow tiles; y0 = ground top (0 or 48)
+    if (feat === 1) { // rock, with facets and a crack
+      R(28, y0 + 62, 42, 8, "rgba(40,50,35,0.35)");
+      R(36, y0 + 38, 28, 24, "#8f959a"); R(38, y0 + 33, 20, 8, "#a9afb4"); R(42, y0 + 36, 12, 6, "#c3c9cd");
+      R(36, y0 + 52, 28, 10, "#767c81");
+      g.strokeStyle = "#5f656a"; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(48, y0 + 40); g.lineTo(52, y0 + 50); g.lineTo(49, y0 + 58); g.stroke();
+    } else if (feat === 2) { // stump, with growth rings
+      R(31, y0 + 63, 38, 8, "rgba(40,50,35,0.35)");
+      R(39, y0 + 36, 24, 28, "#8a5a33"); R(39, y0 + 36, 6, 28, "#6f4525");
+      R(39, y0 + 36, 24, 6, "#c9a06a"); R(44, y0 + 38, 14, 3, "#a87c4e"); R(48, y0 + 39, 6, 1, "#8a5a33");
+      R(63, y0 + 48, 5, 16, "#6f4525");
     } else if (feat === 3) { // flower patch
-      flowers(8, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+      flowers(9, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"], y0 + 8, y0 + 88);
     }
   }
-  if (ch === ".") { // grass: three-tone — bright blades, dark tuft shadows
-    R(0, 0, 32, 32, base);
-    for (let i = 0; i < 4; i++) { // tuft shadow clusters
-      const x = (rng() * 27) | 0, y = (rng() * 27) | 0;
-      R(x, y, 3, 2, dark); R(x, y + 2, 2, 1, dark); R(x + 3, y + 1, 1, 1, dark);
+  if (ch === ".") { // grass: three-plus tones, blade tufts, flower specks
+    R(0, 0, TS, TS, base);
+    softPatch(dark, 0.35, 4, 0, TS); softPatch(light, 0.28, 3, 0, TS);
+    for (let i = 0; i < 16; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 5, [dark, "#4da336"]);
+    grain(10, [light], 0, 0, TS, TS, 2);
+    if (variant === 1) flowers(4, ["#f2ead8", "#e8c832", "#e88bb0"]);
+    if (variant === 3) { pebble(14 + rng() * 30, 20 + rng() * 50, 7); pebble(55 + rng() * 30, 55 + rng() * 30, 5); }
+    scatterProp(0);
+  } else if (ch === "M") { // meadow: taller tufts, seed heads, more flowers
+    R(0, 0, TS, TS, base);
+    softPatch(dark, 0.3, 3, 0, TS); softPatch(light, 0.3, 3, 0, TS);
+    for (let i = 0; i < 20; i++) tuft(rng() * TS, 18 + rng() * 76, 11 + rng() * 7, [dark, "#57a03a", base]);
+    g.fillStyle = "#d8c98a"; // seed heads on thin stems
+    for (let i = 0; i < 8; i++) {
+      const x = 4 + rng() * 88, y = 16 + rng() * 70;
+      R(x, y, 1, 8, "#57a03a"); R(x - 1, y - 3, 3, 4, "#d8c98a");
     }
-    blades(16, 2, [light, light, dark]);
-    for (let i = 0; i < 5; i++) {
-      const x = 2 + ((rng() * 27) | 0), y = 4 + ((rng() * 25) | 0);
-      R(x, y, 1, 3, dark); R(x + 2, y, 1, 3, dark); R(x + 1, y - 1, 1, 4, light);
+    flowers(5 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+    scatterProp(0);
+  } else if (ch === "W") { // wood: clustered canopy over a shaded floor, spilling over the tile above
+    R(0, 48, TS, 96, "#265c1e");
+    grain(26, ["#1c4718", "#37802c"], 0, 52, TS, 142, 3);
+    for (let i = 0; i < 7; i++) tuft(rng() * TS, 108 + rng() * 34, 7 + rng() * 4, ["#1c4718", "#2f6126"]);
+    R(44, 112, 9, 32, "#6f4a26"); R(44, 112, 3, 32, "#573a1e"); // trunk
+    const blobs = [[30, 46], [64, 38], [48, 60], [20, 72], [76, 68], [44, 28], [62, 86], [28, 90], [84, 44]];
+    for (const b of blobs) canopyBlob(b[0], b[1], 19 + ((rng() * 8) | 0), LEAF);
+    g.fillStyle = "rgba(16,38,12,0.35)"; // shade pooled at the canopy's hem
+    g.beginPath(); g.ellipse(48, 100, 44, 10, 0, 0, 7); g.fill();
+    leafSpeckle(30, 4, 8, 92, 96);
+  } else if (ch === "F") { // farmland: grained furrows, varied crop rows
+    R(0, 0, TS, TS, base);
+    for (let y = 6; y < TS; y += 18) {
+      R(0, y, TS, 6, dark);
+      grain(7, ["#4a2c14", "#573a1e"], 0, y, TS, y + 6, 2);
+      R(0, y + 6, TS, 3, "#b98a52");
     }
-    if (variant === 1) flowers(3, ["#f2ead8", "#e8c832"]);
-    if (variant === 3) {
-      R((rng() * 28) | 0, (rng() * 28) | 0, 2, 1, "#a9afb4");
-      R((rng() * 28) | 0, (rng() * 28) | 0, 1, 1, "#8f959a");
-    }
-    scatterProp();
-  } else if (ch === "M") { // meadow: dense tall grass + more flowers
-    R(0, 0, 32, 32, base);
-    for (let i = 0; i < 3; i++) {
-      const x = (rng() * 27) | 0, y = (rng() * 27) | 0;
-      R(x, y, 3, 2, dark); R(x, y + 2, 2, 1, dark);
-    }
-    blades(34, 4, [dark, light, "#57a03a"]);
-    g.fillStyle = "#d8c98a";
-    for (let i = 0; i < 5; i++) g.fillRect((rng() * 30) | 0, (rng() * 28) | 0, 2, 2);
-    flowers(4 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
-    scatterProp();
-  } else if (ch === "W") { // wood: dense canopy, spilling 16px over the tile above
-    R(0, 16, 32, 32, "#285a20");
-    R(15, 38, 3, 10, "#6f4a26"); R(15, 38, 1, 10, "#573a1e");
-    const blobs = [[8, 15], [23, 12], [10, 31], [25, 32], [17, 22]];
-    for (const b of blobs) {
-      const r = 10 + ((rng() * 4) | 0);
-      g.fillStyle = "#1c4718"; g.beginPath(); g.arc(b[0], b[1], r, 0, 7); g.fill();
-      g.fillStyle = "#2f6126"; g.beginPath(); g.arc(b[0], b[1], r - 1, 0, 7); g.fill();
-      g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(b[0], b[1], r - 3, 0, 7); g.fill();
-      g.fillStyle = "#57a047"; g.beginPath(); g.arc(b[0] - 1, b[1] - 1, Math.max(2, r - 5), 0, 7); g.fill();
-      g.fillStyle = "#83cc62"; g.beginPath(); g.arc(b[0] - 3, b[1] - 3, 3, 0, 7); g.fill();
-    }
-    g.fillStyle = "#95d977";
-    for (let i = 0; i < 6; i++) g.fillRect((rng() * 30) | 0, 4 + ((rng() * 42) | 0), 2, 1);
-  } else if (ch === "F") { // farmland: high-contrast furrow rows, crop dots
-    R(0, 0, 32, 32, base);
-    for (let y = 2; y < 32; y += 6) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, "#c08b4e"); }
-    if (variant <= 1) {
-      for (let y = 5; y < 32; y += 6) for (let x = 2; x < 32; x += 6) {
-        const jx = x + ((rng() * 3) | 0) - 1;
-        R(jx, y, 2, 2, "#79d24e"); R(jx, y - 1, 1, 1, "#a5e878");
+    grain(22, ["#7a4c28", "#a8763e"], 0, 0, TS, TS, 3);
+    if (variant <= 1) { // leafy crop rows on the ridges
+      for (let y = 15; y < TS; y += 18) for (let x = 6; x < TS; x += 18) {
+        const jx = x + ((rng() * 5) | 0) - 2, s = 0.8 + rng() * 0.5;
+        R(jx, y - 4 * s, 3, 6 * s, "#57a03a"); R(jx + 4, y - 6 * s, 3, 8 * s, "#79d24e"); R(jx + 8, y - 4 * s, 3, 6 * s, "#57a03a");
+        R(jx + 4, y - 7 * s, 2, 2, "#a5e878");
       }
-    } else if (variant === 2) {
-      for (let y = 4; y < 32; y += 6) for (let x = 3; x < 32; x += 7) {
-        R(x, y, 1, 3, "#79d24e"); R(x + 1, y + 1, 1, 2, "#57a03a");
+    } else if (variant === 2) { // young sprout rows
+      for (let y = 14; y < TS; y += 18) for (let x = 8; x < TS; x += 16) {
+        R(x, y - 3, 2, 6, "#79d24e"); R(x + 3, y - 1, 2, 4, "#57a03a");
       }
-    } else {
-      for (let i = 0; i < 7; i++) R((rng() * 29) | 0, (rng() * 29) | 0, 3, 2, dark);
-      for (let i = 0; i < 4; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, "#b39a6d");
+    } else { // fallow: clods and sparse weeds
+      for (let i = 0; i < 9; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
+      for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, ["#57a03a"]);
     }
-  } else if (ch === "O") { // orchard: rows of ~40px trees, bottom-anchored, canopy overhang
-    R(0, 16, 32, 32, TILE_COLORS["."][0]);
-    for (let i = 0; i < 8; i++) { // grass blades, kept on the tile proper
-      const x = (rng() * 30) | 0, y = 18 + ((rng() * 28) | 0);
-      R(x, y, 1, 2, TILE_COLORS["."][1]); R(x + 1, y + 1, 1, 1, TILE_COLORS["."][2]);
+  } else if (ch === "O") { // orchard: two full trees in grass, bottom-anchored
+    R(0, 48, TS, 96, TILE_COLORS["."][0]);
+    softPatch(TILE_COLORS["."][1], 0.3, 3, 48, 144); softPatch(TILE_COLORS["."][2], 0.25, 2, 48, 144);
+    for (let i = 0; i < 12; i++) tuft(rng() * TS, 62 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#4da336"]);
+    for (const sx of [27, 69]) {
+      const x = sx + (variant % 2 ? 3 : -2);
+      g.fillStyle = "rgba(30,45,25,0.3)";
+      g.beginPath(); g.ellipse(x, 136, 17, 5, 0, 0, 7); g.fill(); // ground shadow
+      R(x - 4, 92, 9, 44, "#6f4a26"); R(x - 4, 92, 3, 44, "#573a1e"); // trunk
+      canopyBlob(x, 60, 25, LEAF);
+      canopyBlob(x - 17, 73, 16, LEAF);
+      canopyBlob(x + 17, 73, 16, LEAF);
+      canopyBlob(x, 82, 18, LEAF);
+      leafSpeckle(10, x - 24, 38, x + 24, 92);
+      for (let i = 0; i < 5; i++) { // fruit, with a glint
+        const fx = x - 16 + rng() * 32, fy = 52 + rng() * 34;
+        R(fx, fy, 5, 5, "#4a3a8e"); R(fx, fy, 2, 2, "#8a76e8");
+      }
     }
-    const spots = [[9, 44], [25, 44]];
-    for (const s of spots) {
-      const x = s[0] + (variant % 2 ? 2 : 0), base = s[1];
-      R(x - 4, base + 2, 9, 2, "rgba(30,45,25,0.3)"); // ground shadow
-      R(x - 1, base - 14, 3, 14, "#6f4a26"); R(x - 1, base - 14, 1, 14, "#573a1e");
-      g.fillStyle = "#1c4718"; g.beginPath(); g.arc(x, base - 24, 12, 0, 7); g.fill();
-      g.fillStyle = "#2f6126"; g.beginPath(); g.arc(x, base - 24, 11, 0, 7); g.fill();
-      g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(x, base - 24, 8, 0, 7); g.fill();
-      g.fillStyle = "#57a047"; g.beginPath(); g.arc(x - 2, base - 26, 5, 0, 7); g.fill();
-      g.fillStyle = "#83cc62"; g.beginPath(); g.arc(x - 3, base - 28, 2, 0, 7); g.fill();
-      R(x - 5, base - 27, 2, 2, "#4a3a8e"); R(x + 4, base - 21, 2, 2, "#4a3a8e"); R(x - 1, base - 17, 2, 2, "#4a3a8e");
-      R(x - 5, base - 27, 1, 1, "#6a55c9"); R(x + 4, base - 21, 1, 1, "#6a55c9");
+  } else if (ch === "S") { // scrub: twiggy bush clusters over dry grass
+    R(0, 0, TS, TS, base);
+    softPatch(dark, 0.3, 3, 0, TS);
+    for (let i = 0; i < 9; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, ["#bdb06a", dark]);
+    const SCRUB = ["#42581f", "#5d7d33", "#7ba24a", "#9cc464", "#c2e28e"];
+    const blobs = [[30, 36], [66, 54], [42, 78]];
+    for (const b of blobs) canopyBlob(b[0], b[1], 20 + ((rng() * 6) | 0), SCRUB);
+    g.strokeStyle = "#6f4a26"; g.lineWidth = 3; // twigs poking out of the leaf
+    for (let i = 0; i < 7; i++) {
+      const x = 8 + rng() * 78, y = 16 + rng() * 70;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6 - rng() * 12, y - 8 - rng() * 6); g.stroke();
+      R(x + 4 - rng() * 10, y - 12 - rng() * 6, 3, 3, "#9cc464");
     }
-  } else if (ch === "S") { // scrub: bush blobs with twig strokes
-    R(0, 0, 32, 32, base);
-    blades(8, 3, ["#bdb06a", dark]);
-    const blobs = [[10, 12], [22, 18], [14, 25]];
-    for (const b of blobs) {
-      g.fillStyle = "#55702e"; g.beginPath(); g.arc(b[0], b[1], 8, 0, 7); g.fill();
-      g.fillStyle = dark; g.beginPath(); g.arc(b[0], b[1], 7, 0, 7); g.fill();
-      g.fillStyle = "#93b95e"; g.beginPath(); g.arc(b[0] - 1, b[1] - 2, 5, 0, 7); g.fill();
-      g.fillStyle = "#b5d97e"; g.beginPath(); g.arc(b[0] - 2, b[1] - 3, 2, 0, 7); g.fill();
+    leafSpeckle(12, 6, 10, 90, 92);
+  } else if (ch === "R") { // residential: striped lawn, hedges, driveways
+    R(0, 0, TS, TS, base);
+    for (let x = 0; x < TS; x += 24) if ((x / 24) % 2 === 0) R(x, 0, 24, TS, "#8fce6e"); // mow stripes
+    for (let i = 0; i < 13; i++) tuft(rng() * TS, 14 + rng() * 80, 6 + rng() * 4, [dark, "#4da336"]);
+    if (mask & 1) { R(63, 0, 21, 36, "#9aa0a4"); grain(6, ["#767c81"], 63, 0, 84, 36, 2); }
+    if (mask & 2) { R(60, 63, 36, 21, "#9aa0a4"); grain(6, ["#767c81"], 60, 63, 96, 84, 2); }
+    if (mask & 4) { R(63, 60, 21, 36, "#9aa0a4"); grain(6, ["#767c81"], 63, 60, 84, 96, 2); }
+    if (mask & 8) { R(0, 63, 36, 21, "#9aa0a4"); grain(6, ["#767c81"], 0, 63, 36, 84, 2); }
+    for (const hz of [[6, 6, 36], [54, 81, 33]]) { // hedges: dark bars with leaf speckle
+      R(hz[0], hz[1], hz[2], 9, "#2f6126");
+      for (let i = 0; i < 12; i++) R(hz[0] + rng() * (hz[2] - 3), hz[1] + rng() * 6, 3, 3, rng() < 0.5 ? "#3e7d33" : "#57a047");
     }
-    g.strokeStyle = "#6f4a26"; g.lineWidth = 1;
-    for (let i = 0; i < 4; i++) {
-      const x = (rng() * 28) | 0, y = 3 + ((rng() * 26) | 0);
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3, y - 3); g.stroke();
-    }
-  } else if (ch === "R") { // residential: lawn, hedges, driveways, the odd house
-    R(0, 0, 32, 32, base);
-    for (let x = 0; x < 32; x += 8) if ((x / 8) % 2 === 0) R(x, 0, 8, 32, "#95c66e");
-    blades(8, 2, [dark, light]);
-    if (mask & 1) R(21, 0, 7, 12, "#9aa0a4");
-    if (mask & 2) R(20, 21, 12, 7, "#9aa0a4");
-    if (mask & 4) R(21, 20, 7, 12, "#9aa0a4");
-    if (mask & 8) R(0, 21, 12, 7, "#9aa0a4");
-    R(2, 2, 12, 3, dark); R(18, 27, 11, 3, dark); // hedge hints (houses are world props now)
-    if (variant === 2) flowers(2, ["#e88bb0", "#f2ead8"]);
-  } else if (ch === "C") { // commercial: pavement, parking lines, the odd block
-    R(0, 0, 32, 32, base);
-    R(0, 15, 32, 1, dark); R(15, 0, 1, 32, dark);
-    for (let i = 0; i < 5; i++) R((rng() * 28) | 0, (rng() * 28) | 0, 3, 2, dark);
+    if (variant === 2) flowers(3, ["#e88bb0", "#f2ead8"]);
+  } else if (ch === "C") { // commercial: grained pavement, parking lines, the odd block
+    R(0, 0, TS, TS, base);
+    grain(70, [dark, "#c6ccd1"], 0, 0, TS, TS, 3);
+    R(0, 47, TS, 3, dark); R(47, 0, 3, TS, dark);
     if (feat === 1) {
-      R(4, 7, 24, 3, "rgba(40,44,48,0.3)");
-      R(4, 6, 24, 20, "#bcc2c6"); R(4, 6, 24, 3, "#8b9096");
-      g.strokeStyle = "#5a6066"; g.lineWidth = 1; g.strokeRect(4.5, 6.5, 23, 19);
-      R(7, 13, 5, 5, "#5a6a72"); R(20, 13, 5, 5, "#5a6a72");
-      R(14, 19, 4, 7, "#4a4a55");
+      R(12, 24, 72, 10, "rgba(40,44,48,0.3)");
+      R(12, 18, 72, 60, "#bcc2c6"); R(12, 18, 72, 9, "#8b9096");
+      g.strokeStyle = "#5a6066"; g.lineWidth = 2; g.strokeRect(13, 19, 70, 58);
+      R(21, 39, 15, 15, "#5a6a72"); R(60, 39, 15, 15, "#5a6a72");
+      R(22, 40, 6, 6, "#8fb6c4"); R(61, 40, 6, 6, "#8fb6c4");
+      R(42, 57, 12, 21, "#4a4a55");
     } else {
       g.fillStyle = "#dfe3e6";
-      for (let x = 4; x < 30; x += 8) { g.fillRect(x, 4, 1, 9); g.fillRect(x, 20, 1, 9); }
-      if (variant === 3) R(24, 3, 6, 5, "#4c6a4a");
+      for (let x = 12; x < 90; x += 24) { g.fillRect(x, 12, 3, 27); g.fillRect(x, 60, 3, 27); }
+      if (variant === 3) canopyBlob(80, 14, 12, LEAF);
     }
-  } else if (ch === "~") { // water: rich blue, white sparkles, sand+foam shores
+  } else if (ch === "~") { // water: layered waves, sparkles, gradient sand + foam shores
     const deep = mask === 0;
-    R(0, 0, 32, 32, deep ? "#2a56c4" : base);
-    const off = (wframe || 0) * 4;
-    g.fillStyle = deep ? "#3574e0" : light;
-    g.fillRect((3 + off) % 26, 6, 6, 1); g.fillRect((14 + off) % 24, 15, 5, 1); g.fillRect((6 + off) % 26, 25, 6, 1);
+    R(0, 0, TS, TS, deep ? "#2563c9" : base);
+    const off = (wframe || 0) * 12;
+    for (let rI = 0; rI < 4; rI++) { // wave strokes in two blues and white
+      const y = 12 + rI * 24 + ((rI % 2) * 6);
+      g.fillStyle = rI % 2 ? "#7db8ff" : light;
+      g.fillRect((6 + off + rI * 17) % 74, y, 18, 3);
+      g.fillRect((44 + off + rI * 11) % 70, y + 9, 13, 3);
+      if (rI % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect((24 + off * 2 + rI * 23) % 80, y + 4, 7, 2); }
+    }
     g.fillStyle = "#ffffff"; // sparkle flecks
-    g.fillRect((5 + off * 2) % 27, 10, 2, 1); g.fillRect((19 + off) % 27, 21, 2, 1);
-    g.fillRect((12 + off) % 28, 28, 1, 1); g.fillRect((24 + off * 2) % 28, 4, 1, 1);
-    if (mask & 1) { R(0, 0, 32, 3, "#ecd9a0"); R(0, 3, 32, 1, "#ffffff"); }
-    if (mask & 4) { R(0, 29, 32, 3, "#ecd9a0"); R(0, 28, 32, 1, "#ffffff"); }
-    if (mask & 8) { R(0, 0, 3, 32, "#ecd9a0"); R(3, 0, 1, 32, "#ffffff"); }
-    if (mask & 2) { R(29, 0, 3, 32, "#ecd9a0"); R(28, 0, 1, 32, "#ffffff"); }
-    if (mask) {
+    for (let i = 0; i < 6; i++) g.fillRect((rng() * 90) | 0, (rng() * 90) | 0, 3, 2);
+    const foam = (side) => { // scalloped foam dots hugging the sand line
       g.fillStyle = "#ffffff";
-      for (let i = 0; i < 3; i++) g.fillRect((rng() * 28) | 0, (rng() * 28) | 0, 2, 1);
-    }
-  } else if (ch === "=") { // road: warm tan, darker edge line vs other terrain
-    R(0, 0, 32, 32, base);
-    for (let i = 0; i < 4; i++) R((rng() * 26) | 0, (rng() * 26) | 0, 6, 4, light);
-    g.fillStyle = dark;
-    for (let x = 1; x < 32; x += 4) {
-      if (rng() < 0.7) g.fillRect(x, 0, 2, 1);
-      if (rng() < 0.7) g.fillRect(x, 31, 2, 1);
-    }
-    for (let y = 5; y < 30; y += 6) {
-      if (rng() < 0.5) g.fillRect(0, y, 1, 2);
-      if (rng() < 0.5) g.fillRect(31, y, 1, 2);
-    }
-    for (let i = 0; i < 6; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 1, 1, dark);
-    if (mask & 1) R(0, 0, 32, 1, "#8a7a5c");
-    if (mask & 4) R(0, 31, 32, 1, "#8a7a5c");
-    if (mask & 8) R(0, 0, 1, 32, "#8a7a5c");
-    if (mask & 2) R(31, 0, 1, 32, "#8a7a5c");
-    if (variant === 2) {
-      g.strokeStyle = dark; g.lineWidth = 1;
-      let cxp = 6, cyp = 4;
+      for (let d = 4; d < TS; d += 13) {
+        const j = ((hash2(d, variant * 7 + side) % 5) - 2);
+        if (side === 1) g.fillRect(d, 13 + j, 6, 3);
+        if (side === 4) g.fillRect(d, TS - 16 + j, 6, 3);
+        if (side === 8) g.fillRect(13 + j, d, 3, 6);
+        if (side === 2) g.fillRect(TS - 16 + j, d, 3, 6);
+      }
+    };
+    if (mask & 1) { const gr = g.createLinearGradient(0, 0, 0, 15); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, 0, TS, 15); foam(1); }
+    if (mask & 4) { const gr = g.createLinearGradient(0, TS, 0, TS - 15); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, TS - 15, TS, 15); foam(4); }
+    if (mask & 8) { const gr = g.createLinearGradient(0, 0, 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, 0, 15, TS); foam(8); }
+    if (mask & 2) { const gr = g.createLinearGradient(TS, 0, TS - 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(TS - 15, 0, 15, TS); foam(2); }
+  } else if (ch === "=") { // road: textured tan, edge stones, darker edge vs other terrain
+    R(0, 0, TS, TS, base);
+    softPatch(light, 0.35, 4, 0, TS);
+    grain(80, [dark, light, "#c8b28a"], 0, 0, TS, TS, 3);
+    const stones = (horiz, fixed, mBit) => { // small stones strung along an edge
+      for (let d = 3; d < TS - 4; d += 11 + ((rng() * 6) | 0)) {
+        if (!mBit && rng() < 0.45) continue; // fainter where the road runs on
+        const s = 4 + ((rng() * 3) | 0);
+        if (horiz) pebble(d, fixed + ((rng() * 3) | 0) - 1, s); else pebble(fixed + ((rng() * 3) | 0) - 1, d, s);
+      }
+    };
+    stones(true, 2, mask & 1); stones(true, TS - 8, mask & 4);
+    stones(false, 2, mask & 8); stones(false, TS - 8, mask & 2);
+    if (mask & 1) R(0, 0, TS, 3, "#8a7a5c");
+    if (mask & 4) R(0, TS - 3, TS, 3, "#8a7a5c");
+    if (mask & 8) R(0, 0, 3, TS, "#8a7a5c");
+    if (mask & 2) R(TS - 3, 0, 3, TS, "#8a7a5c");
+    if (variant === 2) { // a crack wandering across
+      g.strokeStyle = dark; g.lineWidth = 2;
+      let cxp = 18, cyp = 12;
       g.beginPath(); g.moveTo(cxp, cyp);
-      for (let i = 0; i < 4; i++) { cxp += 4 + ((rng() * 4) | 0); cyp += 5 + ((rng() * 4) | 0); g.lineTo(cxp, cyp); }
+      for (let i = 0; i < 4; i++) { cxp += 12 + ((rng() * 12) | 0); cyp += 15 + ((rng() * 12) | 0); g.lineTo(cxp, cyp); }
       g.stroke();
     }
-  } else if (ch === "-") { // path: warm dirt, pebbles, fringe, edge line
-    R(0, 0, 32, 32, base);
-    for (let i = 0; i < 5; i++) R((rng() * 26) | 0, (rng() * 26) | 0, 6, 4, dark);
-    for (let i = 0; i < 8; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, "#8f959a");
-    for (let i = 0; i < 4; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, light);
-    g.fillStyle = "#63b245";
-    for (let x = 0; x < 32; x += 3) {
-      if (rng() < 0.6) g.fillRect(x, 0, 1, 2);
-      if (rng() < 0.6) g.fillRect(x, 30, 1, 2);
+  } else if (ch === "-") { // path: pebbly dirt, grass fringe, edge line
+    R(0, 0, TS, TS, base);
+    softPatch(dark, 0.3, 4, 0, TS);
+    grain(50, [dark, light], 0, 0, TS, TS, 3);
+    for (let i = 0; i < 10; i++) pebble(rng() * 86, rng() * 88, 4 + ((rng() * 4) | 0));
+    for (let x = 2; x < TS; x += 7) { // grass fringe creeping in from the edges
+      if (rng() < 0.65) blade(x, 7, 5 + rng() * 4, "#4da336", "#93e06b");
+      if (rng() < 0.65) blade(x + 3, TS, 5 + rng() * 4, "#4da336", "#93e06b");
     }
-    for (let y = 0; y < 32; y += 3) {
-      if (rng() < 0.5) g.fillRect(0, y, 2, 1);
-      if (rng() < 0.5) g.fillRect(30, y, 2, 1);
+    for (let y = 2; y < TS; y += 7) {
+      if (rng() < 0.55) blade(5, y + 6, 5 + rng() * 4, "#4da336", "#93e06b");
+      if (rng() < 0.55) blade(TS - 8, y + 6, 5 + rng() * 4, "#4da336", "#93e06b");
     }
-    if (mask & 1) R(0, 0, 32, 1, "#a37c46");
-    if (mask & 4) R(0, 31, 32, 1, "#a37c46");
-    if (mask & 8) R(0, 0, 1, 32, "#a37c46");
-    if (mask & 2) R(31, 0, 1, 32, "#a37c46");
+    if (mask & 1) R(0, 0, TS, 3, "#a37c46");
+    if (mask & 4) R(0, TS - 3, TS, 3, "#a37c46");
+    if (mask & 8) R(0, 0, 3, TS, "#a37c46");
+    if (mask & 2) R(TS - 3, 0, 3, TS, "#a37c46");
   } else if (ch === "T") { // tilled soil (endgame field overlay)
-    R(0, 0, 32, 32, base);
-    for (let y = 2; y < 32; y += 5) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, light); }
-    for (let i = 0; i < 6; i++) R((rng() * 29) | 0, (rng() * 29) | 0, 3, 2, dark);
+    R(0, 0, TS, TS, base);
+    for (let y = 6; y < TS; y += 15) {
+      R(0, y, TS, 6, dark); grain(6, ["#4a2c14"], 0, y, TS, y + 6, 2);
+      R(0, y + 6, TS, 3, light);
+    }
+    grain(26, [dark, "#a8763e"], 0, 0, TS, TS, 3);
+    for (let i = 0; i < 5; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
   } else {
-    R(0, 0, 32, 32, base);
-    blades(10, 2, [dark, light]);
+    R(0, 0, TS, TS, base);
+    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 4, [dark]);
+    grain(10, [light], 0, 0, TS, TS, 2);
   }
   return c;
 }
@@ -1470,7 +1549,7 @@ function startRandomBattle(pt) {
 
 // ---------------- drawing: world ----------------
 const tintCanvas = document.createElement("canvas");
-tintCanvas.width = VW; tintCanvas.height = VH; // re-synced to the canvas size in drawWorld
+tintCanvas.width = VW * RES; tintCanvas.height = VH * RES; // backing px; re-synced in drawWorld
 function darkness() {
   const h = G.clockMin / 60;
   if (h >= 8 && h < 17) return 0;
@@ -1488,7 +1567,7 @@ function drawWorld() {
   const camX = clamp(G.px - viewW / 2, 0, Math.max(0, G.cols * TILE - viewW));
   const camY = clamp(G.py - viewH / 2, 0, Math.max(0, G.rows * TILE - viewH));
   const wframe = ((G.time / 450) | 0) % 2;
-  ctx.setTransform(S, 0, 0, S, -camX * S, -camY * S);
+  ctx.setTransform(S * RES, 0, 0, S * RES, -camX * S * RES, -camY * S * RES);
   const tx0 = Math.floor(camX / TILE), ty0 = Math.floor(camY / TILE);
   const tx1 = Math.floor((camX + viewW) / TILE), ty1 = Math.floor((camY + viewH) / TILE);
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
@@ -1573,25 +1652,29 @@ function drawWorld() {
   } });
   ents.sort((a, b) => a.y - b.y);
   for (const e of ents) e.fn();
-  ctx.setTransform(1, 0, 0, 1);
+  resetTransform();
   // night tint (screen space, so it always covers the real screen;
-  // the lantern hole tracks the player's screen position)
+  // the lantern hole tracks the player's screen position). The tint
+  // canvas lives at backing resolution: it is painted in backing px
+  // and blitted 1:1 under the identity transform.
   const dark = darkness();
   if (dark > 0.02) {
-    if (tintCanvas.width !== VW || tintCanvas.height !== VH) { tintCanvas.width = VW; tintCanvas.height = VH; }
+    if (tintCanvas.width !== VW * RES || tintCanvas.height !== VH * RES) { tintCanvas.width = VW * RES; tintCanvas.height = VH * RES; }
     const tg = tintCanvas.getContext("2d");
-    tg.clearRect(0, 0, VW, VH);
+    tg.clearRect(0, 0, VW * RES, VH * RES);
     tg.fillStyle = "rgba(8,10,40," + dark.toFixed(3) + ")";
-    tg.fillRect(0, 0, VW, VH);
+    tg.fillRect(0, 0, VW * RES, VH * RES);
     if (hasItem("lantern")) {
-      const px = (G.px - camX) * S, py = (G.py - TILE / 2 - camY) * S;
-      const grad = tg.createRadialGradient(px, py, 54 * S, px, py, 222 * S);
+      const px = (G.px - camX) * S * RES, py = (G.py - TILE / 2 - camY) * S * RES;
+      const grad = tg.createRadialGradient(px, py, 54 * S * RES, px, py, 222 * S * RES);
       grad.addColorStop(0, "rgba(0,0,0,0.95)"); grad.addColorStop(1, "rgba(0,0,0,0)");
       tg.globalCompositeOperation = "destination-out";
-      tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 222 * S, 0, 7); tg.fill();
+      tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 222 * S * RES, 0, 7); tg.fill();
       tg.globalCompositeOperation = "source-over";
     }
+    ctx.setTransform(1, 0, 0, 1);
     ctx.drawImage(tintCanvas, 0, 0);
+    resetTransform();
   }
   drawHUD();
 }
@@ -1720,11 +1803,20 @@ function drawChoice() {
 
 // ---------------- drawing: title / select / controls ----------------
 function drawTitleScene() {
-  // farmyard diorama (backdrop stays on the original 16px tile grid)
-  for (let ty = 0; ty < 20; ty++) for (let tx = 0; tx < 30; tx++) {
-    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
-  }
-  ctx.fillStyle = "#c9b083"; ctx.fillRect(0, 216, 480, 14); // path
+  // farmyard diorama (backdrop stays on the original 16px tile grid,
+  // extended past the stage edges so a zoomed title screen has no
+  // dark bands — meadow and woodland flecks out in the margins)
+  const v = stageView();
+  for (let ty = Math.floor(v.y0 / 16); ty <= Math.floor(v.y1 / 16); ty++)
+    for (let tx = Math.floor(v.x0 / 16); tx <= Math.floor(v.x1 / 16); tx++) {
+      let ch = ".";
+      if (tx < 0 || tx > 29 || ty < 0 || ty > 19) {
+        const h = hash2(tx * 3 + 11, ty * 5 + 7) % 16;
+        ch = h === 0 ? "W" : (h <= 2 ? "M" : ".");
+      }
+      ctx.drawImage(tileCanvas(ch, tx, ty, 0), tx * 16, ty * 16);
+    }
+  ctx.fillStyle = "#c9b083"; ctx.fillRect(v.x0, 216, v.x1 - v.x0, 14); // path
   drawHouseProp(ctx, 26, 42);
   drawBarnProp(ctx, 372, 36);
   // fence
@@ -1745,8 +1837,13 @@ function drawTitleScene() {
 }
 function drawTitle() {
   drawTitleScene();
-  ctx.fillStyle = "rgba(10,18,8,0.45)"; ctx.fillRect(0, 0, 480, 128);
-  ctx.font = "bold 30px Georgia, serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const v = stageView();
+  ctx.fillStyle = "rgba(10,18,8,0.45)"; ctx.fillRect(v.x0, 0, v.x1 - v.x0, 128);
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  // the name must fit the visible (safe) width even at full zoom
+  ctx.font = "bold 30px Georgia, serif";
+  const nameW = ctx.measureText(TEXT.title.name).width, visW = v.x1 - v.x0;
+  if (nameW > visW - 20) ctx.font = "bold " + Math.max(16, Math.floor(30 * (visW - 20) / nameW)) + "px Georgia, serif";
   ctx.fillStyle = "#1d2b1a"; ctx.fillText(TEXT.title.name, 242, 20);
   ctx.fillStyle = "#ffd97a"; ctx.fillText(TEXT.title.name, 240, 18);
   ctx.font = "italic 13px Georgia, serif"; ctx.fillStyle = "#f2ead8";
@@ -1766,30 +1863,42 @@ function drawTitle() {
   if (G.loadError) drawText(TEXT.misc.noWorld, 240, 296, 11, "#e88", "center");
 }
 function drawSelect() {
-  ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, 480, 320);
-  for (let ty = 0; ty < 20; ty++) for (let tx = 0; tx < 30; tx++)
-    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
-  drawBox(30, 18, 420, 284);
-  drawText(TEXT.select.heading, 240, 30, 16, ACCENT, "center");
+  // backdrop fills the whole screen, even where the zoomed stage
+  // view extends past the 480x320 stage
+  const v = stageView();
+  ctx.fillStyle = "#20391a"; ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
+  for (let ty = Math.floor(v.y0 / 16); ty <= Math.floor(v.y1 / 16); ty++)
+    for (let tx = Math.floor(v.x0 / 16); tx <= Math.floor(v.x1 / 16); tx++)
+      ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
+  // the box narrows to the visible safe zone when the stage is zoomed
+  const bw = Math.min(420, (v.x1 - v.x0) - 16), bx = 240 - bw / 2;
+  drawBox(bx, 14, bw, 292);
+  drawText(TEXT.select.heading, 240, 24, 16, ACCENT, "center");
+  // two rows (4 + 3) so every portrait stays inside the safe zone
   LEAD_KEYS.forEach((k, i) => {
-    const x = 62 + i * 62, y = 66;
-    if (i === G.selIdx) { ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - 24, y - 6, 50, 66); }
-    const im = IMG.cast[k];
-    if (im && im.complete && im.naturalWidth > 0) {
-      const pw = 52 * im.naturalWidth / im.naturalHeight;
-      ctx.drawImage(im, x - pw / 2, y, pw, 52);
-    } else {
-      ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
+    const row = i < 4 ? 0 : 1, colI = row === 0 ? i : i - 4, cols = row === 0 ? 4 : 3;
+    const x = 240 + (colI - (cols - 1) / 2) * 82, y = row === 0 ? 46 : 118;
+    if (i === G.selIdx) { ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - 27, y - 5, 54, 68); }
+    // the portrait IS the in-game character: the walk sheet's
+    // down-facing stand frame (cast PNG only while it loads)
+    if (!drawWalkPortrait(ctx, k, x, y, 52)) {
+      const im = IMG.cast[k];
+      if (im && im.complete && im.naturalWidth > 0) {
+        const pw = 52 * im.naturalWidth / im.naturalHeight;
+        ctx.drawImage(im, x - pw / 2, y, pw, 52);
+      } else {
+        ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
+      }
     }
-    drawText(TEXT.leads[k].name, x + 1, y + 58, 10, i === G.selIdx ? SELTXT : INK, "center");
+    drawText(TEXT.leads[k].name, x + 1, y + 56, 10, i === G.selIdx ? SELTXT : INK, "center");
   });
   const lead = TEXT.leads[LEAD_KEYS[G.selIdx]];
-  drawText(lead.name.toUpperCase(), 240, 148, 14, ACCENT, "center");
+  drawText(lead.name.toUpperCase(), 240, 192, 14, ACCENT, "center");
   ctx.font = "11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
-  wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 172 + i * 14));
-  wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 216 + i * 14));
-  drawText(TEXT.select.hint, 240, 262, 10, DIMTXT, "center");
-  drawText(TEXT.misc.chooseLead, 240, 278, 10, DIMTXT, "center");
+  wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 212 + i * 14));
+  wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 242 + i * 14));
+  drawText(TEXT.select.hint, 240, 272, 10, DIMTXT, "center");
+  drawText(TEXT.misc.chooseLead, 240, 286, 10, DIMTXT, "center");
 }
 function drawControlsBody(bx, by) { // body of the 360x272 controls box, at its origin
   drawText(TEXT.controls.heading, bx + 180, by + 16, 16, ACCENT, "center");
@@ -2056,10 +2165,14 @@ function drawBattle() {
     ctx.fillStyle = "#7a4a8e"; ctx.fillRect(290 + shakeX, 50, 80, 80);
   }
   ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, 134, 52, 8, 0, 0, 7); ctx.fill();
-  // lead + Alvin — the cast-sheet characters, scaled up
+  // lead + Alvin — the same walk-sheet frames the overworld plays
+  // (drawWalkChar falls back to the cast portrait until a sheet loads)
   ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(128, 265, 66, 7, 0, 0, 7); ctx.fill();
-  drawCastChar(ctx, G.lead, 76, 250, 58, {});
-  drawCastChar(ctx, "alvin", 152, 263, 68, { bob: -Math.abs(Math.sin(G.time / 130)) * 1.5 });
+  drawWalkChar(ctx, G.lead, 76, 250, 58, "down", false, 0);
+  ctx.save();
+  ctx.translate(0, -Math.abs(Math.sin(G.time / 130)) * 1.5);
+  drawWalkChar(ctx, "alvin", 152, 263, 68, "down", false, 0);
+  ctx.restore();
   // foe info plate (top-left): name, Lv, HP bar
   drawBox(10, 10, 208, 48);
   drawText(B.def.name, 22, 17, 12, B.boss ? SELTXT : INK);
@@ -2450,6 +2563,8 @@ function updateTitle(dt) {
 function updateSelect(dt) {
   if (Input.left()) G.selIdx = (G.selIdx + LEAD_KEYS.length - 1) % LEAD_KEYS.length;
   if (Input.right()) G.selIdx = (G.selIdx + 1) % LEAD_KEYS.length;
+  if (Input.down() && G.selIdx < 4) G.selIdx = Math.min(LEAD_KEYS.length - 1, G.selIdx + 4); // two-row grid
+  if (Input.up() && G.selIdx >= 4) G.selIdx -= 4;
   if (Input.back()) { G.mode = "title"; return; }
   if (Input.confirm() && G.worldReady) newGame(LEAD_KEYS[G.selIdx]);
 }
@@ -2500,18 +2615,41 @@ function update(dt) {
 // Title / select / controls / battle are authored on a 480x320
 // stage; they draw through a uniform scale-to-fit transform,
 // centered, with the letterbox showing the page-dark color.
-function stageTransform() {
-  const s = Math.min(VW / 480, VH / 320);
-  ctx.setTransform(s, 0, 0, s, (VW - 480 * s) / 2, (VH - 320 * s) / 2);
+// Title and select additionally ZOOM on small screens (see
+// menuZoom) so the menu no longer sits tiny in a tall phone screen.
+const STAGE = { s: 1, ox: 0, oy: 0 }; // current stage transform (CSS px)
+function menuZoom() {
+  const fit = Math.min(VW / 480, VH / 320);
+  if (fit >= 1.2) return 1; // already large (desktop, landscape): no zoom
+  let z = 1 + 1.45 * (1.2 - fit) / 1.2;   // taper: 1.5 at fit 0 -> 1.0 at fit 1.2
+  z = Math.min(z, VW / (350 * fit));      // keep >= ~350 stage px visible across
+  z = Math.min(z, VH / (330 * fit));      // keep the full stage height in view
+  return clamp(z, 1, 1.5);
 }
-function resetTransform() { ctx.setTransform(1, 0, 0, 1); }
+function stageTransform(zoomed) {
+  const fit = Math.min(VW / 480, VH / 320);
+  const s = fit * (zoomed ? menuZoom() : 1);
+  const ox = (VW - 480 * s) / 2, oy = (VH - 320 * s) / 2;
+  STAGE.s = s; STAGE.ox = ox; STAGE.oy = oy;
+  ctx.setTransform(s * RES, 0, 0, s * RES, ox * RES, oy * RES);
+}
+// The stage-space rect currently visible on screen (for backdrops
+// that must fill the screen beyond the 480x320 stage when zoomed).
+function stageView() {
+  return {
+    x0: -STAGE.ox / STAGE.s, y0: -STAGE.oy / STAGE.s,
+    x1: (VW - STAGE.ox) / STAGE.s, y1: (VH - STAGE.oy) / STAGE.s,
+  };
+}
+function resetTransform() { baseTransform(); }
 function draw() {
+  resetTransform();
   ctx.fillStyle = "#101410"; ctx.fillRect(0, 0, VW, VH); // page dark / letterbox
-  if (G.mode === "title") { stageTransform(); drawTitle(); resetTransform(); }
-  else if (G.mode === "select") { stageTransform(); drawSelect(); resetTransform(); }
-  else if (G.mode === "controls") { stageTransform(); drawControls(); resetTransform(); }
+  if (G.mode === "title") { stageTransform(true); drawTitle(); resetTransform(); }
+  else if (G.mode === "select") { stageTransform(true); drawSelect(); resetTransform(); }
+  else if (G.mode === "controls") { stageTransform(false); drawControls(); resetTransform(); }
   else if (G.mode === "play") {
-    if (G.battle) { stageTransform(); drawBattle(); resetTransform(); }
+    if (G.battle) { stageTransform(false); drawBattle(); resetTransform(); }
     else {
       if (G.worldReady) drawWorld();
       else { ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, VW, VH); drawText(TEXT.title.growing, VW / 2, VH / 2 - 8, 12, "#cdbf9f", "center"); }
