@@ -2421,37 +2421,97 @@ function drawChoice() {
 }
 
 // ---------------- drawing: title / select / controls ----------------
+// A little blueberry cluster: three berries with crowns and two
+// leaves. Used for the title's berry band and corner sprigs.
+function drawBerryCluster(g, cx, cy, s) {
+  g.fillStyle = "#3d7a35";
+  g.beginPath(); g.ellipse(cx - 7 * s, cy - 2 * s, 5 * s, 2.5 * s, -0.5, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(cx + 7 * s, cy - 2 * s, 5 * s, 2.5 * s, 0.5, 0, 7); g.fill();
+  const offs = [[-4, 0], [4, 0], [0, 4]];
+  for (const o of offs) {
+    g.fillStyle = "#4a3f9e"; g.beginPath(); g.arc(cx + o[0] * s, cy + o[1] * s, 4.5 * s, 0, 7); g.fill();
+    g.fillStyle = "#a99be0"; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 1.5 * s, 0, 7); g.fill();
+    g.fillStyle = "#d8d4f0"; g.fillRect(cx + o[0] * s - 1, cy + o[1] * s - 4.5 * s, 2, 2); // crown
+  }
+}
 function drawTitleScene() {
-  // farmyard diorama (backdrop stays on the original 16px tile grid,
-  // extended past the stage edges so a zoomed title screen has no
-  // dark bands — meadow and woodland flecks out in the margins)
+  // Closer farmyard diorama: the ground renders on a 32px grid
+  // (15x10 tiles across the stage — near the in-game framing)
+  // instead of the old 16px farmyard, with the house, barn, fence
+  // and berry rows all scaled up to match and the wanderers at
+  // near in-game size. Backdrop extends past the stage edges so a
+  // zoomed title screen has no dark bands.
   const v = stageView();
-  for (let ty = Math.floor(v.y0 / 16); ty <= Math.floor(v.y1 / 16); ty++)
-    for (let tx = Math.floor(v.x0 / 16); tx <= Math.floor(v.x1 / 16); tx++) {
+  const smooth = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false;
+  for (let ty = Math.floor(v.y0 / 32); ty <= Math.floor(v.y1 / 32); ty++)
+    for (let tx = Math.floor(v.x0 / 32); tx <= Math.floor(v.x1 / 32); tx++) {
       let ch = ".";
-      if (tx < 0 || tx > 29 || ty < 0 || ty > 19) {
+      if (tx < 0 || tx > 14 || ty < 0 || ty > 9) {
         const h = hash2(tx * 3 + 11, ty * 5 + 7) % 16;
         ch = h === 0 ? "W" : (h <= 2 ? "M" : ".");
       }
-      ctx.drawImage(tileCanvas(ch, tx, ty, 0), tx * 16, ty * 16);
+      ctx.drawImage(tileCanvas(ch, tx, ty, 0), tx * 32, ty * 32, 32, 32);
     }
-  ctx.fillStyle = "#c9b083"; ctx.fillRect(v.x0, 216, v.x1 - v.x0, 14); // path
-  drawHouseProp(ctx, 26, 42);
-  drawBarnProp(ctx, 372, 36);
+  ctx.imageSmoothingEnabled = smooth;
+  // dawn sky behind the title band, with a low sun and a distant
+  // tree line along the horizon
+  const sky = ctx.createLinearGradient(0, v.y0, 0, 132);
+  sky.addColorStop(0, "#a8d8ee"); sky.addColorStop(0.6, "#d8ecdf"); sky.addColorStop(1, "#ffe9b0");
+  ctx.fillStyle = sky; ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, 132 - v.y0);
+  ctx.fillStyle = "rgba(255,243,196,0.35)"; ctx.beginPath(); ctx.arc(v.x0 + 44, 104, 21, 0, 7); ctx.fill();
+  ctx.fillStyle = "#fff3c4"; ctx.beginPath(); ctx.arc(v.x0 + 44, 104, 13, 0, 7); ctx.fill();
+  ctx.fillStyle = "#3d7a35";
+  for (let x = Math.floor(v.x0 / 18) * 18; x < v.x1; x += 18) {
+    const r = 8 + hash2(x, 7) % 7;
+    ctx.beginPath(); ctx.arc(x + 9, 126, r, 0, 7); ctx.fill();
+  }
+  // a couple of clouds high in the sky — only visible where the
+  // stage view extends above the stage on tall screens
+  ctx.fillStyle = "rgba(255,255,255,0.75)";
+  for (let i = 0; i < 2; i++) {
+    const cx = v.x0 + ((i * 211 + G.time * 6) % Math.max(1, v.x1 - v.x0 + 160)) - 80;
+    const cy = -150 + i * 62;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 30, 9, 0, 0, 7);
+    ctx.ellipse(cx + 20, cy + 4, 20, 8, 0, 0, 7);
+    ctx.fill();
+  }
+  // house and barn, scaled up 1.5x and sitting below the title band
+  ctx.save(); ctx.translate(24, 126); ctx.scale(1.5, 1.5); drawHouseProp(ctx, 0, 0); ctx.restore();
+  ctx.save(); ctx.translate(330, 122); ctx.scale(1.5, 1.5); drawBarnProp(ctx, 0, 0); ctx.restore();
   // fence
   ctx.fillStyle = "#8a5a33";
-  for (let x = 150; x < 340; x += 14) { ctx.fillRect(x, 120, 3, 10); }
-  ctx.fillRect(150, 123, 190, 2);
-  // blueberry rows
+  for (let x = 132; x < 318; x += 16) { ctx.fillRect(x, 194, 4, 12); }
+  ctx.fillRect(132, 198, 186, 3);
+  // path
+  ctx.fillStyle = "#c9b083"; ctx.fillRect(v.x0, 214, v.x1 - v.x0, 14);
+  // blueberry rows, in fruit and in flower, scaled up to match
   const fake = { stage: 4, weeds: false, needsWater: false, blanket: false };
-  for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 250, fake, G.time);
   const fake2 = { stage: 2, weeds: false, needsWater: false, blanket: false };
-  for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 282, fake2, G.time);
+  for (let i = 0; i < 6; i++) {
+    ctx.save(); ctx.translate(96 + i * 52, 236); ctx.scale(1.75, 1.75); drawPlantedBush(ctx, 0, 0, fake, G.time); ctx.restore();
+    ctx.save(); ctx.translate(96 + i * 52, 264); ctx.scale(1.75, 1.75); drawPlantedBush(ctx, 0, 0, fake2, G.time); ctx.restore();
+  }
   // wanderers — walk-sheet frames when a sheet exists, else the cast portrait
   for (const w of G.wanderers) {
     const moving = w.wait <= 0;
-    const wpx = w.key === "lily" ? 18 : (w.isDog ? 26 : 22);
+    const wpx = w.key === "lily" ? 30 : (w.isDog ? 44 : 38);
     drawWalkChar(ctx, w.key, w.x, w.y + 15, wpx, w.dir || "down", moving, w.dist || 0);
+  }
+  // drifting petals over the yard
+  for (let i = 0; i < 5; i++) {
+    const px = v.x0 + ((i * 97 + G.time * 7) % Math.max(1, v.x1 - v.x0));
+    const py = 150 + ((i * 61 + G.time * 11) % 140);
+    ctx.fillStyle = "rgba(238,242,255,0.85)";
+    ctx.beginPath(); ctx.ellipse(px, py, 3, 2, Math.sin(G.time + i) * 0.6, 0, 7); ctx.fill();
+  }
+  // blueberry band along the bottom edge — clusters skip the
+  // centre strip where the book links overlay it on wide screens
+  ctx.fillStyle = "#2c5a2e"; ctx.fillRect(v.x0, 306, v.x1 - v.x0, 14);
+  for (let x = Math.floor(v.x0 / 44) * 44; x < v.x1; x += 44) {
+    const cx = x + 22;
+    if (cx > 170 && cx < 310) continue;
+    drawBerryCluster(ctx, cx, 313, 1);
   }
 }
 function drawTitle() {
@@ -2459,14 +2519,22 @@ function drawTitle() {
   const v = stageView();
   ctx.fillStyle = "rgba(10,18,8,0.45)"; ctx.fillRect(v.x0, 0, v.x1 - v.x0, 128);
   ctx.textAlign = "center"; ctx.textBaseline = "top";
+  // berry sprigs flanking the logo (cropped on narrow phones, where
+  // the small cluster under the subtitle carries the motif instead)
+  drawBerryCluster(ctx, 24, 26, 1.6);
+  drawBerryCluster(ctx, 456, 26, 1.6);
   // the name must fit the visible (safe) width even at full zoom
-  ctx.font = "bold 30px Georgia, serif";
+  ctx.font = "bold 34px Georgia, serif";
   const nameW = ctx.measureText(TEXT.title.name).width, visW = v.x1 - v.x0;
-  if (nameW > visW - 20) ctx.font = "bold " + Math.max(16, Math.floor(30 * (visW - 20) / nameW)) + "px Georgia, serif";
-  ctx.fillStyle = "#1d2b1a"; ctx.fillText(TEXT.title.name, 242, 20);
+  if (nameW > visW - 20) ctx.font = "bold " + Math.max(16, Math.floor(34 * (visW - 20) / nameW)) + "px Georgia, serif";
+  // embossed logo: deep-blue base, mid-blue layer, gold face, cream top light
+  ctx.fillStyle = "#1e2a6e"; ctx.fillText(TEXT.title.name, 243, 22);
+  ctx.fillStyle = "#2a4a9e"; ctx.fillText(TEXT.title.name, 241, 20);
   ctx.fillStyle = "#ffd97a"; ctx.fillText(TEXT.title.name, 240, 18);
+  ctx.fillStyle = "rgba(255,240,176,0.75)"; ctx.fillText(TEXT.title.name, 240, 17);
   ctx.font = "italic bold 13px Georgia, serif"; ctx.fillStyle = "#f2ead8";
   ctx.fillText(TEXT.title.sub, 240, 56);
+  drawBerryCluster(ctx, 240, 70, 0.9);
   const items = [TEXT.title.newGame];
   if (G.hasSave) items.push(TEXT.title.continueGame);
   items.push(TEXT.title.controls);
@@ -3704,7 +3772,7 @@ function updateTitle(dt) {
     if (w.wait > 0) { w.wait -= dt; continue; }
     const dx = w.tx - w.x, dy = w.ty - w.y, d = Math.hypot(dx, dy);
     if (d < 3) {
-      w.tx = 30 + Math.random() * 410; w.ty = 148 + Math.random() * 128;
+      w.tx = 30 + Math.random() * 410; w.ty = 150 + Math.random() * 72;
       w.wait = Math.random() * 1.6;
     } else {
       w.x += dx / d * 26 * dt; w.y += dy / d * 26 * dt;
