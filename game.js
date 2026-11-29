@@ -1935,6 +1935,31 @@ function wrapText(text, maxChars) {
   if (cur) lines.push(cur);
   return lines;
 }
+// Split an entry into pages of at most 3 wrapped lines at the given
+// width. The dialogue/intro boxes only ever render 3 lines, so a long
+// entry must PAGE through the box instead of silently dropping its
+// tail: a press completes the current page, the next press turns the
+// page, and only the last page advances to the next entry. (Before
+// this, a line that wrapped to 4-5 lines on a phone showed only its
+// first 3 lines, and the press that should have revealed the rest
+// advanced instead — Daniel, Nov 29, 2026.)
+function textPages(text, maxChars) {
+  const lines = wrapText(text, maxChars);
+  const pages = [];
+  for (let i = 0; i < lines.length; i += 3) pages.push(lines.slice(i, i + 3).join(" "));
+  return pages.length ? pages : [""];
+}
+// The wrap width the intro dialogue box and the play dialogue box use,
+// factored out so the advance logic and the renderer always agree.
+function introWrapChars() {
+  const v = stageView();
+  const w = Math.min(448, (v.x1 - v.x0) - 32);
+  return clamp(Math.floor((w - 24) / 7.2), 24, 56);
+}
+function dialogueWrapChars() {
+  const w = Math.min(VW - 16, 620);
+  return clamp(Math.floor((w - 24) / 7.2), 24, 54);
+}
 
 // ---------------- rescues ----------------
 function startRescue(site) {
@@ -2053,7 +2078,10 @@ function updatePlay(dt) {
   if (G.encCooldown > 0) G.encCooldown -= dt;
   // dialogue / choice take precedence
   if (G.dialogue) {
+    const d = G.dialogue;
+    const dp = textPages(d.lines[d.i], dialogueWrapChars());
     G.dialogue.chars += dt * 55;
+    if (G.dialogue.chars > dp[Math.min(d.page || 0, dp.length - 1)].length) G.dialogue.chars = dp[Math.min(d.page || 0, dp.length - 1)].length; // cap: "complete" stays exact
     if (Input.confirm()) advanceDialogue();
     return;
   }
@@ -2437,13 +2465,16 @@ function drawDialogue() {
   const bx = (VW - w) / 2, by = VH - h - 10; // real bottom edge, centered
   drawBox(bx, by, w, h);
   const line = d.lines[d.i];
-  const shown = line.substring(0, Math.min(line.length, d.chars | 0));
-  const maxChars = clamp(Math.floor((w - 24) / 7.2), 24, 54);
+  const maxChars = dialogueWrapChars();
+  const pages = textPages(line, maxChars);
+  if (d.page === undefined) d.page = 0;
+  if (d.page >= pages.length) d.page = pages.length - 1;
+  const shown = pages[d.page].substring(0, Math.min(pages[d.page].length, d.chars | 0));
   const wrapped = wrapText(shown, maxChars);
   ctx.font = "bold 12px 'Courier New', monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
-  if (d.chars >= line.length) { // blinking down-arrow: more waits
+  if (d.chars >= pages[d.page].length) { // blinking down-arrow: more waits
     if (((G.time / 400) | 0) % 2 === 0) drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT);
   }
 }
@@ -3290,7 +3321,7 @@ function startIntro() {
     { scene: "scatter", lines: T.scatter, minT: 8 },
     { scene: "map", lines: T.map, minT: 4.5 },
   ];
-  G.intro = { step: 0, t: 0, line: 0, chars: 0, tail: 0 };
+  G.intro = { step: 0, t: 0, line: 0, chars: 0, page: 0, tail: 0 };
   G.mode = "intro";
 }
 function endIntro() {
@@ -3305,16 +3336,21 @@ function updateIntro(dt) {
   I.t += dt;
   const st = INTRO_STEPS[I.step];
   if (I.line < st.lines.length) {
+    const pages = textPages(st.lines[I.line], introWrapChars());
+    if (I.page === undefined) I.page = 0;
+    if (I.page >= pages.length) I.page = pages.length - 1;
+    const pageText = pages[I.page];
     I.chars += dt * 55;
+    if (I.chars > pageText.length) I.chars = pageText.length; // cap: "complete" stays exact
     if (Input.confirm()) {
-      const line = st.lines[I.line];
-      if (I.chars < line.length) I.chars = line.length;
-      else { I.line++; I.chars = 0; }
+      if (I.chars < pageText.length) I.chars = pageText.length;
+      else if (I.page < pages.length - 1) { I.page++; I.chars = 0; }
+      else { I.line++; I.page = 0; I.chars = 0; }
     }
   } else if (I.t >= st.minT) {
     I.tail += dt;
     if (I.tail > 0.7) {
-      I.step++; I.t = 0; I.line = 0; I.chars = 0; I.tail = 0;
+      I.step++; I.t = 0; I.line = 0; I.chars = 0; I.page = 0; I.tail = 0;
       if (I.step >= INTRO_STEPS.length) { endIntro(); return; }
     }
   }
@@ -3767,12 +3803,15 @@ function drawIntroDialogue() {
   const w = Math.min(448, (v.x1 - v.x0) - 32), h = 66;
   const bx = (v.x0 + v.x1) / 2 - w / 2, by = 320 - 76;
   drawBox(bx, by, w, h);
-  const shown = line.substring(0, Math.min(line.length, I.chars | 0));
-  const wrapped = wrapText(shown, clamp(Math.floor((w - 24) / 7.2), 24, 56));
+  const pages = textPages(line, introWrapChars());
+  if (I.page === undefined) I.page = 0;
+  if (I.page >= pages.length) I.page = pages.length - 1;
+  const shown = pages[I.page].substring(0, Math.min(pages[I.page].length, I.chars | 0));
+  const wrapped = wrapText(shown, introWrapChars());
   ctx.font = "bold 12px 'Courier New', monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
-  if (I.chars >= line.length && ((G.time / 400) | 0) % 2 === 0) {
+  if (I.chars >= pages[I.page].length && ((G.time / 400) | 0) % 2 === 0) {
     drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT);
   }
 }
