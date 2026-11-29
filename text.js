@@ -480,7 +480,7 @@ shop: {
   cantAfford: "Not enough berries. The keeper shakes his head kindly.",
   bought: "Bought the {item}. The keeper nods: 'Carry it well.'",
   rested: "You rest in the shade. Alvin drinks from the trough and is himself again.",
-  keeperLine: "STAND KEEPER: Berries for goods, friend. Fair's fair. Everything here was grown or made within sight of this stand.",
+  keeperLine: "STAND KEEPER: Berries for goods, friend. Fair's fair. Everything here was grown or made nearby.",
   barnShop: "BARN — SUPPLIES",
 },
 
