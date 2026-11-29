@@ -736,6 +736,32 @@ const SEASON_TREE = {
     blossom: ["#ffffff", "#f7c8d8", "#f2ead8"],
   },
 };
+// Seasonal farmland palettes (Pass 4 cosmetics): farmland (F) and
+// tilled soil (T). Summer keeps the TILE_COLORS palette and the
+// current layout exactly; the other seasons re-tint soil, furrows
+// and crops. Winter fields are bare — no crops, snow in the furrow
+// valleys instead. F fields: base/dark/ridge/light are the soil;
+// crop/cropDark/cropLight the row plants; weed the field-edge
+// weeds; clod the kicked-up soil lumps. T fields: base/dark/light
+// the soil; shoot/shootDark the small plants in the rows.
+const SEASON_FARM = {
+  summer: {
+    F: { base: "#a06838", dark: "#6b4423", ridge: "#b98a52", light: "#8be052", crop: "#6ad84e", cropDark: "#3cab3e", cropLight: "#a5e878", weed: "#3cab3e", clod: "#6b4423" },
+    T: { base: "#8a5f36", dark: "#6b4726", light: "#a5763f", clod: "#6b4726", shoot: "#6ad84e", shootDark: "#3cab3e" },
+  },
+  spring: {
+    F: { base: "#7a4e2e", dark: "#57371e", ridge: "#9a6a3e", light: "#c2f598", crop: "#7ed957", cropDark: "#46a848", cropLight: "#c2f598", weed: "#46a848", clod: "#57371e" },
+    T: { base: "#7a5230", dark: "#5f3d22", light: "#9a6a3e", clod: "#5f3d22", shoot: "#7ed957", shootDark: "#46a848" },
+  },
+  fall: {
+    F: { base: "#96683a", dark: "#6b4423", ridge: "#c98f4e", light: "#f4d06a", crop: "#d9a832", cropDark: "#b8842e", cropLight: "#f4d06a", weed: "#a8a04e", clod: "#6b4423" },
+    T: { base: "#96683a", dark: "#6b4726", light: "#b08a52", clod: "#6b4726", shoot: "#d9a832", shootDark: "#b8842e" },
+  },
+  winter: {
+    F: { base: "#a08a6e", dark: "#7a6a52", ridge: "#c9b896", light: "#eef4f8", crop: "#c9b896", cropDark: "#a89a7e", cropLight: "#eef4f8", weed: "#9ab596", clod: "#7a6a52" },
+    T: { base: "#97826a", dark: "#6b5a48", light: "#b8a888", clod: "#6b5a48", shoot: "#c9b896", shootDark: "#a89a7e" },
+  },
+};
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
   const g = c.getContext("2d");
@@ -818,11 +844,11 @@ function tileCanvas32(ch, x, y, wframe) {
   const nb = [nbCh(x, y - 1), nbCh(x + 1, y), nbCh(x, y + 1), nbCh(x - 1, y),
               nbCh(x + 1, y - 1), nbCh(x + 1, y + 1), nbCh(x - 1, y + 1), nbCh(x - 1, y - 1)].join("");
   const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
-  // Grass, meadow, water and trees are seasonal (Pass 1, Pass 2,
-  // Pass 3): the season rides in the cache key so a season change
-  // re-bakes those tiles; other tiles are season-blind and share one
-  // cache entry across seasons.
-  const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O") ? seasonKey() : "";
+  // Grass, meadow, water, trees and farmland are seasonal (Pass 1,
+  // Pass 2, Pass 3, Pass 4): the season rides in the cache key so a
+  // season change re-bakes those tiles; other tiles are season-blind
+  // and share one cache entry across seasons.
+  const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O" || ch === "F" || ch === "T") ? seasonKey() : "";
   const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "");
   if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
   return TILE32_CACHE[key];
@@ -845,7 +871,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   // Seasonal trees (Pass 3): summer keeps the palette exactly.
   const ST = (ch === "W" || ch === "O") ? (SEASON_TREE[season] || SEASON_TREE.summer) : null;
   const SG = SEASON_GRASS[season] || SEASON_GRASS.summer; // orchard floors wear seasonal grass
-  const base = SP ? SP[0] : P[0], dark = SP ? SP[1] : P[1], light = SP ? SP[2] : P[2];
+  // Seasonal farmland (Pass 4): summer keeps the palette exactly.
+  const SF = (ch === "F" || ch === "T") ? (SEASON_FARM[season] || SEASON_FARM.summer) : null;
+  const S3 = SF ? SF[ch] : null;
+  const base = SP ? SP[0] : (S3 ? S3.base : P[0]), dark = SP ? SP[1] : (S3 ? S3.dark : P[1]), light = SP ? SP[2] : (S3 ? S3.light : P[2]);
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
   // ---- soft terrain edges: shared setup ----
   // nb holds the 8 neighbours' chars (N,E,S,W,NE,SE,SW,NW). The band
@@ -865,13 +894,15 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   const erng = mulberry32((variant * 7919 + ch.charCodeAt(0) * 131 + nbHash) >>> 0);
   const depth = 13; // px at the 96px scale (~6.5 world units)
   // Neighbour bands wear the neighbour's seasonal colour for grass
-  // and meadow (and for water, Pass 2), so a winter lawn doesn't bleed
-  // summer green into a path's edge (and vice versa).
+  // and meadow (and for water, Pass 2; trees, Pass 3; farmland,
+  // Pass 4), so a winter lawn doesn't bleed summer green into a
+  // path's edge (and vice versa).
   const ncol = (cc) => {
     if ((cc === "." || cc === "M") && SEASON_GRASS[season]) return SEASON_GRASS[season][cc][0];
     if (cc === "~" && SEASON_WATER[season]) return SEASON_WATER[season].base;
     if (cc === "W" && SEASON_TREE[season]) return SEASON_TREE[season].band;
     if (cc === "O" && SEASON_GRASS[season]) return SEASON_GRASS[season]["."][0]; // orchard floor is grass
+    if ((cc === "F" || cc === "T") && SEASON_FARM[season]) return SEASON_FARM[season][cc].base;
     return (TILE_COLORS[cc] || TILE_COLORS["."])[0];
   };
   const wave = () => depth * (0.55 + erng() * 0.9);
@@ -1136,25 +1167,61 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     g.fillStyle = ST.shade; // shade pooled at the canopy's hem
     g.beginPath(); g.ellipse(48, 100, 44, 10, 0, 0, 7); g.fill();
     if (season === "winter") snowGround(100, 144, 10);
-  } else if (ch === "F") { // farmland: clean furrow bands, varied crop rows
+  } else if (ch === "F") { // farmland: furrow bands, seasonal crop rows
+    // Seasonal farmland (Pass 4): summer keeps the palette and
+    // layout; spring shows young shoots, fall golden stubble and
+    // pumpkins at the field edge, winter bare frozen furrows with
+    // snow in the valleys. The existing rows keep their rng order,
+    // so summer crop positions are pixel-identical to before.
+    const FF = SF.F;
     R(0, 0, TS, TS, base);
     for (let y = 6; y < TS; y += 18) {
       R(0, y, TS, 6, dark);
-      R(0, y + 6, TS, 3, "#b98a52");
+      R(0, y + 6, TS, 3, FF.ridge);
     }
-    if (variant <= 1) { // leafy crop rows on the ridges
+    const cropScale = season === "spring" ? 0.6 : (season === "fall" ? 0.75 : 1);
+    if (season !== "winter" && variant <= 1) { // leafy crop rows on the ridges
       for (let y = 15; y < TS; y += 18) for (let x = 6; x < TS; x += 18) {
-        const jx = x + ((rng() * 5) | 0) - 2, s = 0.8 + rng() * 0.5;
-        R(jx, y - 4 * s, 3, 6 * s, "#3cab3e"); R(jx + 4, y - 6 * s, 3, 8 * s, "#6ad84e"); R(jx + 8, y - 4 * s, 3, 6 * s, "#3cab3e");
-        R(jx + 4, y - 7 * s, 2, 2, "#a5e878");
+        const jx = x + ((rng() * 5) | 0) - 2, s = (0.8 + rng() * 0.5) * cropScale;
+        R(jx, y - 4 * s, 3, 6 * s, FF.cropDark); R(jx + 4, y - 6 * s, 3, 8 * s, FF.crop); R(jx + 8, y - 4 * s, 3, 6 * s, FF.cropDark);
+        R(jx + 4, y - 7 * s, 2, 2, FF.cropLight);
       }
-    } else if (variant === 2) { // young sprout rows
+    } else if (season !== "winter" && variant === 2) { // young sprout rows
       for (let y = 14; y < TS; y += 18) for (let x = 8; x < TS; x += 16) {
-        R(x, y - 3, 2, 6, "#6ad84e"); R(x + 3, y - 1, 2, 4, "#3cab3e");
+        R(x, y - 3, 2, 6, FF.crop); R(x + 3, y - 1, 2, 4, FF.cropDark);
       }
-    } else { // fallow: clods and sparse weeds
+    } else if (variant === 3) { // fallow: clods and sparse weeds
       for (let i = 0; i < 9; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
-      for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, ["#3cab3e"]);
+      for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, [FF.weed]);
+    }
+    // ---- Pass 4 field life (appended after the existing rows) ----
+    softPatch(FF.clod, 0.22, 2, 0, TS); // soil tone variation
+    for (let i = 0; i < 6; i++) { // clods kicked up along the furrows
+      const x = rng() * 88, y = 6 + ((rng() * 5) | 0) * 18 + ((rng() * 4) | 0);
+      R(x, y, 5 + rng() * 4, 3 + rng() * 2, dark);
+    }
+    for (let i = 0; i < 3; i++) tuft(4 + rng() * 10, 14 + rng() * 70, 6 + rng() * 4, [FF.weed]); // field-edge weeds
+    for (let i = 0; i < 3; i++) tuft(TS - 14 + rng() * 10, 14 + rng() * 70, 6 + rng() * 4, [FF.weed]);
+    if (season === "spring") {
+      flowers(3, ["#ffffff", "#f7c8d8"]); // a few spring flowers at the field edge
+    } else if (season === "fall") {
+      leafFleck(6);
+      if (variant === 3) { // pumpkins at the field edge
+        for (let i = 0; i < 2; i++) {
+          const px = 14 + rng() * 68, py = 80 + rng() * 12;
+          g.fillStyle = "#d97b2f"; g.beginPath(); g.ellipse(px, py, 7, 5, 0, 0, 7); g.fill();
+          g.fillStyle = "#b85a1e"; g.beginPath(); g.ellipse(px - 3, py, 3, 4, 0, 0, 7); g.fill();
+          R(px - 1, py - 7, 2, 4, "#3e7d33"); // stem
+          g.fillStyle = "#e8a832"; g.fillRect(px - 2, py - 2, 2, 2); // glint
+        }
+      }
+    } else if (season === "winter") {
+      softPatch("#eef4f8", 0.5, 3, 0, TS); // snow settled over the field
+      for (let y = 6; y < TS; y += 18) { // snow in the furrow valleys
+        g.fillStyle = "rgba(238,244,248,0.85)";
+        for (let x = 0; x < TS; x += 24) g.fillRect(x + ((rng() * 6) | 0), y + 1, 16 + rng() * 8, 3);
+      }
+      snowDust();
     }
   } else if (ch === "O" && cleared) { // a carved clearing: orchard grass floor, no trees
     const oTuft = season === "winter" ? [SG["."][1], "#9ab596"] : (season === "fall" ? [SG["."][1], "#a8a04e"] : [SG["."][1], "#3cab3e"]);
@@ -1350,12 +1417,42 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
       if (rng() < 0.55) blade(TS - 8, y + 6, 5 + rng() * 4, "#3cab3e", "#8df07a");
     }
   } else if (ch === "T") { // tilled soil (endgame field overlay)
+    // Seasonal tilled soil (Pass 4): summer keeps the palette and
+    // layout; spring shows fresh shoots in the rows, fall golden
+    // stubble, winter snow in the furrow valleys. The existing
+    // furrows and clods keep their rng order, so summer is unchanged
+    // underneath the new detail.
+    const TT = SF.T;
     R(0, 0, TS, TS, base);
     for (let y = 6; y < TS; y += 15) {
       R(0, y, TS, 6, dark);
       R(0, y + 6, TS, 3, light);
     }
     for (let i = 0; i < 5; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
+    // ---- Pass 4 field life (appended; summer clods unchanged) ----
+    softPatch(TT.clod, 0.2, 2, 0, TS); // soil tone variation
+    if (season === "spring") {
+      for (let y = 15; y < TS; y += 15) for (let x = 10; x < TS; x += 18) { // young shoots in the rows
+        R(x, y - 3, 2, 5, TT.shoot); R(x + 3, y - 1, 2, 3, TT.shootDark);
+      }
+    } else if (season === "summer") {
+      for (let y = 15; y < TS; y += 15) for (let x = 10; x < TS; x += 18) { // taller shoots + a few blossoms
+        R(x, y - 4, 2, 7, TT.shoot); R(x + 3, y - 2, 2, 5, TT.shootDark);
+        if (rng() < 0.15) flower(x + ((rng() * 5) | 0) - 1, y - 6, "#ffffff");
+      }
+    } else if (season === "fall") {
+      for (let y = 15; y < TS; y += 15) for (let x = 10; x < TS; x += 18) { // golden stubble ticks
+        R(x, y - 2, 2, 4, TT.shoot); R(x + 4, y - 1, 2, 3, TT.shootDark);
+      }
+      leafFleck(5);
+    } else if (season === "winter") {
+      softPatch("#eef4f8", 0.5, 3, 0, TS); // snow settled over the field
+      for (let y = 6; y < TS; y += 15) { // snow in the furrow valleys
+        g.fillStyle = "rgba(238,244,248,0.85)";
+        for (let x = 0; x < TS; x += 24) g.fillRect(x + ((rng() * 6) | 0), y + 1, 16 + rng() * 8, 3);
+      }
+      snowDust();
+    }
   } else {
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 2, 0, TS); softPatch(light, 0.22, 2, 0, TS);

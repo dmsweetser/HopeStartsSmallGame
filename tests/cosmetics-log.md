@@ -163,3 +163,64 @@ trunks show bark, and the tiles still tile and overhang correctly
 
 **Files touched:** `game.js` only (atlas region, ~168-line diff).
 Render harness lives in `/tmp` (not committed). Nothing else touched.
+
+## Pass 4 — Farmland and crops: farmland (`F`) + tilled soil (`T`) — Nov 29, 2026
+
+**What changed** (`game.js`, atlas region only):
+- New `SEASON_FARM` table: per-season palettes for `F` and `T`.
+  Summer keeps the TILE_COLORS palette and the current layout
+  exactly (`F` `#a06838/#6b4423/#b98a52` ridge, crops
+  `#3cab3e/#6ad84e/#a5e878`; `T` `#8a5f36/#6b4726/#a5763f`).
+  Spring is freshly turned dark soil (`F` `#7a4e2e`, `T`
+  `#7a5230`) with young green shoots; fall is golden stubble
+  (`F`/`T` `#96683a`, gold crops `#d9a832/#b8842e/#f4d06a`);
+  winter is pale frosted soil (`F` `#a08a6e`, `T` `#97826a`)
+  with no crops. `TILE_COLORS` is untouched (still the summer
+  reference for everything else).
+- `tileCanvas32` carries the season in the cache key for `F`/`T`
+  too (same pattern as Passes 1–3); `makeTile32` reads it as `SF`
+  (plus `S3`, the per-tile entry). `ncol()` is season-aware for
+  `F`/`T` as well, so a grass tile beside a winter field wears
+  frosted brown in its edge band. No per-frame cost (atlas is
+  pre-rendered).
+- Farmland (`F`): the existing furrow bands and variant crop rows
+  keep their rng order, so summer crop positions are
+  pixel-identical to before — only the colours are seasonal
+  (spring shoots at 0.6× scale, fall stubble at 0.75× in gold,
+  winter skips crops entirely). Appended after the rows: soil-tone
+  `softPatch`, clods kicked up along the furrows, field-edge weed
+  tufts, and season extras — spring flowers at the field edge,
+  fall leaf flecks + pumpkins (orange, with stem and glint) on
+  fallow variant-3 tiles, winter snow settled over the field with
+  pale strips in the furrow valleys + `snowDust()`.
+- Tilled soil (`T`, the endgame barn-field overlay): the existing
+  furrows and clods keep their rng order, so summer is unchanged
+  underneath the new detail. Appended: soil-tone `softPatch` and
+  small plants in the rows — spring young shoots, summer taller
+  shoots with a few white blossoms, fall golden stubble ticks +
+  leaf flecks, winter snow in the furrow valleys + `snowDust()`.
+- One correction during verification: summer `T` blossoms at a
+  0.3 rate tiled into a regular white polka-dot grid across the
+  field. They are now 0.15 with a small x jitter — a few scattered
+  blossoms, no grid.
+
+**Verification:** `node --check` passes. Rendered the real atlas
+functions (extracted from game.js) in all four seasons —
+`/tmp/farm-seasons.png` (harness `/tmp/render_farm.py`,
+`/tmp/shot_farm.js`): single tiles, an 8×4 farmland block, a 6×3
+tilled patch, grass|F|grass and grass|T|grass edge strips, and
+96px atlas detail for all four F variants + T. The four seasons
+are clearly distinct (summer brown furrows with green rows, fall
+golden stubble with pumpkins, winter pale snow-dusted furrows,
+spring dark fresh soil with young shoots), furrows read as
+furrows, crops read at game scale, and the fields never read as
+flat brown. No console errors.
+
+**Notes for later passes:** the 16px `makeTile` farmland/tilled
+branches (title/select backdrops only) are still summer-locked —
+outside this pass's atlas scope. The pause-menu map colours
+(`F` `#8a5a30`, `T` `#7a5230`) are also still summer-locked;
+pass 18 (HUD/register/map) is the place to catch them.
+
+**Files touched:** `game.js` only (atlas region). Render harness
+lives in `/tmp` (not committed). Nothing else touched.
