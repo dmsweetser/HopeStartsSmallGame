@@ -258,6 +258,22 @@ register: {
   awaiting: "still out there, westward",
   hint: "R or Esc to close",
   count: "of 12 rescued",
+  wild: "Wild plants: {n}/84",
+  total: "TOTAL GATHER: {n}/96",
+  full: "FULL GATHER — every last bush is home.",
+},
+
+// ---------- the wild plants ----------
+// Eighty-four unnamed blueberry plants grow wild across the
+// whole valley. The twelve conclude the story; the ninety-six
+// complete the gather.
+wild: {
+  collected: "Dug up a wild blueberry plant — {n}/96",
+  bushName: "Wild bush",
+  fullGather: [
+    "That's the last of them. Ninety-six blueberry plants, gathered from every corner of the valley.",
+    "FRANK: Every ditch and woodlot and field edge, Lord. You grew them where You pleased — we just went and got them.",
+  ],
 },
 
 // ---------- foes ----------
@@ -383,7 +399,7 @@ world: {
   forageGot: "Picked {n} berries from the bramble.",
   forageEmpty: "Picked clean for today. Berries keep their own calendar; come back tomorrow.",
   areaEnter: "{area}",
-  objectiveJourney: "Head west — rescue the twelve ( {n}/12 )",
+  objectiveJourney: "Head west — rescue the twelve ( {n}/12 ) · Plants {t}/96",
   objectiveBarn: "Reach the barn land, far west",
   objectiveTend: "Tend the field — harvest {n}/300 berries, keep 2 honey for the wine",
   objectiveWine: "Bring the harvest and honey to the barn — it's winemaking time",
@@ -500,6 +516,7 @@ tend: {
   wineAtBarn: "Make wine at the barn",
   seedlingPlanted: "You plant a seedling from the tray. Unnamed, welcome, and already reaching for the light.",
   scarecrowPlaced: "The scarecrow takes his post in the field. The deer file a formal complaint.",
+  fieldFull: "The field is full — every tilled row is planted.",
   standRide: "Catch a ride (to a visited stand)",
 },
 

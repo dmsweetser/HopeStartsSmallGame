@@ -45,7 +45,7 @@ function pickWeighted(rng, pairs) { // [[value, weight], ...]
 }
 
 // ---------------- images ----------------
-const IMG = { foes: {}, items: {}, cast: {} };
+const IMG = { foes: {}, items: {}, cast: {}, walk: {} };
 function loadImg(store, key, path) {
   const im = new Image();
   im.src = path;
@@ -57,6 +57,12 @@ Object.keys(TEXT.items)
   .forEach(k => loadImg(IMG.items, k, "assets/sprites/items/" + k + ".png"));
 ["frank", "constance", "jeremiah", "zoey", "lily", "oma", "alvin"]
   .forEach(k => loadImg(IMG.cast, k, "assets/sprites/cast/" + k + ".png"));
+// Walk-cycle sheets (3 cols x 4 rows: down/left/right/up). Loaded for
+// every character; a missing file simply never becomes "ready", and
+// that character falls back to the static cast portrait — so dropping
+// a new sheet into assets/sprites/walk/ just works.
+["frank", "constance", "jeremiah", "zoey", "lily", "oma", "alvin"]
+  .forEach(k => loadImg(IMG.walk, k, "assets/sprites/walk/" + k + ".png"));
 
 // ---------------- input ----------------
 const Input = {
@@ -357,6 +363,59 @@ function drawCastChar(g, key, cx, feetY, widthPx, opts) {
   g.restore();
 }
 
+// ---------------- walk-cycle sheets ----------------
+// assets/sprites/walk/<key>.png: a uniform 3x4 grid. Rows:
+// 0=down, 1=left, 2=right, 3=up. Cols: 0=stand, 1=step A, 2=step B.
+// Frames do the walking — no bob, tilt, or squash on top of them.
+// Characters without a sheet fall back to their static cast portrait
+// (a plain glide) until a sheet is dropped in.
+function walkImg(key) {
+  const im = IMG.walk[key];
+  return (im && im.complete && im.naturalWidth > 0) ? im : null;
+}
+const WALK_META = {};
+function walkMeta(key, im) {
+  if (WALK_META[key]) return WALK_META[key];
+  const cw = im.naturalWidth / 3, ch = im.naturalHeight / 4;
+  const meta = { cw: cw, ch: ch, l: 0, t: 0, r: cw, b: ch };
+  try { // union of every cell's content box, so all frames share one trim
+    const c = document.createElement("canvas");
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const g = c.getContext("2d");
+    g.drawImage(im, 0, 0);
+    const data = g.getImageData(0, 0, c.width, c.height).data;
+    let l = cw, t = ch, r = 0, b = 0, any = false;
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 3; col++) {
+      const x0 = Math.round(col * cw), y0 = Math.round(row * ch);
+      const x1 = Math.round((col + 1) * cw), y1 = Math.round((row + 1) * ch);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        if (data[(y * c.width + x) * 4 + 3] > 8) {
+          const lx = x - x0, ly = y - y0;
+          if (lx < l) l = lx; if (ly < t) t = ly;
+          if (lx + 1 > r) r = lx + 1; if (ly + 1 > b) b = ly + 1;
+          any = true;
+        }
+      }
+    }
+    if (any) { meta.l = l; meta.t = t; meta.r = r; meta.b = b; }
+  } catch (e) { /* unreadable sheet: draw full cells */ }
+  WALK_META[key] = meta;
+  return meta;
+}
+const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
+const WALK_SEQ = [1, 0, 2, 0]; // step A, stand, step B, stand
+function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
+  const im = walkImg(key);
+  if (!im) { drawCastChar(g, key, cx, feetY, widthPx, {}); return; } // static portrait glide
+  const meta = walkMeta(key, im);
+  const row = DIR_ROW[dir] || 0;
+  const col = moving ? WALK_SEQ[Math.floor(distPx / (TILE * 0.35)) % 4] : 0;
+  const sx = col * meta.cw + meta.l, sy = row * meta.ch + meta.t;
+  const sw = meta.r - meta.l, sh = meta.b - meta.t;
+  const dw = widthPx, dh = widthPx * sh / sw;
+  g.drawImage(im, sx, sy, sw, sh, cx - dw / 2, feetY - dh, dw, dh);
+}
+
 // ---------------- procedural tiles ----------------
 const TILE_COLORS = {
   ".": ["#63b245", "#4a8f33", "#8bd166"],
@@ -436,7 +495,7 @@ function tileCanvas32(ch, x, y, wframe) {
   else if (ch === "=" || ch === "-") mask = neighborMask(x, y, c => c !== ch); // edge lines vs other terrain
   else if (ch === "R") {
     mask = neighborMask(x, y, c => c === "=");
-    feat = hash2(x + 31, y + 17) % 5 === 0 ? 1 : 0;
+    // no baked-in mini-houses: real houses are world props now (placeWorldHouses)
   } else if (ch === "C") {
     feat = hash2(x + 7, y + 23) % 4 === 0 ? 1 : 0;
   } else if (ch === "." || ch === "M") {
@@ -448,7 +507,8 @@ function tileCanvas32(ch, x, y, wframe) {
   return TILE32_CACHE[key];
 }
 function makeTile32(ch, variant, wframe, mask, feat) {
-  const c = document.createElement("canvas"); c.width = 32; c.height = 32;
+  const c = document.createElement("canvas"); c.width = 32;
+  c.height = (ch === "W" || ch === "O") ? 48 : 32; // tree canopy overhangs the tile above
   const g = c.getContext("2d");
   const P = TILE_COLORS[ch] || TILE_COLORS["."];
   const base = P[0], dark = P[1], light = P[2];
@@ -507,12 +567,12 @@ function makeTile32(ch, variant, wframe, mask, feat) {
     for (let i = 0; i < 5; i++) g.fillRect((rng() * 30) | 0, (rng() * 28) | 0, 2, 2);
     flowers(4 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
     scatterProp();
-  } else if (ch === "W") { // wood: dense canopy — dark outline, bright cap
-    R(0, 0, 32, 32, "#285a20");
-    R(15, 24, 3, 8, "#6f4a26"); R(15, 24, 1, 8, "#573a1e");
-    const blobs = [[8, 9], [23, 7], [10, 23], [25, 24], [17, 15]];
+  } else if (ch === "W") { // wood: dense canopy, spilling 16px over the tile above
+    R(0, 16, 32, 32, "#285a20");
+    R(15, 38, 3, 10, "#6f4a26"); R(15, 38, 1, 10, "#573a1e");
+    const blobs = [[8, 15], [23, 12], [10, 31], [25, 32], [17, 22]];
     for (const b of blobs) {
-      const r = 9 + ((rng() * 4) | 0);
+      const r = 10 + ((rng() * 4) | 0);
       g.fillStyle = "#1c4718"; g.beginPath(); g.arc(b[0], b[1], r, 0, 7); g.fill();
       g.fillStyle = "#2f6126"; g.beginPath(); g.arc(b[0], b[1], r - 1, 0, 7); g.fill();
       g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(b[0], b[1], r - 3, 0, 7); g.fill();
@@ -520,7 +580,7 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       g.fillStyle = "#83cc62"; g.beginPath(); g.arc(b[0] - 3, b[1] - 3, 3, 0, 7); g.fill();
     }
     g.fillStyle = "#95d977";
-    for (let i = 0; i < 6; i++) g.fillRect((rng() * 30) | 0, (rng() * 30) | 0, 2, 1);
+    for (let i = 0; i < 6; i++) g.fillRect((rng() * 30) | 0, 4 + ((rng() * 42) | 0), 2, 1);
   } else if (ch === "F") { // farmland: high-contrast furrow rows, crop dots
     R(0, 0, 32, 32, base);
     for (let y = 2; y < 32; y += 6) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, "#c08b4e"); }
@@ -537,19 +597,24 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       for (let i = 0; i < 7; i++) R((rng() * 29) | 0, (rng() * 29) | 0, 3, 2, dark);
       for (let i = 0; i < 4; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, "#b39a6d");
     }
-  } else if (ch === "O") { // orchard: rows of small round trees with fruit dots
-    R(0, 0, 32, 32, TILE_COLORS["."][0]);
-    blades(8, 2, [TILE_COLORS["."][1], TILE_COLORS["."][2]]);
-    const spots = [[8, 8], [24, 8], [8, 24], [24, 24]];
+  } else if (ch === "O") { // orchard: rows of ~40px trees, bottom-anchored, canopy overhang
+    R(0, 16, 32, 32, TILE_COLORS["."][0]);
+    for (let i = 0; i < 8; i++) { // grass blades, kept on the tile proper
+      const x = (rng() * 30) | 0, y = 18 + ((rng() * 28) | 0);
+      R(x, y, 1, 2, TILE_COLORS["."][1]); R(x + 1, y + 1, 1, 1, TILE_COLORS["."][2]);
+    }
+    const spots = [[9, 44], [25, 44]];
     for (const s of spots) {
-      const x = s[0] + (variant % 2 && s[1] === 24 ? -3 : 0), y = s[1];
-      R(x - 1, y + 2, 2, 4, "#6f4a26");
-      g.fillStyle = "#285a20"; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill();
-      g.fillStyle = "#356b2a"; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
-      g.fillStyle = "#57a047"; g.beginPath(); g.arc(x - 1, y - 1, 4, 0, 7); g.fill();
-      g.fillStyle = "#83cc62"; g.beginPath(); g.arc(x - 2, y - 2, 2, 0, 7); g.fill();
-      R(x - 3, y - 2, 2, 2, "#4a3a8e"); R(x + 2, y + 1, 2, 2, "#4a3a8e"); R(x, y + 3, 2, 2, "#4a3a8e");
-      R(x - 3, y - 2, 1, 1, "#6a55c9"); R(x + 2, y + 1, 1, 1, "#6a55c9");
+      const x = s[0] + (variant % 2 ? 2 : 0), base = s[1];
+      R(x - 4, base + 2, 9, 2, "rgba(30,45,25,0.3)"); // ground shadow
+      R(x - 1, base - 14, 3, 14, "#6f4a26"); R(x - 1, base - 14, 1, 14, "#573a1e");
+      g.fillStyle = "#1c4718"; g.beginPath(); g.arc(x, base - 24, 12, 0, 7); g.fill();
+      g.fillStyle = "#2f6126"; g.beginPath(); g.arc(x, base - 24, 11, 0, 7); g.fill();
+      g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(x, base - 24, 8, 0, 7); g.fill();
+      g.fillStyle = "#57a047"; g.beginPath(); g.arc(x - 2, base - 26, 5, 0, 7); g.fill();
+      g.fillStyle = "#83cc62"; g.beginPath(); g.arc(x - 3, base - 28, 2, 0, 7); g.fill();
+      R(x - 5, base - 27, 2, 2, "#4a3a8e"); R(x + 4, base - 21, 2, 2, "#4a3a8e"); R(x - 1, base - 17, 2, 2, "#4a3a8e");
+      R(x - 5, base - 27, 1, 1, "#6a55c9"); R(x + 4, base - 21, 1, 1, "#6a55c9");
     }
   } else if (ch === "S") { // scrub: bush blobs with twig strokes
     R(0, 0, 32, 32, base);
@@ -574,20 +639,8 @@ function makeTile32(ch, variant, wframe, mask, feat) {
     if (mask & 2) R(20, 21, 12, 7, "#9aa0a4");
     if (mask & 4) R(21, 20, 7, 12, "#9aa0a4");
     if (mask & 8) R(0, 21, 12, 7, "#9aa0a4");
-    if (feat === 1) { // a small house: ground shadow, clean outlines
-      R(3, 24, 26, 4, "rgba(30,45,25,0.28)"); R(5, 28, 22, 2, "rgba(30,45,25,0.18)");
-      R(6, 12, 20, 12, "#f0e4c8");
-      R(4, 5, 24, 8, "#9c5133"); R(4, 5, 24, 2, "#74381f"); R(6, 7, 20, 2, "#b26640");
-      g.strokeStyle = "#5a4632"; g.lineWidth = 1;
-      g.strokeRect(6.5, 12.5, 19, 11); g.strokeRect(4.5, 5.5, 23, 7);
-      R(14, 17, 5, 7, "#6f3520");
-      R(8, 15, 4, 4, "#ffe9a0"); R(21, 15, 4, 4, "#ffe9a0");
-      R(8, 15, 4, 1, "#5a4632"); R(21, 15, 4, 1, "#5a4632");
-      R(12, 24, 8, 2, "#dcba7e");
-    } else {
-      R(2, 2, 12, 3, dark); R(18, 27, 11, 3, dark);
-      if (variant === 2) flowers(2, ["#e88bb0", "#f2ead8"]);
-    }
+    R(2, 2, 12, 3, dark); R(18, 27, 11, 3, dark); // hedge hints (houses are world props now)
+    if (variant === 2) flowers(2, ["#e88bb0", "#f2ead8"]);
   } else if (ch === "C") { // commercial: pavement, parking lines, the odd block
     R(0, 0, 32, 32, base);
     R(0, 15, 32, 1, dark); R(15, 0, 1, 32, dark);
@@ -682,6 +735,20 @@ function drawBramble(g, px, py, t) {
   g.fillRect(px + 4, py + 7, 2, 2); g.fillRect(px + 10, py + 6 + tw, 2, 2); g.fillRect(px + 7, py + 10, 2, 2);
   g.fillStyle = "#6a55c9"; g.fillRect(px + 5, py + 8, 1, 1); g.fillRect(px + 11, py + 7 + tw, 1, 1);
 }
+function drawWildBush(g, px, py, t) {
+  // a wild blueberry plant: bigger and berried-er than a forage
+  // bramble, with a soft glow ring so it reads as a gather target
+  const pulse = 0.32 + 0.18 * Math.sin(t / 350);
+  g.strokeStyle = "rgba(255,240,170," + pulse.toFixed(3) + ")";
+  g.lineWidth = 1.5;
+  g.beginPath(); g.arc(px + 8, py + 9, 7.5, 0, 7); g.stroke();
+  g.fillStyle = "#2f6126"; g.beginPath(); g.arc(px + 8, py + 9, 6, 0, 7); g.fill();
+  g.fillStyle = "#478f3a"; g.beginPath(); g.arc(px + 5, py + 7, 4, 0, 7); g.arc(px + 11, py + 7, 4, 0, 7); g.fill();
+  g.fillStyle = "#4a3a8e";
+  g.fillRect(px + 4, py + 6, 2, 2); g.fillRect(px + 9, py + 5, 2, 2); g.fillRect(px + 7, py + 9, 2, 2); g.fillRect(px + 11, py + 10, 2, 2); g.fillRect(px + 3, py + 10, 2, 2);
+  g.fillStyle = "#7a68e0";
+  g.fillRect(px + 4, py + 6, 1, 1); g.fillRect(px + 9, py + 5, 1, 1); g.fillRect(px + 7, py + 9, 1, 1);
+}
 function drawRescueBush(g, px, py, t) {
   g.fillStyle = "#8a5a33"; g.fillRect(px + 5, py + 10, 6, 5); // cracked pot
   g.fillStyle = "#6f4525"; g.fillRect(px + 5, py + 12, 6, 1);
@@ -692,32 +759,62 @@ function drawRescueBush(g, px, py, t) {
   const sx = px + [2, 13, 7, 12][s], sy = py + [3, 2, 0, 5][s];
   g.fillRect(sx, sy, 2, 2);
 }
-function drawStandProp(g, px, py) {
-  g.fillStyle = "#6f4a26"; g.fillRect(px + 1, py + 6, 2, 10); g.fillRect(px + 29, py + 6, 2, 10);
-  g.fillStyle = "#b03a2e"; g.fillRect(px - 1, py, 34, 5);
-  g.fillStyle = "#f2ead8"; for (let x = 3; x < 32; x += 8) g.fillRect(px + x, py, 4, 5);
-  g.fillStyle = "#8a5a33"; g.fillRect(px + 2, py + 11, 28, 5);
-  g.fillStyle = "#4a3a8e"; for (let x = 5; x < 28; x += 5) { g.fillRect(px + x, py + 9, 2, 2); }
-  g.fillStyle = "#e8c832"; g.fillRect(px + 24, py + 8, 3, 3); // honey jar glint
+function drawStandProp(g, px, py) { // ~2.2 tiles wide; canopy top ~1.7x character height
+  g.fillStyle = "#6f4a26";
+  g.fillRect(px, py - 14, 2, 29); g.fillRect(px + 30, py - 14, 2, 29); // posts
+  g.fillStyle = "#b03a2e"; g.fillRect(px - 3, py - 21, 38, 6); // canopy
+  g.fillStyle = "#f2ead8"; for (let x = 1; x < 36; x += 8) g.fillRect(px - 3 + x, py - 21, 4, 6);
+  g.fillStyle = "rgba(30,45,25,0.25)"; g.fillRect(px - 3, py - 15, 38, 1);
+  g.fillStyle = "#8a5a33"; g.fillRect(px - 1, py + 6, 34, 6); // counter
+  g.fillStyle = "#6f4525"; g.fillRect(px - 1, py + 11, 34, 1);
+  g.fillStyle = "#4a3a8e"; for (let x = 3; x < 30; x += 5) { g.fillRect(px + x, py + 3, 2, 2); }
+  g.fillStyle = "#e8c832"; g.fillRect(px + 26, py + 1, 3, 4); // honey jar glint
 }
-function drawHouseProp(g, px, py) { // 3 wide x 2 tall tiles
-  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 1, py + 31, 46, 3); // ground shadow
-  g.fillStyle = "#f0e4c8"; g.fillRect(px + 2, py + 12, 44, 20);
-  g.fillStyle = "#9c5133"; g.fillRect(px, py + 4, 48, 10); g.fillRect(px + 4, py + 1, 40, 4);
+function drawHouseProp(g, px, py) { // 4 wide x 3 tall tiles; door ~1.6x character height
+  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 2, py + 45, 60, 3); // ground shadow
+  g.fillStyle = "#f0e4c8"; g.fillRect(px + 4, py + 16, 56, 32);
+  g.fillStyle = "#9c5133"; g.fillRect(px + 1, py + 5, 62, 12); g.fillRect(px + 8, py + 1, 48, 5);
+  g.fillStyle = "#b26640"; g.fillRect(px + 3, py + 7, 58, 2);
   g.strokeStyle = "#5a4632"; g.lineWidth = 1;
-  g.strokeRect(px + 2.5, py + 12.5, 43, 19); g.strokeRect(px + 0.5, py + 4.5, 47, 9);
-  g.fillStyle = "#6f3520"; g.fillRect(px + 20, py + 20, 8, 12);
-  g.fillStyle = "#ffe9a0"; g.fillRect(px + 6, py + 17, 6, 6); g.fillRect(px + 36, py + 17, 6, 6);
+  g.strokeRect(px + 4.5, py + 16.5, 55, 31); g.strokeRect(px + 1.5, py + 5.5, 61, 11);
+  g.fillStyle = "#6f3520"; g.fillRect(px + 27, py + 14, 10, 34); // the door
+  g.fillStyle = "#ffd97a"; g.fillRect(px + 34, py + 31, 2, 2); // knob
+  g.fillStyle = "#ffe9a0"; g.fillRect(px + 10, py + 24, 7, 7); g.fillRect(px + 47, py + 24, 7, 7);
+  g.fillStyle = "#5a4632"; g.fillRect(px + 10, py + 27, 7, 1); g.fillRect(px + 47, py + 27, 7, 1);
 }
-function drawBarnProp(g, px, py) { // 4 wide x 3 tall tiles
-  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 1, py + 47, 62, 3); // ground shadow
-  g.fillStyle = "#a33327"; g.fillRect(px + 2, py + 14, 60, 34);
-  g.fillStyle = "#7c7c84"; g.fillRect(px, py + 4, 64, 12); g.fillRect(px + 6, py, 52, 5);
-  g.strokeStyle = "#5e1f16"; g.lineWidth = 1; g.strokeRect(px + 2.5, py + 14.5, 59, 33);
-  g.fillStyle = "#7e2a20"; g.fillRect(px + 24, py + 26, 16, 22);
+function drawBarnProp(g, px, py) { // 5 wide x ~3.4 tall tiles; big door ~1.6x character height
+  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 2, py + 51, 76, 3); // ground shadow
+  g.fillStyle = "#a33327"; g.fillRect(px + 3, py + 16, 74, 38);
+  g.fillStyle = "#7c7c84"; g.fillRect(px, py + 5, 80, 12); g.fillRect(px + 7, py + 1, 66, 5);
+  g.fillStyle = "#9a9aa2"; g.fillRect(px + 2, py + 7, 76, 2);
+  g.strokeStyle = "#5e1f16"; g.lineWidth = 1; g.strokeRect(px + 3.5, py + 16.5, 73, 37);
+  g.fillStyle = "#7e2a20"; g.fillRect(px + 31, py + 19, 18, 35); // the big door
   g.strokeStyle = "#f2ead8"; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(px + 24, py + 26); g.lineTo(px + 40, py + 48); g.moveTo(px + 40, py + 26); g.lineTo(px + 24, py + 48); g.stroke();
-  g.fillStyle = "#ffe9a0"; g.fillRect(px + 8, py + 20, 6, 6); g.fillRect(px + 50, py + 20, 6, 6);
+  g.beginPath(); g.moveTo(px + 31, py + 19); g.lineTo(px + 49, py + 54); g.moveTo(px + 49, py + 19); g.lineTo(px + 31, py + 54); g.stroke();
+  g.fillStyle = "#ffe9a0"; g.fillRect(px + 10, py + 24, 7, 7); g.fillRect(px + 63, py + 24, 7, 7);
+}
+// World houses (drawn in screen px): ~3 tiles wide x ~2.6 tiles tall,
+// bottom edge on the block's south side, roof color by hash.
+const ROOF_COLORS = [["#9c5133", "#74381f"], ["#5a6a7e", "#42505f"], ["#4c6a4a", "#38543a"]];
+function drawWorldHouseProp(g, px, bottomY, roofIdx) {
+  const rc = ROOF_COLORS[roofIdx % ROOF_COLORS.length];
+  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 3, bottomY - 3, 90, 4); // ground shadow
+  g.fillStyle = "#f0e4c8"; g.fillRect(px + 6, bottomY - 50, 84, 50); // walls
+  g.strokeStyle = "#5a4632"; g.lineWidth = 1; g.strokeRect(px + 6.5, bottomY - 49.5, 83, 49);
+  g.fillStyle = rc[0]; // roof
+  g.beginPath();
+  g.moveTo(px, bottomY - 50); g.lineTo(px + 10, bottomY - 83);
+  g.lineTo(px + 86, bottomY - 83); g.lineTo(px + 96, bottomY - 50);
+  g.closePath(); g.fill();
+  g.strokeStyle = "#4a3626"; g.stroke();
+  g.fillStyle = rc[1]; g.fillRect(px + 10, bottomY - 83, 76, 4); // ridge
+  g.fillStyle = "#6f3520"; g.fillRect(px + 41, bottomY - 36, 14, 36); // door
+  g.fillStyle = "#ffd97a"; g.fillRect(px + 51, bottomY - 19, 2, 2); // knob
+  g.fillStyle = "#ffe9a0"; // windows
+  g.fillRect(px + 14, bottomY - 38, 9, 9); g.fillRect(px + 73, bottomY - 38, 9, 9);
+  g.fillStyle = "#5a4632";
+  g.fillRect(px + 14, bottomY - 34, 9, 1); g.fillRect(px + 73, bottomY - 34, 9, 1);
+  g.fillStyle = "#dcba7e"; g.fillRect(px + 38, bottomY - 2, 20, 2); // step
 }
 function drawWagon(g, px, py, count) {
   g.fillStyle = "#8a5a33"; g.fillRect(px - 8, py + 3, 16, 6);
@@ -782,11 +879,15 @@ const G = {
   day: 1, clockMin: 8 * 60, playtime: 0, encCooldown: 0, stepAcc: 0,
   restX: 0, restY: 0, endgame: null, forageDay: {},
   sites: [], forage: [], stands: [], props: [], houseTile: null, barnTile: null,
-  wanderers: [],
+  wanderers: [], worldHouses: [],
+  wild: [], wildFound: {}, wildOrder: [], fullGatherDone: false,
+  faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
 };
 function alvinMaxHp() { return 18 + G.lv * 4; }
 function xpNext() { return Math.round(Math.pow(G.lv, 3) / 6) + 4; }
 function rescuedCount() { return Object.keys(G.rescues).length; }
+function wildFoundCount() { return G.wildOrder.length; }
+function totalGather() { return rescuedCount() + wildFoundCount(); }
 function hasItem(k) { return (G.bag[k] || 0) > 0; }
 
 // ---------------- world ----------------
@@ -811,7 +912,11 @@ function standAt(tx, ty) {
 }
 function isSolidTile(tx, ty) {
   if (tileAt(tx, ty) === "~") return true;
-  if (propAt(tx, ty)) return true;
+  const p = propAt(tx, ty);
+  if (p) {
+    if (p.kind === "worldhouse" && tx === p.x + 1 && ty === p.y + 1) return false; // the doorstep
+    return true;
+  }
   if (standAt(tx, ty)) return true;
   for (const s of G.sites) if (!s.done && s.x === tx && s.y === ty) return true;
   if (G.endgame) for (const b of G.endgame.bushes) if (b.x === tx && b.y === ty) return true;
@@ -833,12 +938,12 @@ function findBlock(w, h, cx, cy, maxR, okChars) {
 function placeWorld() {
   const st = G.startTile, en = G.endTile;
   G.props = [];
-  // house near start (3x2), barn near end (4x3)
-  const house = findBlock(3, 2, st.x - 3, st.y - 3, 12, ".RFMC") || { x: st.x - 3, y: st.y - 3 };
-  G.houseTile = { x: house.x, y: house.y, w: 3, h: 2, kind: "house" };
+  // house near start (4x3), barn near end (5x3)
+  const house = findBlock(4, 3, st.x - 4, st.y - 4, 14, ".RFMC") || { x: st.x - 4, y: st.y - 4 };
+  G.houseTile = { x: house.x, y: house.y, w: 4, h: 3, kind: "house" };
   G.props.push(G.houseTile);
-  const barn = findBlock(4, 3, en.x - 2, en.y - 7, 14, ".FMS") || { x: en.x - 2, y: en.y - 7 };
-  G.barnTile = { x: barn.x, y: barn.y, w: 4, h: 3, kind: "barn" };
+  const barn = findBlock(5, 3, en.x - 2, en.y - 8, 16, ".FMS") || { x: en.x - 2, y: en.y - 8 };
+  G.barnTile = { x: barn.x, y: barn.y, w: 5, h: 3, kind: "barn" };
   G.props.push(G.barnTile);
   // stands
   const anchors = [
@@ -858,6 +963,8 @@ function placeWorld() {
     }
     return { x: best.x, y: best.y, idx: i, name: a.name, visited: false };
   });
+  // houses at character scale, scattered over the settled land
+  placeWorldHouses();
   // rescue sites
   G.sites = TEXT.plants.map((p, i) => {
     const t = PLANT_SPOTS[i];
@@ -889,12 +996,78 @@ function placeWorld() {
     if (ok) for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 3) { ok = false; break; }
     if (ok) G.forage.push({ id: G.forage.length, x: x, y: y });
   }
+  // wild blueberry plants: 84 one-time gather nodes across the WHOLE
+  // map — far edges and wood interiors included; this is what the big
+  // map is for. Full completion is 12 named + 84 wild = 96.
+  const wrng = mulberry32(19960704);
+  G.wild = [];
+  let wguard = 0;
+  const inFieldZone = (x, y) => x >= barn.x - 19 && x <= barn.x + 22 && y >= barn.y + 3 && y <= barn.y + 31;
+  while (G.wild.length < 84 && wguard++ < 60000) {
+    const x = 4 + ((wrng() * (G.cols - 8)) | 0), y = 4 + ((wrng() * (G.rows - 8)) | 0);
+    const c = tileAt(x, y);
+    if (".MWFS".indexOf(c) < 0) continue;
+    if (propAt(x, y) || standAt(x, y) || inFieldZone(x, y)) continue;
+    if (Math.abs(x - st.x) + Math.abs(y - st.y) < 3) continue;
+    let ok = true;
+    for (const n of G.wild) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 6) { ok = false; break; }
+    if (ok) for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 6) { ok = false; break; }
+    if (ok) for (const s of G.stands) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 6) { ok = false; break; }
+    if (ok) G.wild.push({ id: G.wild.length, x: x, y: y });
+  }
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
   G.wanderers = keys.map((k, i) => ({
     key: k, x: 60 + i * 52, y: 210 + (i % 3) * 26,
     tx: 60 + i * 52, ty: 210 + (i % 3) * 26, wait: i * 40, frame: 0, face: 1, isDog: k === "alvin",
+    dir: "down", dist: 0,
   }));
+}
+// Houses at the characters' scale: a 3x2 block of residential (or
+// meadow) tiles, dry-footed, with a road or path just south of it.
+// Hash-gated and spaced ~6+ tiles apart, capped at 220. Deterministic
+// from the grid — no save data. The footprint is solid except the
+// doorstep tile (see isSolidTile).
+function placeWorldHouses() {
+  G.worldHouses = [];
+  const rectsHit = (x, y, w, h, grow) => {
+    for (const p of G.props) {
+      if (x - grow < p.x + p.w && x + w + grow > p.x && y - grow < p.y + p.h && y + h + grow > p.y) return true;
+    }
+    return false;
+  };
+  for (let y = 2; y < G.rows - 3 && G.worldHouses.length < 220; y++) {
+    for (let x = 2; x < G.cols - 3 && G.worldHouses.length < 220; x++) {
+      let ok = true;
+      for (let dy = 0; dy < 2 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
+        const c = tileAt(x + dx, y + dy);
+        if (c !== "R" && c !== "M") ok = false;
+      }
+      if (!ok) continue;
+      for (let dy = -1; dy <= 2 && ok; dy++) for (let dx = -1; dx <= 3 && ok; dx++) {
+        if (tileAt(x + dx, y + dy) === "~") ok = false; // not touching water
+      }
+      if (!ok) continue;
+      let road = false;
+      for (let dy = 2; dy <= 3 && !road; dy++) for (let dx = -1; dx <= 3; dx++) {
+        const c = tileAt(x + dx, y + dy);
+        if (c === "=" || c === "-") { road = true; break; }
+      }
+      if (!road) continue;
+      if (hash2(x * 3 + 11, y * 7 + 5) % 2 !== 0) continue; // hash-select a subset
+      for (const h of G.worldHouses) {
+        if (Math.max(Math.abs(h.x - x), Math.abs(h.y - y)) < 6) { ok = false; break; }
+      }
+      if (!ok) continue;
+      for (let dy = 0; dy < 2 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
+        if (propAt(x + dx, y + dy) || standAt(x + dx, y + dy)) ok = false;
+      }
+      if (!ok || rectsHit(x, y, 3, 2, 2)) continue; // keep clear of the start house and barn
+      const prop = { x: x, y: y, w: 3, h: 2, kind: "worldhouse", roof: hash2(x + 91, y + 47) % 3 };
+      G.worldHouses.push(prop);
+      G.props.push(prop);
+    }
+  }
 }
 function areaKeyAt(tx, ty) {
   const en = G.endTile;
@@ -915,12 +1088,13 @@ function saveGame(silent) {
     lv: G.lv, xp: G.xp, hp: G.hp, rescues: G.rescues, bosses: G.bosses,
     arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
     restX: G.restX, restY: G.restY, forageDay: G.forageDay,
+    wild: G.wildOrder, fullGather: G.fullGatherDone ? 1 : 0,
     standsVisited: G.stands.map(s => s.visited),
     endgame: G.endgame ? {
       day: G.endgame.day, totalHarvested: G.endgame.totalHarvested,
       wineStep: G.endgame.wineStep, longTending: G.endgame.longTending,
       seedlingsPlanted: G.endgame.seedlingsPlanted, scarecrowPlaced: G.endgame.scarecrowPlaced,
-      bushes: G.endgame.bushes.map(b => ({ name: b.name, x: b.x, y: b.y, stage: b.stage, needsWater: b.needsWater, weeds: b.weeds, blanket: b.blanket, unnamed: !!b.unnamed })),
+      bushes: G.endgame.bushes.map(b => ({ name: b.name, x: b.x, y: b.y, stage: b.stage, needsWater: b.needsWater, weeds: b.weeds, blanket: b.blanket, unnamed: !!b.unnamed, wildId: b.wildId != null ? b.wildId : null })),
     } : null,
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) {}
@@ -940,6 +1114,10 @@ function loadGame() {
   G.arrived = !!d.arrived; G.day = d.day || 1; G.clockMin = d.clockMin || 480;
   G.playtime = d.playtime || 0; G.restX = d.restX; G.restY = d.restY;
   G.forageDay = d.forageDay || {};
+  G.wildOrder = d.wild || []; // old saves migrate with an empty gather
+  G.wildFound = {};
+  for (const id of G.wildOrder) G.wildFound[id] = true;
+  G.fullGatherDone = !!d.fullGather;
   (d.standsVisited || []).forEach((v, i) => { if (G.stands[i]) G.stands[i].visited = v; });
   for (const s of G.sites) s.done = !!G.rescues[s.name];
   if (d.endgame) {
@@ -949,13 +1127,14 @@ function loadGame() {
       seedlingsPlanted: d.endgame.seedlingsPlanted || 0, scarecrowPlaced: !!d.endgame.scarecrowPlaced,
       bushes: d.endgame.bushes,
     };
+    G.endgame.fieldTiles = fieldTilesList(); // deterministic from the grid
   }
   G.trail = [];
   return true;
 }
 function newGame(lead) {
   G.lead = lead;
-  const hx = G.houseTile.x + 1, hy = G.houseTile.y + 2;
+  const hx = G.houseTile.x + 2, hy = G.houseTile.y + G.houseTile.h;
   G.px = hx * TILE + 16; G.py = hy * TILE + 28;
   G.restX = G.px; G.restY = G.py;
   G.berries = 8; G.bag = { "watering-can": 1 };
@@ -963,6 +1142,8 @@ function newGame(lead) {
   G.rescues = {}; G.bosses = { stag: false, barber: false };
   G.arrived = false; G.day = 1; G.clockMin = 8 * 60; G.playtime = 0;
   G.endgame = null; G.forageDay = {};
+  G.wildFound = {}; G.wildOrder = []; G.fullGatherDone = false;
+  G.faceDir = "down"; G.walkDist = 0; G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
   G.trail = []; G.ax = G.px - 36; G.ay = G.py;
@@ -1037,6 +1218,18 @@ function completeRescue(site) {
   G.rescues[site.name] = true;
   saveGame(true);
   toast(site.name + " — " + rescuedCount() + " " + TEXT.register.count, 3200);
+}
+function collectWild(n) {
+  G.wildFound[n.id] = true;
+  G.wildOrder.push(n.id);
+  const total = totalGather();
+  if (total >= 96) G.fullGatherDone = true;
+  saveGame(true);
+  if (total >= 96 && G.fullGatherDone) {
+    startDialogue(TEXT.wild.fullGather, null); // the 96th: one special moment, once
+  } else {
+    toast(fmt(TEXT.wild.collected, { n: total }), 2800);
+  }
 }
 
 // ---------------- interactions ----------------
@@ -1128,8 +1321,13 @@ function updatePlay(dt) {
   if (dx !== 0 && !boxSolid(G.px + dx, G.py)) G.px += dx; else dx = 0;
   if (dy !== 0 && !boxSolid(G.px, G.py + dy)) G.py += dy; else dy = 0;
   if (v.x < -0.1) G.face = -1; else if (v.x > 0.1) G.face = 1;
+  if (v.x !== 0 || v.y !== 0) { // four-way facing for the walk sheets (kept when idle)
+    if (Math.abs(v.x) > Math.abs(v.y)) G.faceDir = v.x < 0 ? "left" : "right";
+    else G.faceDir = v.y < 0 ? "up" : "down";
+  }
   if (G.moving) G.walkPhase += dt * 9; else G.walkPhase = 0;
   const movedDist = Math.hypot(G.px - (G._lpx || G.px), G.py - (G._lpy || G.py));
+  G.walkDist += movedDist;
   // Alvin trail
   G.trail.unshift({ x: G.px, y: G.py });
   if (G.trail.length > 120) G.trail.pop();
@@ -1155,6 +1353,10 @@ function updatePlay(dt) {
   }
   // arrival
   if (!G.arrived && Math.hypot(pt.x - G.endTile.x, pt.y - G.endTile.y) <= 6) doArrival();
+  // wild plants: step onto one to dig it up (no interruption)
+  for (const n of G.wild) {
+    if (!G.wildFound[n.id] && n.x === pt.x && n.y === pt.y) { collectWild(n); break; }
+  }
   // random encounters
   if (G.moving && !G.arrived && G.encCooldown <= 0) {
     const terr = tileAt(pt.x, pt.y);
@@ -1183,10 +1385,20 @@ function updateAlvin(dt) {
   const d = Math.hypot(target.x - G.ax, target.y - G.ay);
   const sp = d > 140 ? 480 : 270;
   if (d > 3) {
-    G.ax += (target.x - G.ax) / d * Math.min(d, sp * dt);
-    G.ay += (target.y - G.ay) / d * Math.min(d, sp * dt);
+    const mx = (target.x - G.ax) / d, my = (target.y - G.ay) / d;
+    const step = Math.min(d, sp * dt);
+    G.ax += mx * step;
+    G.ay += my * step;
+    G.alvinDist += step; G.alvinMoving = true;
     G.alvinFrame = ((G.time / 160) | 0) % 2;
-    if (target.x < G.ax - 1) G.alvinFace = -1; else if (target.x > G.ax + 1) G.alvinFace = 1;
+    if (Math.abs(mx) > Math.abs(my)) {
+      G.alvinDir = mx < 0 ? "left" : "right";
+      G.alvinFace = mx < 0 ? -1 : 1;
+    } else {
+      G.alvinDir = my < 0 ? "up" : "down";
+    }
+  } else {
+    G.alvinMoving = false;
   }
 }
 function startRandomBattle(pt) {
@@ -1222,7 +1434,9 @@ function drawWorld() {
   const wframe = ((G.time / 450) | 0) % 2;
   const tx0 = Math.floor(camX / TILE), ty0 = Math.floor(camY / TILE);
   for (let ty = ty0; ty <= ty0 + VIEW_H; ty++) for (let tx = tx0; tx <= tx0 + VIEW_W; tx++) {
-    ctx.drawImage(tileCanvas32(tileAt(tx, ty), tx, ty, wframe), tx * TILE - camX, ty * TILE - camY);
+    const timg = tileCanvas32(tileAt(tx, ty), tx, ty, wframe);
+    // tree tiles are 48 tall: anchored to the tile's bottom, canopy over the tile above
+    ctx.drawImage(timg, tx * TILE - camX, ty * TILE - camY - (timg.height - TILE));
   }
   // endgame field soil
   if (G.endgame) for (const b of G.endgame.bushes) {
@@ -1235,11 +1449,22 @@ function drawWorld() {
     if (sx < -40 || sy < -40 || sx > 480 || sy > 320) continue;
     ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2); drawBramble(ctx, 0, 0, G.time); ctx.restore();
   }
+  // wild blueberry plants (one-time gathers)
+  for (const n of G.wild) {
+    if (G.wildFound[n.id]) continue;
+    const sx = n.x * TILE - camX, sy = n.y * TILE - camY;
+    if (sx < -40 || sy < -40 || sx > 480 || sy > 320) continue;
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2); drawWildBush(ctx, 0, 0, G.time); ctx.restore();
+  }
   // entities sorted by bottom edge (prop art is authored at 16px-tile
   // scale and drawn at 2px per pixel to match the zoomed view)
   const ents = [];
   for (const p of G.props) {
     ents.push({ y: (p.y + p.h) * TILE, fn: () => {
+      if (p.kind === "worldhouse") { // drawn in screen px, bottom on the block's south side
+        drawWorldHouseProp(ctx, p.x * TILE - camX, (p.y + p.h) * TILE - camY, p.roof);
+        return;
+      }
       ctx.save(); ctx.translate(p.x * TILE - camX, p.y * TILE - camY); ctx.scale(2, 2);
       if (p.kind === "house") drawHouseProp(ctx, 0, 0);
       else drawBarnProp(ctx, 0, 0);
@@ -1267,8 +1492,10 @@ function drawWorld() {
       } });
     }
     if (G.endgame.scarecrowPlaced) {
-      const sx = (G.barnTile.x + 7) * TILE - camX, sy = (G.barnTile.y + 5) * TILE - camY;
-      ents.push({ y: (G.barnTile.y + 6) * TILE, fn: () => {
+      const ft0 = G.endgame.fieldTiles && G.endgame.fieldTiles[0];
+      const scTx = ft0 ? ft0.x - 1 : G.barnTile.x + 7, scTy = ft0 ? ft0.y : G.barnTile.y + 5;
+      const sx = scTx * TILE - camX, sy = scTy * TILE - camY;
+      ents.push({ y: (scTy + 1) * TILE, fn: () => {
         ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2);
         drawScarecrowProp(ctx, 0, 0); ctx.restore();
       } });
@@ -1279,22 +1506,12 @@ function drawWorld() {
     const af = G.alvinFace || 1;
     ctx.save(); ctx.translate(G.ax - af * 22 - camX, G.ay - 24 - camY); ctx.scale(2, 2);
     drawWagon(ctx, 0, 0, rescuedCount()); ctx.restore();
-    const abob = G.moving ? -Math.abs(Math.sin(G.time / 90)) * 1.8 : 0;
-    drawCastChar(ctx, "alvin", G.ax - camX, G.ay + 2 - camY, 34, {
-      flip: af < 0, bob: abob, moving: G.moving,
-      tilt: G.moving ? Math.sin(G.time / 90) * 0.04 : 0,
-    });
+    drawWalkChar(ctx, "alvin", G.ax - camX, G.ay + 2 - camY, 34, G.alvinDir, G.alvinMoving, G.alvinDist);
   } });
-  // player (the cast-sheet lead, feet on the player's tile point)
+  // player (walk-sheet frames when the lead has one; feet on the tile point)
   ents.push({ y: G.py, fn: () => {
-    const ph = G.walkPhase * Math.PI * 0.5;
-    const step = Math.abs(Math.sin(ph));
-    drawCastChar(ctx, G.lead, G.px - camX, G.py + 2 - camY, G.lead === "lily" ? 24 : 30, {
-      flip: G.face < 0, moving: G.moving,
-      bob: G.moving ? -step * 2.5 : 0,
-      tilt: G.moving ? Math.sin(ph) * 0.05 : 0,
-      squash: G.moving ? 1 - step * 0.03 : 1,
-    });
+    drawWalkChar(ctx, G.lead, G.px - camX, G.py + 2 - camY, G.lead === "lily" ? 24 : 30,
+      G.faceDir, G.moving, G.walkDist);
   } });
   ents.sort((a, b) => a.y - b.y);
   for (const e of ents) e.fn();
@@ -1355,7 +1572,7 @@ function drawText(text, x, y, size, color, align) {
 }
 function objectiveText() {
   if (!G.arrived) {
-    return rescuedCount() < 12 ? fmt(TEXT.world.objectiveJourney, { n: rescuedCount() }) : TEXT.world.objectiveBarn;
+    return rescuedCount() < 12 ? fmt(TEXT.world.objectiveJourney, { n: rescuedCount(), t: totalGather() }) : TEXT.world.objectiveBarn;
   }
   const eg = G.endgame;
   if (!eg || eg.longTending) return TEXT.world.objectiveLong;
@@ -1453,15 +1670,11 @@ function drawTitleScene() {
   for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 250, fake, G.time);
   const fake2 = { stage: 2, weeds: false, needsWater: false, blanket: false };
   for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 282, fake2, G.time);
-  // wanderers — the cast-sheet characters, same as everywhere else
+  // wanderers — walk-sheet frames when a sheet exists, else the cast portrait
   for (const w of G.wanderers) {
     const moving = w.wait <= 0;
     const wpx = w.key === "lily" ? 18 : (w.isDog ? 26 : 22);
-    drawCastChar(ctx, w.key, w.x, w.y + 15, wpx, {
-      flip: w.face < 0, moving: moving,
-      bob: moving ? -Math.abs(Math.sin(G.time / 110 + w.x)) * 1.5 : 0,
-      tilt: moving ? Math.sin(G.time / 110 + w.x) * 0.04 : 0,
-    });
+    drawWalkChar(ctx, w.key, w.x, w.y + 15, wpx, w.dir || "down", moving, w.dist || 0);
   }
 }
 function drawTitle() {
@@ -1904,32 +2117,48 @@ function seasonKey() {
   const order = ["summer", "fall", "winter", "spring"];
   return order[Math.floor((G.endgame.day - 1) / 30) % 4];
 }
-function setupEndgame() {
+// The field: rows of 12 walkable tiles south of the barn, up to 8
+// rows — room for all 96 gatherable plants (12 named + 84 wild).
+// Deterministic from the grid, so saves don't need to store it.
+function fieldTilesList() {
   const barn = G.barnTile;
-  const cands = [];
-  for (let y = barn.y + 4; y <= barn.y + 11; y++) for (let x = barn.x - 8; x <= barn.x + 10; x++) {
-    const c = tileAt(x, y);
-    if (".FM".indexOf(c) < 0 || propAt(x, y) || standAt(x, y)) continue;
-    cands.push({ x: x, y: y });
+  const tiles = [];
+  let rowsUsed = 0;
+  for (let y = barn.y + 4; y <= barn.y + 30 && tiles.length < 96 && rowsUsed < 8; y++) {
+    const row = [];
+    for (let x = barn.x - 18; x <= barn.x + 21; x++) {
+      const c = tileAt(x, y);
+      if (".FM".indexOf(c) < 0 || propAt(x, y) || standAt(x, y)) continue;
+      if (G.sites.some(s => s.x === x && s.y === y)) continue;
+      row.push({ x: x, y: y });
+    }
+    if (!row.length) continue;
+    row.sort((a, b) => Math.abs(a.x - (barn.x + 1)) - Math.abs(b.x - (barn.x + 1)));
+    const take = row.slice(0, 12).sort((a, b) => a.x - b.x);
+    for (const t of take) { if (tiles.length < 96) tiles.push(t); }
+    rowsUsed++;
   }
-  cands.sort((a, b) => (a.y - b.y) || (a.x - b.x));
-  const chosen = [];
-  for (const c of cands) {
-    if (chosen.length >= 12) break;
-    if (chosen.every(o => Math.abs(o.x - c.x) + Math.abs(o.y - c.y) >= 2)) chosen.push(c);
-  }
-  for (const c of cands) {
-    if (chosen.length >= 12) break;
-    if (chosen.indexOf(c) < 0) chosen.push(c);
-  }
+  return tiles;
+}
+function setupEndgame() {
+  const tiles = fieldTilesList();
   G.endgame = {
     day: 1, totalHarvested: 0, wineStep: 0, longTending: false,
     seedlingsPlanted: 0, scarecrowPlaced: false, frostTonight: false,
-    bushes: chosen.map((t, i) => ({
-      name: TEXT.plants[i] ? TEXT.plants[i].name : "BUSH", x: t.x, y: t.y,
-      stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: false,
-    })),
+    fieldTiles: tiles, bushes: [],
   };
+  const plantAt = (i, data) => {
+    const t = tiles[i];
+    if (!t) return;
+    G.endgame.bushes.push(Object.assign(
+      { x: t.x, y: t.y, stage: 0, needsWater: true, weeds: false, blanket: false }, data));
+  };
+  // named bushes first, in order; wild gathers fill in after
+  TEXT.plants.forEach((p, i) => plantAt(i, { name: p.name, unnamed: false }));
+  let idx = TEXT.plants.length;
+  for (const id of G.wildOrder) {
+    plantAt(idx++, { name: TEXT.wild.bushName, unnamed: true, wildId: id });
+  }
 }
 function doArrival() {
   G.arrived = true;
@@ -2003,19 +2232,14 @@ function barnMenu() {
   startChoice(TEXT.areas.barn, opts, i => acts[i]());
 }
 function plantSeedling() {
-  const eg = G.endgame, barn = G.barnTile;
-  for (let y = barn.y + 4; y <= barn.y + 11; y++) for (let x = barn.x - 8; x <= barn.x + 10; x++) {
-    const c = tileAt(x, y);
-    if (".FM".indexOf(c) < 0 || propAt(x, y) || standAt(x, y)) continue;
-    if (eg.bushes.some(b => b.x === x && b.y === y)) continue;
-    G.bag["seedlings"]--;
-    eg.seedlingsPlanted++;
-    eg.bushes.push({ name: "SEEDLING " + eg.seedlingsPlanted, x: x, y: y, stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: true });
-    toast(TEXT.tend.seedlingPlanted, 3200);
-    saveGame(true);
-    return;
-  }
-  toast(TEXT.tend.notRipe.replace("{name}", "The field").replace("{stage}", "full"), 2600);
+  const eg = G.endgame;
+  const t = (eg.fieldTiles || []).find(t => !eg.bushes.some(b => b.x === t.x && b.y === t.y));
+  if (!t) { toast(TEXT.tend.fieldFull, 2600); return; }
+  G.bag["seedlings"]--;
+  eg.seedlingsPlanted++;
+  eg.bushes.push({ name: "SEEDLING " + eg.seedlingsPlanted, x: t.x, y: t.y, stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: true });
+  toast(TEXT.tend.seedlingPlanted, 3200);
+  saveGame(true);
 }
 function doSleep() {
   const eg = G.endgame; if (!eg) return;
@@ -2044,6 +2268,13 @@ function doSleep() {
       }
       if (!eg.scarecrowPlaced && b.stage === 4 && Math.random() < 0.12) b.stage = 3; // a deer got in
     }
+  }
+  // wild plants gathered since arrival take their place in the field
+  for (const id of G.wildOrder) {
+    if (eg.bushes.some(b => b.wildId === id)) continue;
+    const t = (eg.fieldTiles || []).find(t => !eg.bushes.some(b => b.x === t.x && b.y === t.y));
+    if (!t) break;
+    eg.bushes.push({ name: TEXT.wild.bushName, x: t.x, y: t.y, stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: true, wildId: id });
   }
   eg.frostTonight = (newSeason === "spring" || newSeason === "fall") && Math.random() < 0.35;
   const weather = rain ? TEXT.tend.weatherRain : (eg.frostTonight ? TEXT.tend.weatherFrost : TEXT.tend.weatherClear);
@@ -2088,13 +2319,16 @@ function drawRegister() {
   drawText(TEXT.register.heading, 240, 32, 14, ACCENT, "center");
   drawText(rescuedCount() + " " + TEXT.register.count, 240, 52, 11, DIMTXT, "center");
   TEXT.plants.forEach((p, i) => {
-    const y = 76 + i * 16;
+    const y = 66 + i * 14;
     const got = !!G.rescues[p.name];
     drawText(p.name, 70, y, 11, got ? ACCENT : INK);
     drawText("'" + p.variety + "'", 170, y, 11, DIMTXT);
     drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, 412, y, 10, got ? "#3e8e3e" : "#a0a0a0", "right");
   });
-  drawText(TEXT.register.hint, 240, 278, 10, DIMTXT, "center");
+  drawText(fmt(TEXT.register.wild, { n: wildFoundCount() }), 240, 240, 11, INK, "center");
+  drawText(fmt(TEXT.register.total, { n: totalGather() }), 240, 254, 11, ACCENT, "center");
+  if (totalGather() >= 96) drawText(TEXT.register.full, 240, 268, 10, "#3e8e3e", "center");
+  drawText(TEXT.register.hint, 240, 282, 10, DIMTXT, "center");
 }
 function drawControlsOverlay() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
@@ -2124,7 +2358,9 @@ function updateTitle(dt) {
       w.wait = Math.random() * 1.6;
     } else {
       w.x += dx / d * 26 * dt; w.y += dy / d * 26 * dt;
-      if (dx < -1) w.face = -1; else if (dx > 1) w.face = 1;
+      w.dist = (w.dist || 0) + 26 * dt;
+      if (Math.abs(dx) > Math.abs(dy)) { w.dir = dx < 0 ? "left" : "right"; w.face = dx < 0 ? -1 : 1; }
+      else w.dir = dy < 0 ? "up" : "down";
     }
   }
   const items = titleItems();
