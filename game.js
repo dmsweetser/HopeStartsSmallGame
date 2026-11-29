@@ -755,8 +755,65 @@ function drawBreath(g, dir, cx, headTop, dw, frameH, key) {
 function drawWalkSeason(g, key, dir, cx, headTop, dw, frameH, season, allowPuff) {
   const sc = SEASON_CHAR[season] || SEASON_CHAR.summer;
   const fx = dir === "left" ? -1 : (dir === "right" ? 1 : 0); // facing shift
-  if (key === "alvin") { // no accessories for Alvin — but he breathes in winter
-    if (season === "winter" && allowPuff !== false) drawBreath(g, dir, cx, headTop, dw, frameH, key);
+  if (key === "alvin") {
+    // Alvin's own seasonal touches (Pass 11): a red bandana in summer,
+    // a gold leaf stuck to his ear in fall, a knitted collar in winter
+    // (+ breath, as before), a small flower behind his ear in spring.
+    // All anchored to his own head top / chin, clear of the face: his
+    // ear sits at the top of the head, on the facing side (+0.20 dw for
+    // the side rows; the down/up rows show both ears, so the right one
+    // at +0.08 dw carries the leaf/flower), and his neck is just below
+    // the chin (chin 0.32 + 0.05 side / 0.07 front-back).
+    const chin = charChin(key);
+    const earX = cx + (dir === "left" ? -0.20 : dir === "right" ? 0.20 : 0.08) * dw;
+    const earY = headTop + frameH * 0.02;
+    // The neck: just under the jaw. Side views show the neck as a short
+    // diagonal under the head, so the band is short and sits under the
+    // jaw (a wide band there reads as a belt across the belly);
+    // front/back views show the whole neck, so the band spans it.
+    const side = (dir === "left" || dir === "right");
+    const neckX = cx + (dir === "left" ? -0.13 : dir === "right" ? 0.13 : 0) * dw;
+    const neckY = headTop + frameH * (chin + (side ? 0.05 : 0.07));
+    const neckW = side ? dw * 0.18 : dw * 0.30;
+    if (season === "summer") {
+      // red bandana: band around the neck, knot + two tails on the facing side
+      g.fillStyle = "#b03a2e";
+      g.fillRect(neckX - neckW / 2, neckY, neckW, frameH * 0.06);
+      g.beginPath(); g.arc(neckX + (fx !== 0 ? fx : 1) * neckW / 2, neckY + frameH * 0.03, dw * 0.045, 0, 7); g.fill();
+      g.beginPath();
+      g.moveTo(neckX + (fx !== 0 ? fx : 1) * (neckW / 2 - dw * 0.03), neckY + frameH * 0.05);
+      g.lineTo(neckX + (fx !== 0 ? fx : 1) * (neckW / 2 + dw * 0.06), neckY + frameH * 0.17);
+      g.lineTo(neckX + (fx !== 0 ? fx : 1) * (neckW / 2 - dw * 0.08), neckY + frameH * 0.14);
+      g.closePath(); g.fill();
+      g.fillStyle = "#f2ead8"; // polka dot on the band
+      g.beginPath(); g.arc(neckX, neckY + frameH * 0.03, dw * 0.02, 0, 7); g.fill();
+    } else if (season === "fall") {
+      // a gold leaf stuck to his ear, vein down the middle
+      g.save(); g.translate(earX, earY); g.rotate(fx >= 0 ? 0.8 : -0.8);
+      g.fillStyle = "#e8a020";
+      g.beginPath(); g.ellipse(0, 0, dw * 0.065, frameH * 0.05, 0, 0, 7); g.fill();
+      g.strokeStyle = "#b85a2a"; g.lineWidth = Math.max(1, dw * 0.01);
+      g.beginPath(); g.moveTo(-dw * 0.055, 0); g.lineTo(dw * 0.055, 0); g.stroke();
+      g.restore();
+    } else if (season === "spring") {
+      // a small flower tucked behind his ear
+      g.fillStyle = sc.flower[charPick(key)];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+        g.beginPath(); g.arc(earX + Math.cos(a) * dw * 0.045, earY + Math.sin(a) * frameH * 0.045, dw * 0.035, 0, 7); g.fill();
+      }
+      g.fillStyle = sc.flowerCore;
+      g.beginPath(); g.arc(earX, earY, dw * 0.028, 0, 7); g.fill();
+    } else if (season === "winter") {
+      // a knitted collar: green band with cream + red stripes
+      g.fillStyle = "#3a6e3a";
+      g.fillRect(neckX - neckW / 2, neckY, neckW, frameH * 0.06);
+      g.fillStyle = "#f2ead8";
+      g.fillRect(neckX - neckW / 2, neckY + frameH * 0.02, neckW, frameH * 0.015);
+      g.fillStyle = "#b03a2e";
+      g.fillRect(neckX - neckW / 2, neckY + frameH * 0.045, neckW, frameH * 0.012);
+      if (allowPuff !== false) drawBreath(g, dir, cx, headTop, dw, frameH, key);
+    }
     return;
   }
   if (season === "summer") {
@@ -2395,14 +2452,83 @@ function drawWorldHouseProp(g, px, bottomY, roofIdx, seed) {
     g.fillStyle = "#eef2f6"; g.fillRect(px + 38, bottomY - 2, 20, 1); // snow on the step
   }
 }
-function drawWagon(g, px, py, count) {
+// Seasonal canvas for the wagon bed (Pass 11): the bed is lined with a
+// canvas sheet whose pattern changes with the season — open weave in
+// summer, leaf-strewn in fall, snow-dusted in winter, flower-patterned
+// in spring. The bushes ride on soil over the canvas, so the rescue
+// count stays readable in every season.
+const SEASON_WAGON = {
+  summer: { canvas: "#d9c49a", weave: "#b89e74", accent: "#8a5a30" },
+  fall: { canvas: "#c9a86a", weave: "#a5814a", accent: "#d98a2a" },
+  winter: { canvas: "#dfe4ea", weave: "#b9c2cc", accent: "#f4f6f8" },
+  spring: { canvas: "#d9c49a", weave: "#b89e74", accent: "#f2a0c0" },
+};
+// One wagon wheel: a metal rim around a wooden wheel, three spokes at
+// 120 degrees (so a quarter-turn reads as a different angle) turning
+// with the distance travelled, plus a dark hub.
+function wagonWheel(g, x, y, ang) {
+  g.fillStyle = "#8f959c"; g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill();
+  g.fillStyle = "#4a3220"; g.beginPath(); g.arc(x, y, 1.9, 0, 7); g.fill();
+  g.strokeStyle = "#c9ccd4"; g.lineWidth = 0.6;
+  g.beginPath();
+  for (let s = 0; s < 3; s++) {
+    const a = ang + s * Math.PI * 2 / 3;
+    g.moveTo(x - Math.cos(a) * 1.7, y - Math.sin(a) * 1.7);
+    g.lineTo(x + Math.cos(a) * 1.7, y + Math.sin(a) * 1.7);
+  }
+  g.stroke();
+  g.fillStyle = "#2a1c10"; g.beginPath(); g.arc(x, y, 0.7, 0, 7); g.fill();
+}
+// The wagon Alvin pulls: same 16x14 box and same hitch as before —
+// bed, wheels, and the rescued bushes riding in it. New in Pass 11:
+// wood-grain planks on the bed, metal-rimmed wheels that turn with the
+// distance walked (a pure function of dist, so they can never jump),
+// a seasonal canvas lining under a strip of soil the bushes sit in,
+// and a gentle per-bush sway in phase with the wagon's wobble.
+// season defaults to the live season; dist defaults to 0 (parked).
+function drawWagon(g, px, py, count, season, dist) {
+  const sn = season || seasonKey();
+  const sw = SEASON_WAGON[sn] || SEASON_WAGON.summer;
+  const d = dist || 0;
+  // bed: wood planks with grain (same rects as before)
   g.fillStyle = "#8a5a33"; g.fillRect(px - 8, py + 3, 16, 6);
   g.fillStyle = "#6f4525"; g.fillRect(px - 8, py + 8, 16, 1);
-  g.fillStyle = "#4a3220";
-  g.beginPath(); g.arc(px - 4, py + 11, 2.5, 0, 7); g.arc(px + 5, py + 11, 2.5, 0, 7); g.fill();
+  g.fillRect(px - 3, py + 4, 1, 4); g.fillRect(px + 2, py + 4, 1, 4); // plank seams
+  g.fillStyle = "#7a4a28";
+  g.fillRect(px - 7, py + 5, 3, 1); g.fillRect(px + 1, py + 6, 3, 1); g.fillRect(px + 4, py + 4, 3, 1); // grain
+  // canvas lining across the top of the bed, seasonal pattern
+  g.fillStyle = sw.canvas; g.fillRect(px - 8, py + 2, 16, 2);
+  if (sn === "summer") { // open weave: cross-hatch
+    g.fillStyle = sw.weave;
+    for (let i = -3; i <= 3; i++) g.fillRect(px + i * 2, py + 2, 1, 2);
+    g.fillRect(px - 8, py + 3, 16, 1);
+  } else if (sn === "fall") { // leaves strewn on the canvas
+    g.fillStyle = sw.accent;
+    g.fillRect(px - 6, py + 2, 2, 1); g.fillRect(px - 1, py + 3, 2, 1); g.fillRect(px + 4, py + 2, 2, 1);
+    g.fillStyle = "#b85a2a"; g.fillRect(px - 3, py + 2, 1, 1); g.fillRect(px + 2, py + 3, 1, 1);
+  } else if (sn === "winter") { // snow dusting the canvas
+    g.fillStyle = sw.accent;
+    g.fillRect(px - 7, py + 2, 4, 1); g.fillRect(px - 1, py + 2, 3, 1); g.fillRect(px + 4, py + 2, 3, 1);
+  } else { // spring: tiny flowers on the canvas
+    g.fillStyle = sw.accent;
+    g.fillRect(px - 6, py + 3, 1, 1); g.fillRect(px - 1, py + 2, 1, 1); g.fillRect(px + 4, py + 3, 1, 1);
+    g.fillStyle = "#f2d060"; g.fillRect(px - 3, py + 2, 1, 1); g.fillRect(px + 2, py + 3, 1, 1);
+  }
+  // soil the bushes sit in
+  g.fillStyle = "#5a3a22"; g.fillRect(px - 7, py + 1, 14, 2);
+  // wheels: metal-rimmed, turning with the distance walked — the
+  // wheel's world radius is 2.5 local * the 3x draw scale = 7.5
+  const ang = d / 7.5;
+  wagonWheel(g, px - 4, py + 11, ang);
+  wagonWheel(g, px + 5, py + 11, ang);
+  // the rescued bushes, same positions as before, swaying gently with
+  // the wagon's wobble (a pure function of the distance walked)
   const n = Math.min(count, 6);
   g.fillStyle = "#3e7d33";
-  for (let i = 0; i < n; i++) { g.beginPath(); g.arc(px - 5 + i * 4, py + 2 - (i % 2), 2.6, 0, 7); g.fill(); }
+  for (let i = 0; i < n; i++) {
+    const sway = 0.4 * Math.sin(d / 13.2 + i * 0.9);
+    g.beginPath(); g.arc(px - 5 + i * 4 + sway, py + 2 - (i % 2), 2.6, 0, 7); g.fill();
+  }
   if (count > 0) { g.fillStyle = "#4a3a8e"; g.fillRect(px - 1, py, 2, 2); }
 }
 function drawPlantedBush(g, px, py, bush, t, season) {
@@ -3614,7 +3740,7 @@ function drawWorld() {
     const wobY = 0.5 - 0.5 * Math.cos(2 * Math.PI * G.alvinDist / wStep); // one dip per step, like the bob
     ctx.save(); ctx.translate(G.ax - af * 33, G.ay - 36 + wobY); ctx.scale(3, 3);
     ctx.translate(0, 7); ctx.rotate(wob); ctx.translate(0, -7); // pivot at the wheelbase
-    drawWagon(ctx, 0, 0, rescuedCount()); ctx.restore();
+    drawWagon(ctx, 0, 0, rescuedCount(), seasonKey(), G.alvinDist); ctx.restore();
     drawWalkChar(ctx, "alvin", G.ax, G.ay + 3, 51, G.alvinDir, G.alvinMoving, G.alvinDist);
   } });
   // player (walk-sheet frames when the lead has one; feet on the tile point)
@@ -5071,7 +5197,7 @@ function drawIntroScatter(I) {
   const tip = t < 5.2 ? 0 : 0.8 * easeOutBack(seg(t, 5.2, 6.2));
   ctx.save();
   ctx.translate(wx, wy); ctx.rotate(tip); ctx.scale(3, 3);
-  drawWagon(ctx, 0, -13, 6);
+  drawWagon(ctx, 0, -13, 6, "fall", 0);
   ctx.restore();
   // the burst: berries, leaves, and pot shards, arcing out to rest
   if (t > 6.0) {

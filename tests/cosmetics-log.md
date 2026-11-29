@@ -670,3 +670,74 @@ placement bug, fixed by the chin correction. No console errors.
 are the playtest agent's D-007/D-008 work, not this pass's —
 the parent selectively commits only the walk-region + intro
 hunks for Pass 10.
+
+## Pass 11 — Alvin and the wagon — Nov 29, 2026
+
+**What changed** (`game.js`, Alvin + wagon draw code only — a DRAW-TIME
+pass; no PNG was regenerated or edited, and no size, walk cycle,
+collision value, or rescue-count logic changed):
+- Alvin's seasonal touches: the `drawWalkSeason` "alvin" branch (Pass 10
+  gave him shadow + shade + winter breath only) now dresses him per
+  season — summer red bandana (band + knot + two tails on the facing
+  side + a cream polka dot), fall gold leaf stuck to his ear (vein down
+  the middle), winter knitted collar (green band with cream + red
+  stripes) + breath (reusing Pass 10's `drawBreath`, not duplicated),
+  spring small flower behind his ear (Pass 10's flower colours via
+  `charPick('alvin')` = 1, yellow). Anchors measured off his own sheet
+  (in-browser pixel scan of `assets/sprites/walk/alvin.png`): the ear
+  sits at the top of the head, +0.20 dw on the facing side for the side
+  rows (the down/up rows show both ears, so the right one at +0.08 dw
+  carries the leaf/flower); the neck is just under the jaw (chin 0.32 +
+  0.05 side / 0.07 front-back). The sprite already wears its own green
+  collar with a tag (the novel's collar) — the winter collar layers over
+  it, the other seasons leave it showing.
+- `SEASON_WAGON` table + `wagonWheel(g, x, y, ang)` + reworked
+  `drawWagon(g, px, py, count, season, dist)`: same 16x14 box and same
+  hitch as before. The bed now has wood-grain planks (two seams + three
+  grain strokes, same rects as before); the wheels are metal-rimmed with
+  three spokes at 120 degrees turning on a pure function of the distance
+  walked (`ang = dist / 7.5`, the wheel's world radius under the 3x draw
+  scale, so they can never jump); the bed is lined with a seasonal
+  canvas strip (summer open weave cross-hatch, fall leaf-strewn, winter
+  snow-dusted pale, spring flower-patterned); the rescued bushes sit on
+  a strip of soil over the canvas, same positions as before, with a
+  gentle per-bush sway (`0.4 * sin(dist / 13.2 + i * 0.9)`) in phase
+  with the wagon's wobble (the D-006 wobble itself is untouched). The
+  purple pot still shows when count > 0.
+- Call sites: `drawWorld` now passes `seasonKey(), G.alvinDist` (the
+  live season + Alvin's own distance, so the wheels turn as he walks);
+  `drawIntroScatter` passes `"fall", 0` (the cutscene wagon is parked
+  before the tip, in the fall yard like everything else there).
+
+**Verification:** `node --check` passes. Rendered the REAL functions
+(extracted from game.js) — `/tmp/alvin-seasons2.png` (Grid A: Alvin
+walking, all four directions x all four seasons; Grid B: wagon at
+3x scale, counts 0/3/6, wheels at dist 0 vs a quarter-turn; Grid C:
+Alvin + wagon together at game scale, day vs dusk) and
+`/tmp/alvin-zoom2.png` (Alvin's head at 4x, all directions x seasons).
+Harnesses `/tmp/shot_alvin.js`, `/tmp/shot_alvin_zoom.js`. The four
+seasons are clearly distinct on both Alvin and the wagon, the wheels
+visibly turn between the two angles, the bushes sit in the bed on soil,
+the wagon keeps its size and its place behind Alvin, and no face is
+covered. Two corrections during verification: (1) the first neck bands
+were wide and low, reading as a red belt across the belly in the side
+views — side-view bands are now short (0.18 dw) and sit under the jaw
+(chin + 0.05), front/back bands span the neck (chin + 0.07); (2) the
+first fall leaf was a thin speck — now bigger, brighter gold (#e8a020)
+with a darker vein, rotated to stand up off the ear. No console errors.
+
+**Pre-existing artifact, NOT this pass's (flagged for pass 20):** at
+large draw widths (220px, far above the 51px game size) a faint thin
+dark line floats just above Alvin's back in the side rows. Verified
+pre-existing by rendering `HEAD:game.js` (pre-Pass-11) at the same
+width — the line is there too, identical. The sheet itself is clean
+(in-browser scan: zero pixels with alpha 0–20 anywhere in any cell),
+so it comes from the `drawWalkChar` draw path, not the art. At game
+scale it is sub-pixel and invisible in play; left alone here.
+
+**Files touched:** `game.js` only (Alvin branch of `drawWalkSeason`,
+`SEASON_WAGON` + `wagonWheel` + `drawWagon`, two call sites). Render
+harnesses live in `/tmp` (not committed). Nothing else touched. The
+untracked `tests/probe-*.js` / `tests/t0*.log` files in the tree are
+the playtest agent's, not this pass's — the parent selectively commits
+only the Alvin + wagon hunks for Pass 11.
