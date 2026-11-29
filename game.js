@@ -217,66 +217,205 @@ const Input = {
 };
 
 // ---------------- music ----------------
-// A gentle square-wave arrangement of TERRA BEATA (1915, public
-// domain) — "This Is My Father's World". Approximation by ear.
+// TERRA BEATA (Franklin L. Sheppard, 1915; public domain) —
+// "This Is My Father's World", arranged for four chiptune voices:
+// a warm square lead (lowpass-softened, vibrato on long notes),
+// soft triangle chord pads, a triangle bass, and a quiet
+// eighth-note arpeggio that rests during the final phrase.
+// Key of Eb major, 4/4, quarter = 96. The melody follows the
+// standard hymn tune, checked against the Hymnary incipit for
+// terra_beata_sheppard (scale degrees 12353 21234 65326) and the
+// 1919 printing: a two-eighth pickup, range Bb3–Eb5, the second
+// half opening a fifth higher on Bb4, phrases 7–8 repeating
+// phrases 3–4, and both halves closing on the tonic.
 const Music = {
   ctx: null, on: localStorage.getItem(MUSIC_KEY) !== "0",
   started: false, step: 0, nextTime: 0, timer: null, soft: false,
-  melody: [
-    ["D5",1],["G5",1],["G5",1],["F#5",1],["E5",1],["D5",2],
-    ["E5",1],["G5",1],["A5",1],["B5",1],["A5",1],["G5",2],
-    ["B5",1],["B5",1],["A5",1],["G5",1],["F#5",1],["E5",2],
-    ["D5",1],["E5",1],["F#5",1],["G5",3],["R",1],
-    ["A5",1],["B5",1],["B5",1],["A5",1],["G5",1],["F#5",2],
-    ["E5",1],["F#5",1],["G5",1],["A5",1],["G5",3],["R",1],
+  master: null,
+  // Chord voicings: pads sit in the third octave, arps above them.
+  chords: {
+    Eb: { pad: ["Eb3", "G3", "Bb3"], arp: ["Eb4", "G4", "Bb4", "Eb5"] },
+    Ab: { pad: ["Eb3", "Ab3", "C4"], arp: ["Ab4", "C5", "Eb5", "C5"] },
+    Bb: { pad: ["Ab3", "Bb3", "D4"], arp: ["Bb4", "D5", "F5", "D5"] },
+    Cm: { pad: ["Eb3", "G3", "C4"], arp: ["G4", "C5", "Eb5", "C5"] },
+    Fm: { pad: ["F3", "Ab3", "C4"], arp: ["F4", "Ab4", "C5", "Ab4"] },
+  },
+  // The verse as [chord, length in eighth notes] segments: the
+  // pickup, fifteen bars, then a two-bar turnaround (bars 16–17).
+  // A third element of 0 rests the arpeggio (the final phrase).
+  segments: [
+    ["Eb", 2],                                  // pickup: "This is..."
+    ["Eb", 8],                                  // 1  my Father's world
+    ["Eb", 6], ["Ab", 2],                       // 2  And to my listening...
+    ["Ab", 4], ["Bb", 4],                       // 3  ...ears (half cadence)
+    ["Cm", 8],                                  // 4  All nature sings
+    ["Fm", 4], ["Bb", 4],                       // 5  and round me rings
+    ["Bb", 2], ["Eb", 6],                       // 6  The music of...
+    ["Bb", 2], ["Eb", 6],                       // 7  ...the spheres (close)
+    ["Eb", 8],                                  // 8  This is my Father's world
+    ["Ab", 2], ["Bb", 6],                       // 9  ...held on the dominant
+    ["Eb", 2], ["Ab", 6],                       // 10 I rest me in...
+    ["Eb", 8],                                  // 11 ...the thought (climax)
+    ["Cm", 8],                                  // 12 Of rocks and trees
+    ["Fm", 4], ["Bb", 4],                       // 13 of skies and seas
+    ["Bb", 2, 0], ["Eb", 6, 0],                 // 14 His hand the wonders...
+    ["Bb", 2, 0], ["Eb", 6, 0],                 // 15 ...wrought (final close)
+    ["Eb", 4], ["Cm", 4],                       // 16 interlude
+    ["Fm", 4], ["Bb", 4],                       // 17 turnaround to the top
   ],
-  bass: ["G2","G2","C3","D3","G2","G2","C3","D3","G2","G2"],
+  // Lead melody as [note, length in eighth notes]. Rests during
+  // the two interlude bars, then the pickup comes round again.
+  melody: [
+    ["Eb4",1],["F4",1],                                       // pickup
+    ["G4",2],["Bb4",2],["G4",2],["F4",2],                     // 1
+    ["Eb4",2],["F4",2],["G4",2],["Ab4",2],                    // 2
+    ["C5",4],["Bb4",4],                                       // 3
+    ["G4",2],["F4",2],["C4",2],["Eb4",2],                     // 4
+    ["F4",2],["G4",2],["Ab4",2],["Bb4",2],                    // 5
+    ["Bb3",2],["Eb4",2],["F4",2],["G4",2],                    // 6
+    ["F4",2],["Eb4",6],                                       // 7
+    ["Bb4",2],["C5",2],["Eb5",2],["C5",2],                    // 8
+    ["Ab4",2],["Bb4",6],                                      // 9
+    ["G4",2],["Ab4",2],["Bb4",2],["C5",2],                    // 10
+    ["C5",2],["Eb5",6],                                       // 11
+    ["G4",2],["F4",2],["C4",2],["Eb4",2],                     // 12 = 4
+    ["F4",2],["G4",2],["Ab4",2],["Bb4",2],                    // 13 = 5
+    ["Bb3",2],["Eb4",2],["F4",2],["G4",2],                    // 14 = 6
+    ["F4",2],["Eb4",6],                                       // 15 = 7
+  ],
+  // Bass line as [note, length in eighth notes]: chord roots in
+  // half notes, with passing tones walking into the cadences.
+  // Enters with bar 1 and plays through the interlude.
+  bassLine: [
+    ["Eb2",4],["Bb2",4],                                      // 1
+    ["Eb2",4],["Eb2",2],["Ab2",2],                            // 2
+    ["Ab2",4],["Bb2",4],                                      // 3
+    ["C3",4],["G2",4],                                        // 4
+    ["F2",4],["Bb2",4],                                       // 5
+    ["Bb2",2],["Eb2",6],                                      // 6
+    ["Bb2",2],["Eb2",6],                                      // 7
+    ["Eb2",4],["Bb2",4],                                      // 8
+    ["Ab2",2],["Bb2",6],                                      // 9
+    ["Eb2",2],["Ab2",6],                                      // 10
+    ["Eb2",8],                                                // 11
+    ["C3",4],["G2",4],                                        // 12
+    ["F2",4],["Bb2",4],                                       // 13
+    ["Bb2",2],["Eb2",6],                                      // 14
+    ["Bb2",2],["Eb2",6],                                      // 15
+    ["Eb2",4],["C3",4],                                       // 16
+    ["F2",4],["Bb2",4],                                       // 17
+  ],
   freq: function (n) {
     if (n === "R") return 0;
     const semis = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
-    const m = /^([A-G])(#?)(\d)$/.exec(n);
-    const s = semis[m[1]] + (m[2] ? 1 : 0) + (parseInt(m[3], 10) - 4) * 12;
+    const m = /^([A-G])(#|b)?(\d)$/.exec(n);
+    const s = semis[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (parseInt(m[3], 10) - 4) * 12;
     return 440 * Math.pow(2, s / 12);
+  },
+  // Expand the three event lists onto the eighth-note step grid
+  // (and derive the per-step arpeggio) once, lazily.
+  build: function () {
+    const lead = {}, bass = {}, pad = {}, arp = {};
+    let s = 0;
+    for (const [n, len] of this.melody) { lead[s] = [n, len]; s += len; }
+    s = 2; // the bass enters with bar 1, after the pickup
+    for (const [n, len] of this.bassLine) { bass[s] = [n, len]; s += len; }
+    const arch = [0, 1, 2, 3, 2, 1]; // arpeggio contour per segment
+    let total = 0;
+    s = 0;
+    for (const seg of this.segments) {
+      const ch = this.chords[seg[0]], len = seg[1];
+      pad[s] = ch.pad.map((n, i) => [n, Math.max(1, len - i), i]);
+      if (seg[2] !== 0) for (let k = 0; k < len; k++) arp[s + k] = ch.arp[arch[k % 6]];
+      s += len; total += len;
+    }
+    this._lead = lead; this._bass = bass; this._pad = pad; this._arp = arp;
+    this._total = total;
   },
   unlock: function () {
     if (!this.on) return;
     try {
-      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!this.ctx) {
+        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.9;
+        this.master.connect(this.ctx.destination);
+      }
       if (this.ctx.state === "suspended") this.ctx.resume();
       if (this.started) return;
-      if (!this.started) {
-        this.started = true; this.step = 0; this.nextTime = this.ctx.currentTime + 0.1;
-        this.timer = setInterval(() => this.schedule(), 90);
-      }
+      this.started = true; this.step = 0; this.nextTime = this.ctx.currentTime + 0.1;
+      this.timer = setInterval(() => this.schedule(), 90);
     } catch (e) { /* no audio: the valley is quiet */ }
   },
   schedule: function () {
     if (!this.ctx) return;
-    const eighth = 0.21;
+    if (!this._total) this.build();
+    const eighth = 60 / 96 / 2; // quarter note = 96 bpm
+    const leadVol = this.soft ? 0.028 : 0.055;
+    const bassVol = this.soft ? 0.022 : 0.045;
+    const padVol = this.soft ? 0.008 : 0.016;
+    const arpVol = this.soft ? 0.006 : 0.011;
     while (this.nextTime < this.ctx.currentTime + 0.3) {
-      // expand melody into eighth-note steps lazily
-      const seq = this._seq || (this._seq = (() => {
-        const out = [];
-        for (const [n, len] of this.melody) { out.push(n); for (let i = 1; i < len; i++) out.push("H"); }
-        return out;
-      })());
-      const idx = this.step % seq.length;
-      const note = seq[idx];
-      if (note !== "R" && note !== "H") this.tone(this.freq(note), this.nextTime, eighth * 1.8, this.soft ? 0.035 : 0.07);
-      if (idx % 4 === 0) {
-        const b = this.bass[(idx / 4) % this.bass.length | 0];
-        this.tone(this.freq(b), this.nextTime, eighth * 3.4, this.soft ? 0.02 : 0.04, "triangle");
-      }
+      const s = this.step % this._total, t = this.nextTime;
+      const L = this._lead[s];
+      if (L) this.leadTone(this.freq(L[0]), t, L[1] * eighth * 0.97, leadVol);
+      const B = this._bass[s];
+      if (B) this.tone(this.freq(B[0]), t, B[1] * eighth * 0.95, bassVol, "triangle");
+      const P = this._pad[s];
+      if (P) for (const [n, len, off] of P) this.padTone(this.freq(n), t + off * eighth, len * eighth, padVol);
+      const A = this._arp[s];
+      if (A) this.tone(this.freq(A), t, eighth * 0.9, arpVol, "triangle");
       this.nextTime += eighth; this.step++;
     }
+  },
+  // Lead voice: square wave warmed by a lowpass filter, with a
+  // gentle attack/decay envelope and a slow, shallow vibrato
+  // that blooms on notes of a half note or longer.
+  leadTone: function (f, t, dur, vol) {
+    if (!f) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    const flt = this.ctx.createBiquadFilter();
+    o.type = "square"; o.frequency.value = f;
+    flt.type = "lowpass"; flt.Q.value = 0.4;
+    flt.frequency.value = Math.min(3600, Math.max(1400, f * 5));
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(vol * 0.72, t + 0.16);
+    g.gain.setValueAtTime(vol * 0.72, Math.max(t + 0.16, t + dur - 0.07));
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(flt); flt.connect(g); g.connect(this.master || this.ctx.destination);
+    if (dur >= 0.85) {
+      const lfo = this.ctx.createOscillator(), lg = this.ctx.createGain();
+      lfo.type = "sine"; lfo.frequency.value = 5.4;
+      lg.gain.setValueAtTime(0, t);
+      lg.gain.linearRampToValueAtTime(f * 0.006, t + dur * 0.65);
+      lfo.connect(lg); lg.connect(o.frequency);
+      lfo.start(t); lfo.stop(t + dur + 0.05);
+    }
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  // Pad voice: a triangle chord tone with a slow swell in and
+  // out — sustained harmony without a hard attack.
+  padTone: function (f, t, dur, vol) {
+    if (!f) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = "triangle"; o.frequency.value = f;
+    const a = Math.min(0.22, dur * 0.4), r = Math.min(0.25, dur * 0.4);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + a);
+    g.gain.setValueAtTime(vol, Math.max(t + a, t + dur - r));
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master || this.ctx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
   },
   tone: function (f, t, dur, vol, type) {
     if (!f) return;
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = type || "square"; o.frequency.value = f;
-    g.gain.setValueAtTime(vol, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g); g.connect(this.ctx.destination);
+    o.connect(g); g.connect(this.master || this.ctx.destination);
     o.start(t); o.stop(t + dur + 0.02);
   },
   setOn: function (v) {
