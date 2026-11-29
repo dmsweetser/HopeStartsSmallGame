@@ -1,42 +1,67 @@
-/* Hope Starts Small — fullscreen presentation.
-   The canvas fills the whole viewport (100dvw x 100dvh); touch
-   controls float over it: a 4-way snap joystick bottom-left,
-   A / B buttons bottom-right, a MENU pill top-right. In portrait
-   they overlay the lower corners; in landscape the same corners
-   read as off to the sides of the play field. */
+/* Hope Starts Small — framed handheld presentation.
+   The page is a plum handheld body. The game screen sits inside a
+   slim dark bezel; the touch controls live in their own area —
+   beneath the screen in portrait, in side columns flanking the
+   screen on short landscape screens. The canvas fills its wrapper
+   exactly, and game.js reads the wrapper's size (VW/VH) for all
+   layout math, so the screen stays as large as the space allows. */
 :root {
   --btn: rgba(46, 42, 69, 0.72);
   --btn-edge: rgba(20, 17, 32, 0.8);
   --berry: rgba(142, 58, 94, 0.78);
   --berry-dark: rgba(110, 42, 73, 0.85);
   --cream: #f2ead8;
+  --bezel: #241f38;
 }
 html, body {
-  margin: 0; padding: 0; background: #101410; height: 100%;
+  margin: 0; padding: 0; height: 100%;
+  background: linear-gradient(160deg, #5d5484 0%, #4a4468 48%, #38324f 100%);
   font-family: Georgia, 'Times New Roman', serif; color: var(--cream);
   overflow: hidden; -webkit-user-select: none; user-select: none;
   touch-action: none; -webkit-tap-highlight-color: transparent;
 }
+#unit {
+  display: grid; box-sizing: border-box;
+  width: 100dvw; max-width: 1100px; height: 100dvh; margin: 0 auto;
+  padding: 10px; gap: 10px;
+  grid-template-areas: "screen" "deck";
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* ---------- the screen and its small bezel ---------- */
+#bezel {
+  grid-area: screen; min-width: 0; min-height: 0; box-sizing: border-box;
+  background: linear-gradient(165deg, #2e2750, var(--bezel) 60%, #1a1530);
+  border-radius: 20px; padding: 12px;
+  box-shadow: 0 6px 22px rgba(10, 6, 24, 0.55),
+    inset 0 2px 3px rgba(255, 255, 255, 0.14),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.5);
+}
+#screenwrap { position: relative; width: 100%; height: 100%; }
 canvas#game {
-  position: fixed; inset: 0;
-  width: 100dvw; height: 100dvh; display: block;
+  width: 100%; height: 100%; display: block;
+  border-radius: 9px;
   image-rendering: pixelated; image-rendering: crisp-edges;
   background: #101410;
 }
 #booklinks {
-  position: fixed; left: 0; right: 0; bottom: 10px; z-index: 30;
+  position: absolute; left: 0; right: 0; bottom: 8px; z-index: 5;
   text-align: center; font-size: clamp(11px, 2.6vmin, 15px);
+  font-weight: 700;
   text-shadow: 0 1px 3px #000; pointer-events: auto;
 }
 #booklinks a { color: #ffd97a; text-decoration: none; margin: 0 6px; }
 #booklinks a:hover { text-decoration: underline; }
 #booklinks .dot { color: #cdbf9f; }
 .hidden { display: none !important; }
-/* ---------- floating touch controls ---------- */
-#touchui { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
-#touchui > * { pointer-events: auto; }
+/* ---------- control deck: beneath the screen (portrait) ---------- */
+#deck {
+  grid-area: deck; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: space-between;
+  height: 168px; padding: 2px 12px 4px;
+}
 #stick {
-  position: absolute; left: 18px; bottom: 18px;
+  position: relative; flex: none;
   width: 124px; height: 124px; border-radius: 50%;
   background: radial-gradient(circle at 42% 38%, rgba(93, 86, 130, 0.5), rgba(46, 42, 69, 0.62) 70%);
   border: 2px solid var(--btn-edge);
@@ -51,7 +76,7 @@ canvas#game {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
 }
 #menubtn {
-  position: absolute; top: 12px; right: 12px;
+  flex: none;
   background: var(--btn); color: #e6def7;
   border: 2px solid var(--btn-edge); border-radius: 999px;
   font-family: 'Courier New', monospace; font-weight: bold;
@@ -60,7 +85,7 @@ canvas#game {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
 }
 #menubtn:active { background: rgba(76, 70, 112, 0.9); color: #fff; }
-#abtns { position: absolute; right: 18px; bottom: 18px; display: flex; align-items: flex-start; gap: 14px; }
+#abtns { flex: none; display: flex; align-items: flex-start; gap: 14px; }
 #abtns button {
   width: 72px; height: 72px; border-radius: 50%;
   border: 2px solid var(--berry-dark);
@@ -74,4 +99,17 @@ canvas#game {
 #abtns button.on, #abtns button:active {
   background: radial-gradient(circle at 35% 30%, rgba(142, 58, 94, 0.9), rgba(110, 42, 73, 0.95) 70%);
   box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.55);
+}
+/* ---------- landscape (short screens): controls flank the screen ---------- */
+@media (orientation: landscape) and (max-height: 620px) {
+  #unit {
+    grid-template-areas: "left screen right";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #bezel { grid-area: screen; }
+  #deck { display: contents; }
+  #stick { grid-area: left; align-self: center; justify-self: center; margin-left: 6px; }
+  #menubtn { grid-area: left; align-self: end; justify-self: center; margin-bottom: 8px; }
+  #abtns { grid-area: right; align-self: center; justify-self: center; margin-right: 6px; }
 }

@@ -17,6 +17,7 @@ const WALK_SPEED = 264;              // ~5.5 tiles per second
 const SAVE_KEY = "hss-save-v1";
 const MUSIC_KEY = "hss-music";
 const canvas = document.getElementById("game");
+const screenWrap = document.getElementById("screenwrap");
 const ctx = canvas.getContext("2d");
 ctx.imageSmoothingEnabled = false;
 // RES: the canvas backing store is RES x the CSS size, for a crisper
@@ -24,13 +25,15 @@ ctx.imageSmoothingEnabled = false;
 // (VW/VH); every transform below carries the RES factor, so logical
 // drawing lands on the doubled backing store.
 const RES = 2;
-// The canvas fills the whole viewport; VW/VH are its CSS-pixel size
-// (capped at 1600 logical px a side, i.e. 3200 backing px) — all
-// screen-space UI anchors to them.
+// The canvas fills its wrapper inside the bezel; VW/VH are the
+// wrapper's CSS-pixel size (capped at 1600 logical px a side, i.e.
+// 3200 backing px) — all screen-space UI anchors to them.
 let VW = 480, VH = 320;
 function resizeCanvas() {
-  VW = Math.max(240, Math.min(window.innerWidth || 480, 1600));
-  VH = Math.max(240, Math.min(window.innerHeight || 320, 1600));
+  const cw = screenWrap ? screenWrap.clientWidth : 0;
+  const ch = screenWrap ? screenWrap.clientHeight : 0;
+  VW = Math.max(240, Math.min(cw || window.innerWidth || 480, 1600));
+  VH = Math.max(240, Math.min(ch || window.innerHeight || 320, 1600));
   if (canvas.width !== VW * RES) canvas.width = VW * RES;
   if (canvas.height !== VH * RES) canvas.height = VH * RES;
   ctx.imageSmoothingEnabled = false; // resizing the canvas resets context state
@@ -38,6 +41,7 @@ function resizeCanvas() {
 // The base screen-space transform: logical (CSS px) -> backing px.
 function baseTransform() { ctx.setTransform(RES, 0, 0, RES, 0, 0); }
 window.addEventListener("resize", resizeCanvas);
+window.addEventListener("orientationchange", resizeCanvas);
 resizeCanvas();
 
 // ---------------- utils ----------------
@@ -1798,10 +1802,17 @@ function drawMap() {
       ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.stroke();
       ctx.fillStyle = "#4a3a8e";
       ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
-      drawText(TEXT.map.you, x, y - 15, 9, "#ffffff", "center");
+      drawText(TEXT.map.you, clamp(x, 24, VW - 24), y - 15, 9, "#ffffff", "center");
     }
   }
-  drawText(TEXT.map.legend, VW / 2, VH - 22, 10, "#cdbf9f", "center");
+  // legend: step the size down until the line fits the screen width
+  let lsize = 10;
+  ctx.font = "bold " + lsize + "px 'Courier New', monospace";
+  while (ctx.measureText(TEXT.map.legend).width > VW - 12 && lsize > 8) {
+    lsize -= 0.5;
+    ctx.font = "bold " + lsize + "px 'Courier New', monospace";
+  }
+  drawText(TEXT.map.legend, VW / 2, VH - 22, lsize, "#cdbf9f", "center");
 }
 
 // ---------------- dialogue & choice ----------------
@@ -2208,6 +2219,16 @@ function drawPanel(x, y, w, h) {
   ctx.fillStyle = "rgba(16,26,12,0.82)"; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = "#cdbf9f"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 }
+// Clamp a screen-space box so it can never leave the visible area:
+// the size caps at VW-12 / VH-12 and the origin keeps a 6px margin
+// on every side. Returns [x, y, w, h]. Every panel draw routes its
+// rect through here (or derives its size from VW/VH the same way).
+function clampBox(x, y, w, h) {
+  w = Math.min(w, VW - 12); h = Math.min(h, VH - 12);
+  x = clamp(x, 6, Math.max(6, VW - 6 - w));
+  y = clamp(y, 6, Math.max(6, VH - 6 - h));
+  return [x, y, w, h];
+}
 // Pokemon-style menu box: white fill, dark double border, rounded
 // corners. Text on these boxes uses INK / DIM / ACCENT / SEL.
 const INK = "#282828", DIMTXT = "#707070", ACCENT = "#43307e", SELTXT = "#b03030";
@@ -2264,12 +2285,20 @@ function drawHUD() {
   ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   ctx.fillRect(62, 27, 104 * frac, 7);
   drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
-  // objective (centered on the real screen)
+  // objective (centered on the real screen; the font steps down
+  // until the chip fits the screen width, so it can never clip)
   const obj = objectiveText();
-  ctx.font = "bold 10px 'Courier New', monospace";
-  const w = ctx.measureText(obj).width + 16;
+  let osize = 10;
+  ctx.font = "bold " + osize + "px 'Courier New', monospace";
+  let w = ctx.measureText(obj).width + 16;
+  while (w > VW - 12 && osize > 8) {
+    osize -= 1;
+    ctx.font = "bold " + osize + "px 'Courier New', monospace";
+    w = ctx.measureText(obj).width + 16;
+  }
+  w = Math.min(w, VW - 12);
   drawPanel(VW / 2 - w / 2, 6, w, 18);
-  drawText(obj, VW / 2, 10, 10, "#f2ead8", "center");
+  drawText(obj, VW / 2, 10, osize, "#f2ead8", "center");
   // day / clock (top-right)
   const hh = String(Math.floor(G.clockMin / 60)).padStart(2, "0");
   const mm = String(Math.floor(G.clockMin % 60)).padStart(2, "0");
@@ -2281,14 +2310,14 @@ function drawHUD() {
     ctx.textAlign = "center"; ctx.textBaseline = "top";
     ctx.fillStyle = "rgba(10,16,8,0.55)";
     const name = TEXT.areas[G.areaKey];
-    const tw = ctx.measureText(name).width;
-    ctx.fillRect(VW / 2 - tw / 2 - 14, 44, tw + 28, 34);
+    const tw = Math.min(ctx.measureText(name).width + 28, VW - 12);
+    ctx.fillRect(VW / 2 - tw / 2, 44, tw, 34);
     ctx.fillStyle = "#f2ead8"; ctx.fillText(name, VW / 2, 50);
   }
   // toast (anchored to the real bottom edge)
   if (G.toast && G.time < G.toast.until && !G.dialogue) {
     ctx.font = "bold 11px 'Courier New', monospace";
-    const tw = ctx.measureText(G.toast.text).width + 20;
+    const tw = Math.min(ctx.measureText(G.toast.text).width + 20, VW - 12);
     drawPanel(VW / 2 - tw / 2, VH - 38, tw, 20);
     drawText(G.toast.text, VW / 2, VH - 33, 11, "#ffd97a", "center");
   }
@@ -2302,7 +2331,7 @@ function drawDialogue() {
   const shown = line.substring(0, Math.min(line.length, d.chars | 0));
   const maxChars = clamp(Math.floor((w - 24) / 7.2), 24, 54);
   const wrapped = wrapText(shown, maxChars);
-  ctx.font = "12px 'Courier New', monospace";
+  ctx.font = "bold 12px 'Courier New', monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
   if (d.chars >= line.length) { // blinking down-arrow: more waits
@@ -2314,11 +2343,11 @@ function drawChoice() {
   const w = Math.min(300, VW - 16), h = 44 + c.options.length * 16;
   const bx = (VW - w) / 2, by = Math.max(8, VH - h - 86); // floats just above the dialogue zone
   drawBox(bx, by, w, h);
-  const wrapped = wrapText(c.prompt, 34);
+  const wrapped = wrapText(c.prompt, clamp(Math.floor((w - 28) / 7.2), 10, 34));
   ctx.font = "bold 11px 'Courier New', monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = ACCENT;
   wrapped.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 14, by + 10 + i * 13));
-  ctx.font = "12px 'Courier New', monospace";
+  ctx.font = "bold 12px 'Courier New', monospace";
   c.options.forEach((o, i) => {
     const y = by + 10 + wrapped.length * 13 + 4 + i * 16;
     if (i === c.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", bx + 14, y); }
@@ -2372,7 +2401,7 @@ function drawTitle() {
   if (nameW > visW - 20) ctx.font = "bold " + Math.max(16, Math.floor(30 * (visW - 20) / nameW)) + "px Georgia, serif";
   ctx.fillStyle = "#1d2b1a"; ctx.fillText(TEXT.title.name, 242, 20);
   ctx.fillStyle = "#ffd97a"; ctx.fillText(TEXT.title.name, 240, 18);
-  ctx.font = "italic 13px Georgia, serif"; ctx.fillStyle = "#f2ead8";
+  ctx.font = "italic bold 13px Georgia, serif"; ctx.fillStyle = "#f2ead8";
   ctx.fillText(TEXT.title.sub, 240, 56);
   const items = [TEXT.title.newGame];
   if (G.hasSave) items.push(TEXT.title.continueGame);
@@ -2420,26 +2449,30 @@ function drawSelect() {
   });
   const lead = TEXT.leads[LEAD_KEYS[G.selIdx]];
   drawText(lead.name.toUpperCase(), 240, 192, 14, ACCENT, "center");
-  ctx.font = "11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
+  ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 212 + i * 14));
   wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 242 + i * 14));
   drawText(TEXT.select.hint, 240, 272, 10, DIMTXT, "center");
   drawText(TEXT.misc.chooseLead, 240, 286, 10, DIMTXT, "center");
 }
-function drawControlsBody(bx, by) { // body of the 360x272 controls box, at its origin
-  drawText(TEXT.controls.heading, bx + 180, by + 16, 16, ACCENT, "center");
-  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
-  TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, bx + 32, by + 52 + i * 20));
+function drawControlsBody(bx, by, bw) { // body of the controls box, at its origin; bw = box width
+  drawText(TEXT.controls.heading, bx + bw / 2, by + 16, 16, ACCENT, "center");
+  // the longest line is 46 chars: at the full 360px box it fits at
+  // 12px from bx+32; in a narrower box step down a size and margin
+  const narrow = bw < 360;
+  const fsize = narrow ? 11 : 12, tx = bx + (narrow ? 20 : 32);
+  ctx.font = "bold " + fsize + "px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
+  TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, tx, by + 52 + i * 20));
   const m = TEXT.controls.music + ": " + (Music.on ? TEXT.controls.on : TEXT.controls.off);
   ctx.fillStyle = G.ctrlSel === 0 ? SELTXT : INK;
-  ctx.fillText((G.ctrlSel === 0 ? "> " : "  ") + m, bx + 32, by + 52 + TEXT.controls.lines.length * 20 + 8);
+  ctx.fillText((G.ctrlSel === 0 ? "> " : "  ") + m, tx, by + 52 + TEXT.controls.lines.length * 20 + 8);
   ctx.fillStyle = G.ctrlSel === 1 ? SELTXT : INK;
-  ctx.fillText((G.ctrlSel === 1 ? "> " : "  ") + TEXT.controls.back, bx + 32, by + 52 + TEXT.controls.lines.length * 20 + 32);
+  ctx.fillText((G.ctrlSel === 1 ? "> " : "  ") + TEXT.controls.back, tx, by + 52 + TEXT.controls.lines.length * 20 + 32);
 }
 function drawControls() {
   ctx.fillStyle = "#1d2b1a"; ctx.fillRect(0, 0, 480, 320);
   drawBox(60, 24, 360, 272);
-  drawControlsBody(60, 24);
+  drawControlsBody(60, 24, 360);
 }
 
 // ---------------- battles ----------------
@@ -2727,7 +2760,7 @@ function drawBattle() {
   drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 10, DIMTXT, "right");
   // message / command box
   drawBox(10, 246, 460, 66);
-  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
+  ctx.font = "bold 12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   if (B.phase === "msg") {
     const cur = B.msgQueue[0] || "";
     const shown = cur.substring(0, Math.min(cur.length, (B.chars || 0) | 0));
@@ -2812,8 +2845,8 @@ function drawShop() {
   drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, bx + 16, by + 10, 15, ACCENT);
   drawText(G.berries + " " + TEXT.shop.berries, bx + w - 16, by + 12, 12, ACCENT, "right");
   if (!S.isBarn) {
-    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
-    wrapText(TEXT.shop.keeperLine, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 16, by + 32 + i * 12));
+    ctx.font = "bold 10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
+    wrapText(TEXT.shop.keeperLine, clamp(Math.floor((w - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 16, by + 32 + i * 12));
   }
   S.rows.forEach((row, i) => {
     const y = by + 62 + i * 17;
@@ -2829,8 +2862,8 @@ function drawShop() {
   });
   const selRow = S.rows[S.sel];
   if (selRow && selRow.type === "item") {
-    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
-    wrapText(TEXT.items[selRow.key].desc, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 16, by + 62 + S.rows.length * 17 + 6 + i * 12));
+    ctx.font = "bold 10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
+    wrapText(TEXT.items[selRow.key].desc, clamp(Math.floor((w - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 16, by + 62 + S.rows.length * 17 + 6 + i * 12));
   }
 }
 
@@ -3359,8 +3392,9 @@ function drawIntroMap(t) {
   }
 }
 function drawIntroCard(text) {
+  const v = stageView();
   ctx.fillStyle = "rgba(10,18,8,0.55)";
-  ctx.fillRect(0, 118, 480, 46);
+  ctx.fillRect(v.x0, 118, v.x1 - v.x0, 46);
   ctx.font = "italic bold 24px Georgia, serif";
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   ctx.fillStyle = "#ffd97a";
@@ -3370,11 +3404,15 @@ function drawIntroDialogue() {
   const I = G.intro, st = INTRO_STEPS[I.step];
   if (I.line >= st.lines.length) return; // the scene plays out in quiet
   const line = st.lines[I.line];
-  const w = 448, h = 66, bx = 16, by = 320 - 76;
+  // clamp the box to the VISIBLE stage rect (the zoomed title
+  // transform can crop the 480-wide stage on a narrow screen)
+  const v = stageView();
+  const w = Math.min(448, (v.x1 - v.x0) - 32), h = 66;
+  const bx = (v.x0 + v.x1) / 2 - w / 2, by = 320 - 76;
   drawBox(bx, by, w, h);
   const shown = line.substring(0, Math.min(line.length, I.chars | 0));
-  const wrapped = wrapText(shown, 56);
-  ctx.font = "12px 'Courier New', monospace";
+  const wrapped = wrapText(shown, clamp(Math.floor((w - 24) / 7.2), 24, 56));
+  ctx.font = "bold 12px 'Courier New', monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
   if (I.chars >= line.length && ((G.time / 400) | 0) % 2 === 0) {
@@ -3395,15 +3433,15 @@ function drawIntro() {
   if (st.cardText && st.card === "timed" && I.t < 2.2) drawIntroCard(st.cardText);
   drawIntroDialogue();
   ctx.globalAlpha = 0.75;
-  drawText(TEXT.intro.skip, 472, 8, 9, "#f2ead8", "right");
+  drawText(TEXT.intro.skip, stageView().x1 - 8, 8, 9, "#f2ead8", "right");
   ctx.globalAlpha = 1;
 }
 
 // ---------------- overlays: pause / register / controls ----------------
 function drawPause() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const bx = (VW - 180) / 2, by = (VH - 184) / 2;
-  drawBox(bx, by, 180, 184);
+  const [bx, by, bw, bh] = clampBox((VW - 180) / 2, (VH - 184) / 2, 180, 184);
+  drawBox(bx, by, bw, bh);
   drawText(TEXT.pause.heading, VW / 2, by + 10, 14, ACCENT, "center");
   const opts = [TEXT.pause.resume, TEXT.pause.map, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
   opts.forEach((o, i) => {
@@ -3414,8 +3452,8 @@ function drawPause() {
 }
 function drawRegister() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const bx = (VW - 376) / 2, by = (VH - 276) / 2;
-  drawBox(bx, by, 376, 276);
+  const [bx, by, bw, bh] = clampBox((VW - 376) / 2, (VH - 276) / 2, 376, 276);
+  drawBox(bx, by, bw, bh);
   drawText(TEXT.register.heading, VW / 2, by + 10, 14, ACCENT, "center");
   drawText(rescuedCount() + " " + TEXT.register.count, VW / 2, by + 30, 11, DIMTXT, "center");
   TEXT.plants.forEach((p, i) => {
@@ -3423,7 +3461,7 @@ function drawRegister() {
     const got = !!G.rescues[p.name];
     drawText(p.name, bx + 18, y, 11, got ? ACCENT : INK);
     drawText("'" + p.variety + "'", bx + 118, y, 11, DIMTXT);
-    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, bx + 360, y, 10, got ? "#3e8e3e" : "#a0a0a0", "right");
+    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, bx + bw - 16, y, 10, got ? "#3e8e3e" : "#a0a0a0", "right");
   });
   drawText(fmt(TEXT.register.wild, { n: wildFoundCount() }), VW / 2, by + 218, 11, INK, "center");
   drawText(fmt(TEXT.register.total, { n: totalGather() }), VW / 2, by + 232, 11, ACCENT, "center");
@@ -3432,9 +3470,9 @@ function drawRegister() {
 }
 function drawControlsOverlay() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const bx = (VW - 360) / 2, by = (VH - 272) / 2;
-  drawBox(bx, by, 360, 272);
-  drawControlsBody(bx, by);
+  const [bx, by, bw, bh] = clampBox((VW - 360) / 2, (VH - 272) / 2, 360, 272);
+  drawBox(bx, by, bw, bh);
+  drawControlsBody(bx, by, bw);
 }
 function handleControlsInput(exitFn) {
   if (Input.up() || Input.down()) G.ctrlSel = G.ctrlSel === 0 ? 1 : 0;
