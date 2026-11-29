@@ -105,10 +105,10 @@ const Input = {
     window.addEventListener("keydown", dn);
     window.addEventListener("keyup", up);
     window.addEventListener("pointerdown", () => Music.unlock(), { passive: true });
-    // Floating joystick (bottom-left): an 8-way SELECTOR, not a free
+    // Floating joystick (bottom-left): a 4-way SELECTOR, not a free
     // analog stick. Past a small dead zone the angle snaps to the
-    // nearest 45 degrees and holds exactly those direction keys
-    // (diagonals hold two), feeding the same held/pressed state as
+    // nearest cardinal direction (90-degree sectors) and holds exactly
+    // that one direction key, feeding the same held/pressed state as
     // the keyboard — so menus and the overworld read it identically.
     // The knob parks at a fixed radius in the snapped direction.
     // Its pointer is tracked by id, so A / B taps land independently
@@ -117,8 +117,7 @@ const Input = {
     const knob = document.getElementById("knob");
     if (stick && knob) {
       const STICK_DIRS = [
-        ["arrowright"], ["arrowdown", "arrowright"], ["arrowdown"], ["arrowdown", "arrowleft"],
-        ["arrowleft"], ["arrowup", "arrowleft"], ["arrowup"], ["arrowup", "arrowright"],
+        ["arrowright"], ["arrowdown"], ["arrowleft"], ["arrowup"],
       ];
       const BASE_R = 62, KNOB_TRAVEL = 35, DEAD = BASE_R * 0.18; // ~11px dead zone
       let stickId = null, stickCX = 0, stickCY = 0;
@@ -134,10 +133,10 @@ const Input = {
         if (e.pointerId !== stickId) return;
         const dx = e.clientX - stickCX, dy = e.clientY - stickCY;
         if (Math.hypot(dx, dy) < DEAD) { setDirs([]); placeKnob(0, 0); return; }
-        const idx = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+        const idx = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 2)) % 4) + 4) % 4;
         setDirs(STICK_DIRS[idx]);
-        placeKnob(Math.round(Math.cos(idx * Math.PI / 4) * KNOB_TRAVEL),
-                  Math.round(Math.sin(idx * Math.PI / 4) * KNOB_TRAVEL));
+        placeKnob(Math.round(Math.cos(idx * Math.PI / 2) * KNOB_TRAVEL),
+                  Math.round(Math.sin(idx * Math.PI / 2) * KNOB_TRAVEL));
       };
       const onStickEnd = e => {
         if (e.pointerId !== stickId) return;
@@ -488,18 +487,21 @@ function drawWalkPortrait(g, key, cx, topY, heightPx) {
 
 // ---------------- procedural tiles ----------------
 const TILE_COLORS = {
-  ".": ["#5fb840", "#3e8c2a", "#93e06b"],
-  "F": ["#96603a", "#66401f", "#8be052"],
-  "M": ["#6fc24e", "#4da336", "#a4e582"],
-  "R": ["#7fb85c", "#5da344", "#abda85"],
+  // Pass 7 palette: lush GBA greens — deeper, more emerald, more
+  // saturated; earth tones stay on paths and farmland instead of
+  // tinting the greens olive.
+  ".": ["#55cc45", "#2f9e33", "#95ec74"],
+  "F": ["#a06838", "#6b4423", "#8be052"],
+  "M": ["#68d654", "#3cab3e", "#aef091"],
+  "R": ["#6ecf52", "#41a83a", "#a2e184"],
   "C": ["#aeb4ba", "#8f959c", "#ccd2d6"],
-  "W": ["#35702c", "#21511a", "#63c455"],
-  "S": ["#86ab4e", "#688c3a", "#c9bc72"],
-  "O": ["#5fb840", "#3e8c2a", "#2f6624"],
-  "~": ["#2f7fe8", "#2563c9", "#a9d6ff"],
-  "=": ["#dec9a4", "#b39a72", "#efdfc0"],
-  "-": ["#e6c584", "#c29c58", "#f4dda6"],
-  "T": ["#855c36", "#684526", "#9e7042"],
+  "W": ["#2a7a30", "#17541f", "#4fc455"],
+  "S": ["#79b84a", "#579132", "#d8d489"],
+  "O": ["#55cc45", "#2f9e33", "#276b27"],
+  "~": ["#2b83f0", "#1e5cd4", "#a9d6ff"],
+  "=": ["#e2cd9e", "#b89e74", "#f2e2bc"],
+  "-": ["#e8c98a", "#c6a15e", "#f6e0aa"],
+  "T": ["#8a5f36", "#6b4726", "#a5763f"],
 };
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
@@ -581,8 +583,9 @@ function tileCanvas32(ch, x, y, wframe) {
 }
 function makeTile32(ch, variant, wframe, mask, feat, cleared) {
   // Authored at 96px per tile (144 for the tree tiles) and drawn into
-  // 48-unit destinations — a 2x supersample, so the in-game terrain
-  // reads detailed and GBA-rich instead of flat and chunky.
+  // 48-unit destinations — a 2x supersample. Pass 7: painted in bold
+  // shapes (soft patches, tuft clusters, canopy masses) with a lush,
+  // saturated palette — no per-pixel speckle.
   const TS = 96;
   const c = document.createElement("canvas"); c.width = TS;
   c.height = ((ch === "W" || ch === "O") && !cleared) ? TS * 1.5 : TS; // tree canopy overhangs the tile above; clearings are flat floor
@@ -591,12 +594,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
   const base = P[0], dark = P[1], light = P[2];
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
   function R(x, y, w, h, col) { g.fillStyle = col; g.fillRect(x, y, w, h); }
-  function grain(n, cols, x0, y0, x1, y1, sMax) { // soil / surface speckle
-    for (let i = 0; i < n; i++) {
-      const s = 2 + ((rng() * (sMax || 2)) | 0);
-      R(x0 + rng() * (x1 - x0 - s), y0 + rng() * (y1 - y0 - s), s, Math.max(2, s - 1), cols[(rng() * cols.length) | 0]);
-    }
-  }
+  // Pass 7 art direction: BOLD SHAPES, no speckle. The old per-pixel
+  // grain/pebble/leaf-speckle helpers are gone — at full resolution
+  // they read as noise ("grainy", "dry"). Ground variation comes from
+  // large soft patches, distinct tuft clusters, and flower shapes.
   function blade(x, yBase, len, colDark, colLight) { // one tapered grass blade
     R(x, yBase - len, 3, len, colDark);
     R(x + 1, yBase - len - 3, 1, 4, colLight);
@@ -614,11 +615,6 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
     for (let i = 0; i < n; i++)
       flower(5 + rng() * (TS - 10), (y0 || 5) + rng() * ((y1 || TS - 5) - (y0 || 5)), cols[(rng() * cols.length) | 0]);
   }
-  function pebble(x, y, s) {
-    R(x, y, s, Math.round(s * 0.7), "#8f959a");
-    R(x + 1, y, Math.round(s * 0.55), 2, "#c3c9cd");
-    R(x + s - 2, y + Math.round(s * 0.4), 2, 2, "#767c81");
-  }
   function canopyBlob(cx, cy, r, pal) { // layered leaf cluster with a dark outline base
     g.fillStyle = pal[0]; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
     g.fillStyle = pal[1]; g.beginPath(); g.arc(cx, cy, r - 3, 0, 7); g.fill();
@@ -626,16 +622,12 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
     g.fillStyle = pal[3]; g.beginPath(); g.arc(cx - r * 0.28, cy - r * 0.3, Math.max(2, r * 0.48), 0, 7); g.fill();
     g.fillStyle = pal[4]; g.beginPath(); g.arc(cx - r * 0.38, cy - r * 0.42, Math.max(2, r * 0.2), 0, 7); g.fill();
   }
-  const LEAF = ["#173d12", "#265c1e", "#37802c", "#54ac43", "#8bdd6d"];
-  function leafSpeckle(n, x0, y0, x1, y1) {
-    for (let i = 0; i < n; i++)
-      R(x0 + rng() * (x1 - x0), y0 + rng() * (y1 - y0), 3, 2, rng() < 0.5 ? "#8bdd6d" : "#a9e88d");
-  }
+  const LEAF = ["#123d16", "#1f6426", "#2f9133", "#4cb84a", "#86e06e"];
   function softPatch(col, alpha, n, y0, y1) { // large low-contrast ground variation
     g.fillStyle = col; g.globalAlpha = alpha;
     for (let i = 0; i < n; i++) {
       g.beginPath();
-      g.ellipse(rng() * TS, (y0 || 0) + rng() * ((y1 || TS) - (y0 || 0)), 10 + rng() * 16, 7 + rng() * 10, 0, 0, 7);
+      g.ellipse(rng() * TS, (y0 || 0) + rng() * ((y1 || TS) - (y0 || 0)), 14 + rng() * 20, 9 + rng() * 13, 0, 0, 7);
       g.fill();
     }
     g.globalAlpha = 1;
@@ -656,82 +648,74 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
       flowers(9, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"], y0 + 8, y0 + 88);
     }
   }
-  if (ch === ".") { // grass: three-plus tones, blade tufts, flower specks
+  if (ch === ".") { // grass: big soft light/dark patches, distinct tuft clusters, sparse flowers
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.35, 4, 0, TS); softPatch(light, 0.28, 3, 0, TS);
-    for (let i = 0; i < 16; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 5, [dark, "#4da336"]);
-    grain(10, [light], 0, 0, TS, TS, 2);
-    if (variant === 1) flowers(4, ["#f2ead8", "#e8c832", "#e88bb0"]);
-    if (variant === 3) { pebble(14 + rng() * 30, 20 + rng() * 50, 7); pebble(55 + rng() * 30, 55 + rng() * 30, 5); }
+    softPatch(dark, 0.32, 3, 0, TS); softPatch(light, 0.26, 3, 0, TS);
+    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, [dark, "#3cab3e"]);
+    if (variant === 1) flowers(3, ["#f2ead8", "#e8c832", "#e88bb0"]);
     scatterProp(0);
   } else if (ch === "M") { // meadow: taller tufts, seed heads, more flowers
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 3, 0, TS); softPatch(light, 0.3, 3, 0, TS);
-    for (let i = 0; i < 20; i++) tuft(rng() * TS, 18 + rng() * 76, 11 + rng() * 7, [dark, "#57a03a", base]);
-    g.fillStyle = "#d8c98a"; // seed heads on thin stems
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 16; i++) tuft(rng() * TS, 18 + rng() * 76, 11 + rng() * 7, [dark, "#4cb84a", base]);
+    for (let i = 0; i < 6; i++) { // seed heads on stems
       const x = 4 + rng() * 88, y = 16 + rng() * 70;
-      R(x, y, 1, 8, "#57a03a"); R(x - 1, y - 3, 3, 4, "#d8c98a");
+      R(x, y, 2, 9, "#4cb84a"); R(x - 1, y - 4, 4, 5, "#e3d194");
     }
     flowers(5 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
     scatterProp(0);
   } else if (ch === "W" && cleared) { // a carved clearing: shaded forest floor, no canopy
-    R(0, 0, TS, TS, "#265c1e");
-    grain(26, ["#1c4718", "#37802c"], 0, 4, TS, 94, 3);
-    for (let i = 0; i < 7; i++) tuft(rng() * TS, 60 + rng() * 34, 7 + rng() * 4, ["#1c4718", "#2f6126"]);
-    g.fillStyle = "rgba(16,38,12,0.35)"; // pooled shade, as at the canopy's hem
+    R(0, 0, TS, TS, "#1f6426");
+    softPatch("#17541f", 0.4, 3, 0, TS); softPatch("#2f9133", 0.22, 2, 0, TS);
+    for (let i = 0; i < 7; i++) tuft(rng() * TS, 60 + rng() * 34, 7 + rng() * 4, ["#17541f", "#2f9133"]);
+    g.fillStyle = "rgba(13,34,10,0.35)"; // pooled shade, as at the canopy's hem
     g.beginPath(); g.ellipse(48, 52, 44, 10, 0, 0, 7); g.fill();
-    leafSpeckle(30, 4, 8, 92, 92);
   } else if (ch === "W") { // wood: clustered canopy over a shaded floor, spilling over the tile above
-    R(0, 48, TS, 96, "#265c1e");
-    grain(26, ["#1c4718", "#37802c"], 0, 52, TS, 142, 3);
-    for (let i = 0; i < 7; i++) tuft(rng() * TS, 108 + rng() * 34, 7 + rng() * 4, ["#1c4718", "#2f6126"]);
+    R(0, 48, TS, 96, "#1f6426");
+    softPatch("#17541f", 0.4, 3, 52, 140); softPatch("#2f9133", 0.22, 2, 52, 140);
+    for (let i = 0; i < 7; i++) tuft(rng() * TS, 108 + rng() * 34, 7 + rng() * 4, ["#17541f", "#2f9133"]);
     R(44, 112, 9, 32, "#6f4a26"); R(44, 112, 3, 32, "#573a1e"); // trunk
     const blobs = [[30, 46], [64, 38], [48, 60], [20, 72], [76, 68], [44, 28], [62, 86], [28, 90], [84, 44]];
-    for (const b of blobs) canopyBlob(b[0], b[1], 19 + ((rng() * 8) | 0), LEAF);
-    g.fillStyle = "rgba(16,38,12,0.35)"; // shade pooled at the canopy's hem
+    for (const b of blobs) canopyBlob(b[0], b[1], 22 + ((rng() * 8) | 0), LEAF);
+    g.fillStyle = "rgba(13,34,10,0.35)"; // shade pooled at the canopy's hem
     g.beginPath(); g.ellipse(48, 100, 44, 10, 0, 0, 7); g.fill();
-    leafSpeckle(30, 4, 8, 92, 96);
-  } else if (ch === "F") { // farmland: grained furrows, varied crop rows
+  } else if (ch === "F") { // farmland: clean furrow bands, varied crop rows
     R(0, 0, TS, TS, base);
     for (let y = 6; y < TS; y += 18) {
       R(0, y, TS, 6, dark);
-      grain(7, ["#4a2c14", "#573a1e"], 0, y, TS, y + 6, 2);
       R(0, y + 6, TS, 3, "#b98a52");
     }
-    grain(22, ["#7a4c28", "#a8763e"], 0, 0, TS, TS, 3);
     if (variant <= 1) { // leafy crop rows on the ridges
       for (let y = 15; y < TS; y += 18) for (let x = 6; x < TS; x += 18) {
         const jx = x + ((rng() * 5) | 0) - 2, s = 0.8 + rng() * 0.5;
-        R(jx, y - 4 * s, 3, 6 * s, "#57a03a"); R(jx + 4, y - 6 * s, 3, 8 * s, "#79d24e"); R(jx + 8, y - 4 * s, 3, 6 * s, "#57a03a");
+        R(jx, y - 4 * s, 3, 6 * s, "#3cab3e"); R(jx + 4, y - 6 * s, 3, 8 * s, "#6ad84e"); R(jx + 8, y - 4 * s, 3, 6 * s, "#3cab3e");
         R(jx + 4, y - 7 * s, 2, 2, "#a5e878");
       }
     } else if (variant === 2) { // young sprout rows
       for (let y = 14; y < TS; y += 18) for (let x = 8; x < TS; x += 16) {
-        R(x, y - 3, 2, 6, "#79d24e"); R(x + 3, y - 1, 2, 4, "#57a03a");
+        R(x, y - 3, 2, 6, "#6ad84e"); R(x + 3, y - 1, 2, 4, "#3cab3e");
       }
     } else { // fallow: clods and sparse weeds
       for (let i = 0; i < 9; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
-      for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, ["#57a03a"]);
+      for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, ["#3cab3e"]);
     }
   } else if (ch === "O" && cleared) { // a carved clearing: orchard grass floor, no trees
     R(0, 0, TS, TS, TILE_COLORS["."][0]);
     softPatch(TILE_COLORS["."][1], 0.3, 3, 0, TS); softPatch(TILE_COLORS["."][2], 0.25, 2, 0, TS);
-    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#4da336"]);
+    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#3cab3e"]);
   } else if (ch === "O") { // orchard: two full trees in grass, bottom-anchored
     R(0, 48, TS, 96, TILE_COLORS["."][0]);
     softPatch(TILE_COLORS["."][1], 0.3, 3, 48, 144); softPatch(TILE_COLORS["."][2], 0.25, 2, 48, 144);
-    for (let i = 0; i < 12; i++) tuft(rng() * TS, 62 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#4da336"]);
+    for (let i = 0; i < 12; i++) tuft(rng() * TS, 62 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#3cab3e"]);
     for (const sx of [27, 69]) {
       const x = sx + (variant % 2 ? 3 : -2);
       g.fillStyle = "rgba(30,45,25,0.3)";
       g.beginPath(); g.ellipse(x, 136, 17, 5, 0, 0, 7); g.fill(); // ground shadow
       R(x - 4, 92, 9, 44, "#6f4a26"); R(x - 4, 92, 3, 44, "#573a1e"); // trunk
-      canopyBlob(x, 60, 25, LEAF);
-      canopyBlob(x - 17, 73, 16, LEAF);
-      canopyBlob(x + 17, 73, 16, LEAF);
-      canopyBlob(x, 82, 18, LEAF);
-      leafSpeckle(10, x - 24, 38, x + 24, 92);
+      canopyBlob(x, 60, 28, LEAF);
+      canopyBlob(x - 17, 73, 18, LEAF);
+      canopyBlob(x + 17, 73, 18, LEAF);
+      canopyBlob(x, 82, 20, LEAF);
       for (let i = 0; i < 5; i++) { // fruit, with a glint
         const fx = x - 16 + rng() * 32, fy = 52 + rng() * 34;
         R(fx, fy, 5, 5, "#4a3a8e"); R(fx, fy, 2, 2, "#8a76e8");
@@ -741,32 +725,31 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 3, 0, TS);
     for (let i = 0; i < 9; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, ["#bdb06a", dark]);
-    const SCRUB = ["#42581f", "#5d7d33", "#7ba24a", "#9cc464", "#c2e28e"];
+    const SCRUB = ["#2f5c1e", "#47802c", "#66ab3e", "#8fce5e", "#bfe88e"];
     const blobs = [[30, 36], [66, 54], [42, 78]];
     for (const b of blobs) canopyBlob(b[0], b[1], 20 + ((rng() * 6) | 0), SCRUB);
     g.strokeStyle = "#6f4a26"; g.lineWidth = 3; // twigs poking out of the leaf
     for (let i = 0; i < 7; i++) {
       const x = 8 + rng() * 78, y = 16 + rng() * 70;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6 - rng() * 12, y - 8 - rng() * 6); g.stroke();
-      R(x + 4 - rng() * 10, y - 12 - rng() * 6, 3, 3, "#9cc464");
+      R(x + 4 - rng() * 10, y - 12 - rng() * 6, 3, 3, "#8fce5e");
     }
-    leafSpeckle(12, 6, 10, 90, 92);
   } else if (ch === "R") { // residential: striped lawn, hedges, driveways
     R(0, 0, TS, TS, base);
-    for (let x = 0; x < TS; x += 24) if ((x / 24) % 2 === 0) R(x, 0, 24, TS, "#8fce6e"); // mow stripes
-    for (let i = 0; i < 13; i++) tuft(rng() * TS, 14 + rng() * 80, 6 + rng() * 4, [dark, "#4da336"]);
-    if (mask & 1) { R(63, 0, 21, 36, "#9aa0a4"); grain(6, ["#767c81"], 63, 0, 84, 36, 2); }
-    if (mask & 2) { R(60, 63, 36, 21, "#9aa0a4"); grain(6, ["#767c81"], 60, 63, 96, 84, 2); }
-    if (mask & 4) { R(63, 60, 21, 36, "#9aa0a4"); grain(6, ["#767c81"], 63, 60, 84, 96, 2); }
-    if (mask & 8) { R(0, 63, 36, 21, "#9aa0a4"); grain(6, ["#767c81"], 0, 63, 36, 84, 2); }
-    for (const hz of [[6, 6, 36], [54, 81, 33]]) { // hedges: dark bars with leaf speckle
-      R(hz[0], hz[1], hz[2], 9, "#2f6126");
-      for (let i = 0; i < 12; i++) R(hz[0] + rng() * (hz[2] - 3), hz[1] + rng() * 6, 3, 3, rng() < 0.5 ? "#3e7d33" : "#57a047");
+    for (let x = 0; x < TS; x += 24) if ((x / 24) % 2 === 0) R(x, 0, 24, TS, "#82dc66"); // mow stripes
+    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 6 + rng() * 4, [dark, "#3cab3e"]);
+    if (mask & 1) { R(63, 0, 21, 36, "#9aa0a4"); }
+    if (mask & 2) { R(60, 63, 36, 21, "#9aa0a4"); }
+    if (mask & 4) { R(63, 60, 21, 36, "#9aa0a4"); }
+    if (mask & 8) { R(0, 63, 36, 21, "#9aa0a4"); }
+    for (const hz of [[6, 6, 36], [54, 81, 33]]) { // hedges: dark bars with broad leaf patches
+      R(hz[0], hz[1], hz[2], 9, "#276b27");
+      for (let i = 0; i < 5; i++) R(hz[0] + 2 + rng() * (hz[2] - 10), hz[1] + 2, 7, 5, rng() < 0.5 ? "#3e7d33" : "#57a047");
     }
     if (variant === 2) flowers(3, ["#e88bb0", "#f2ead8"]);
-  } else if (ch === "C") { // commercial: grained pavement, parking lines, the odd block
+  } else if (ch === "C") { // commercial: clean pavement, parking lines, the odd block
     R(0, 0, TS, TS, base);
-    grain(70, [dark, "#c6ccd1"], 0, 0, TS, TS, 3);
+    softPatch(dark, 0.18, 2, 0, TS);
     R(0, 47, TS, 3, dark); R(47, 0, 3, TS, dark);
     if (feat === 1) {
       R(12, 24, 72, 10, "rgba(40,44,48,0.3)");
@@ -780,50 +763,42 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
       for (let x = 12; x < 90; x += 24) { g.fillRect(x, 12, 3, 27); g.fillRect(x, 60, 3, 27); }
       if (variant === 3) canopyBlob(80, 14, 12, LEAF);
     }
-  } else if (ch === "~") { // water: layered waves, sparkles, gradient sand + foam shores
+  } else if (ch === "~") { // water: bold wave shapes, a few sparkles, gradient sand + foam shores
     const deep = mask === 0;
-    R(0, 0, TS, TS, deep ? "#2563c9" : base);
+    R(0, 0, TS, TS, deep ? "#1e5cd4" : base);
     const off = (wframe || 0) * 12;
-    for (let rI = 0; rI < 4; rI++) { // wave strokes in two blues and white
-      const y = 12 + rI * 24 + ((rI % 2) * 6);
+    for (let rI = 0; rI < 3; rI++) { // bold wave strokes in two blues and white
+      const y = 14 + rI * 30 + ((rI % 2) * 8);
       g.fillStyle = rI % 2 ? "#7db8ff" : light;
-      g.fillRect((6 + off + rI * 17) % 74, y, 18, 3);
-      g.fillRect((44 + off + rI * 11) % 70, y + 9, 13, 3);
-      if (rI % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect((24 + off * 2 + rI * 23) % 80, y + 4, 7, 2); }
+      g.fillRect((6 + off + rI * 19) % 66, y, 26, 5);
+      g.fillRect((48 + off + rI * 13) % 62, y + 12, 18, 5);
+      if (rI % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect((26 + off * 2 + rI * 23) % 76, y + 5, 11, 3); }
     }
-    g.fillStyle = "#ffffff"; // sparkle flecks
-    for (let i = 0; i < 6; i++) g.fillRect((rng() * 90) | 0, (rng() * 90) | 0, 3, 2);
-    const foam = (side) => { // scalloped foam dots hugging the sand line
+    g.fillStyle = "#ffffff"; // a few sparkle flecks
+    for (let i = 0; i < 4; i++) g.fillRect((rng() * 88) | 0, (rng() * 88) | 0, 4, 3);
+    const foam = (side) => { // bold scalloped foam hugging the sand line
       g.fillStyle = "#ffffff";
-      for (let d = 4; d < TS; d += 13) {
+      for (let d = 4; d < TS; d += 16) {
         const j = ((hash2(d, variant * 7 + side) % 5) - 2);
-        if (side === 1) g.fillRect(d, 13 + j, 6, 3);
-        if (side === 4) g.fillRect(d, TS - 16 + j, 6, 3);
-        if (side === 8) g.fillRect(13 + j, d, 3, 6);
-        if (side === 2) g.fillRect(TS - 16 + j, d, 3, 6);
+        if (side === 1) g.fillRect(d, 12 + j, 9, 4);
+        if (side === 4) g.fillRect(d, TS - 16 + j, 9, 4);
+        if (side === 8) g.fillRect(12 + j, d, 4, 9);
+        if (side === 2) g.fillRect(TS - 16 + j, d, 4, 9);
       }
     };
     if (mask & 1) { const gr = g.createLinearGradient(0, 0, 0, 15); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, 0, TS, 15); foam(1); }
     if (mask & 4) { const gr = g.createLinearGradient(0, TS, 0, TS - 15); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, TS - 15, TS, 15); foam(4); }
     if (mask & 8) { const gr = g.createLinearGradient(0, 0, 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, 0, 15, TS); foam(8); }
     if (mask & 2) { const gr = g.createLinearGradient(TS, 0, TS - 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(TS - 15, 0, 15, TS); foam(2); }
-  } else if (ch === "=") { // road: textured tan, edge stones, darker edge vs other terrain
+  } else if (ch === "=") { // road: clean tan surface, soft shaded edges vs other terrain
     R(0, 0, TS, TS, base);
     softPatch(light, 0.35, 4, 0, TS);
-    grain(80, [dark, light, "#c8b28a"], 0, 0, TS, TS, 3);
-    const stones = (horiz, fixed, mBit) => { // small stones strung along an edge
-      for (let d = 3; d < TS - 4; d += 11 + ((rng() * 6) | 0)) {
-        if (!mBit && rng() < 0.45) continue; // fainter where the road runs on
-        const s = 4 + ((rng() * 3) | 0);
-        if (horiz) pebble(d, fixed + ((rng() * 3) | 0) - 1, s); else pebble(fixed + ((rng() * 3) | 0) - 1, d, s);
-      }
-    };
-    stones(true, 2, mask & 1); stones(true, TS - 8, mask & 4);
-    stones(false, 2, mask & 8); stones(false, TS - 8, mask & 2);
-    if (mask & 1) R(0, 0, TS, 3, "#8a7a5c");
-    if (mask & 4) R(0, TS - 3, TS, 3, "#8a7a5c");
-    if (mask & 8) R(0, 0, 3, TS, "#8a7a5c");
-    if (mask & 2) R(TS - 3, 0, 3, TS, "#8a7a5c");
+    softPatch(dark, 0.22, 2, 0, TS);
+    g.fillStyle = "rgba(122,102,70,0.35)"; // soft edge shading (was: strung pebbles + hard lines)
+    if (mask & 1) g.fillRect(0, 0, TS, 6);
+    if (mask & 4) g.fillRect(0, TS - 6, TS, 6);
+    if (mask & 8) g.fillRect(0, 0, 6, TS);
+    if (mask & 2) g.fillRect(TS - 6, 0, 6, TS);
     if (variant === 2) { // a crack wandering across
       g.strokeStyle = dark; g.lineWidth = 2;
       let cxp = 18, cyp = 12;
@@ -831,18 +806,17 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
       for (let i = 0; i < 4; i++) { cxp += 12 + ((rng() * 12) | 0); cyp += 15 + ((rng() * 12) | 0); g.lineTo(cxp, cyp); }
       g.stroke();
     }
-  } else if (ch === "-") { // path: pebbly dirt, grass fringe, edge line
+  } else if (ch === "-") { // path: clean dirt, grass fringe, edge line
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 4, 0, TS);
-    grain(50, [dark, light], 0, 0, TS, TS, 3);
-    for (let i = 0; i < 10; i++) pebble(rng() * 86, rng() * 88, 4 + ((rng() * 4) | 0));
+    softPatch(light, 0.22, 2, 0, TS);
     for (let x = 2; x < TS; x += 7) { // grass fringe creeping in from the edges
-      if (rng() < 0.65) blade(x, 7, 5 + rng() * 4, "#4da336", "#93e06b");
-      if (rng() < 0.65) blade(x + 3, TS, 5 + rng() * 4, "#4da336", "#93e06b");
+      if (rng() < 0.65) blade(x, 7, 5 + rng() * 4, "#3cab3e", "#8df07a");
+      if (rng() < 0.65) blade(x + 3, TS, 5 + rng() * 4, "#3cab3e", "#8df07a");
     }
     for (let y = 2; y < TS; y += 7) {
-      if (rng() < 0.55) blade(5, y + 6, 5 + rng() * 4, "#4da336", "#93e06b");
-      if (rng() < 0.55) blade(TS - 8, y + 6, 5 + rng() * 4, "#4da336", "#93e06b");
+      if (rng() < 0.55) blade(5, y + 6, 5 + rng() * 4, "#3cab3e", "#8df07a");
+      if (rng() < 0.55) blade(TS - 8, y + 6, 5 + rng() * 4, "#3cab3e", "#8df07a");
     }
     if (mask & 1) R(0, 0, TS, 3, "#a37c46");
     if (mask & 4) R(0, TS - 3, TS, 3, "#a37c46");
@@ -851,15 +825,14 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
   } else if (ch === "T") { // tilled soil (endgame field overlay)
     R(0, 0, TS, TS, base);
     for (let y = 6; y < TS; y += 15) {
-      R(0, y, TS, 6, dark); grain(6, ["#4a2c14"], 0, y, TS, y + 6, 2);
+      R(0, y, TS, 6, dark);
       R(0, y + 6, TS, 3, light);
     }
-    grain(26, [dark, "#a8763e"], 0, 0, TS, TS, 3);
     for (let i = 0; i < 5; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
   } else {
     R(0, 0, TS, TS, base);
-    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 4, [dark]);
-    grain(10, [light], 0, 0, TS, TS, 2);
+    softPatch(dark, 0.3, 2, 0, TS); softPatch(light, 0.22, 2, 0, TS);
+    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 4, [dark]);
   }
   return c;
 }
@@ -1007,7 +980,7 @@ const G = {
   mode: "title", worldReady: false, loadError: false,
   tiles: null, cols: 0, rows: 0, startTile: { x: 0, y: 0 }, endTile: { x: 0, y: 0 },
   time: 0, titleSel: 0, selIdx: 0, controlsFrom: "title", pauseSel: 0,
-  dialogue: null, choice: null, battle: null, shop: null,
+  dialogue: null, choice: null, battle: null, battleFx: 0, shop: null,
   paused: false, registerOpen: false, hasSave: !!localStorage.getItem(SAVE_KEY),
   toast: null, areaKey: "", areaToastT: 0,
   // run state (reset by newGame)
@@ -1022,8 +995,12 @@ const G = {
   wild: [], wildFound: {}, wildOrder: [], fullGatherDone: false,
   faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
 };
-function alvinMaxHp() { return 18 + G.lv * 4; }
-function xpNext() { return Math.round(Math.pow(G.lv, 3) / 6) + 4; }
+function alvinMaxHp() { return Math.round(22 + (G.lv - 1) * 8 / 3); } // L1 = 22 (unchanged); +8/3 per level (was +4)
+// XP pacing (pass 7): each level costs ~2.2x the old requirement, and
+// Alvin's attack bonus grows at 2/3 the old rate (+1/level -> +2/3/level;
+// L1 bonus stays +1 so his starting power is unchanged).
+function xpNext() { return Math.round((Math.pow(G.lv, 3) / 6 + 4) * 2.2); }
+function alvinAtk() { return Math.round(G.lv * 2 / 3); }
 function rescuedCount() { return Object.keys(G.rescues).length; }
 function wildFoundCount() { return G.wildOrder.length; }
 function totalGather() { return rescuedCount() + wildFoundCount(); }
@@ -1666,7 +1643,12 @@ function updatePlay(dt) {
     if (Input.back()) { G.choice = null; }
     return;
   }
-  if (G.battle) { updateBattle(dt); return; }
+  if (G.battle) {
+    // Encounter flash first: the world (and all input) freezes while
+    // the transition plays; the battle only starts updating after it.
+    if (G.battleFx > 0) { G.battleFx -= dt; return; }
+    updateBattle(dt); return;
+  }
   if (G.shop) { updateShop(dt); return; }
   if (G.paused || G.registerOpen) return;
   // movement
@@ -2152,8 +2134,8 @@ const FOE_STATS = {
   stag: { hp: 48, atk: 8, xp: 30 }, barber: { hp: 42, atk: 7, xp: 28 },
 };
 const MOVE_DEFS = [
-  { id: "bark", lv: 1 }, { id: "nudge", lv: 1 }, { id: "bound", lv: 3 },
-  { id: "guard", lv: 4 }, { id: "dig", lv: 5 },
+  { id: "bark", lv: 1 }, { id: "nudge", lv: 1 }, { id: "bound", lv: 5 },
+  { id: "guard", lv: 8 }, { id: "dig", lv: 11 },
 ];
 function knownMoves() { return MOVE_DEFS.filter(m => m.lv <= G.lv); }
 function startBattle(foeKey, opts) {
@@ -2173,6 +2155,7 @@ function startBattle(foeKey, opts) {
     onWin: opts.onWin || null, shake: 0,
   };
   const B = G.battle;
+  G.battleFx = 0.66; // encounter flash plays before the battle is revealed
   const intro = [B.def.intro];
   if (G.lead === "lily" && !B.boss && Math.random() < 0.25) {
     battleMsg(intro.concat([TEXT.battle.lilyRelent, B.def.relent]), () => endBattleWin(true));
@@ -2244,10 +2227,10 @@ function foeAct() {
 function doMove(id) {
   const B = G.battle;
   let dmg = 0; const msgs = [];
-  if (id === "bark") { dmg = 5 + G.lv; msgs.push(TEXT.battle.barkHit); }
-  else if (id === "nudge") { dmg = 4 + G.lv; msgs.push(TEXT.battle.nudgeHit); }
-  else if (id === "bound") { dmg = 7 + G.lv; msgs.push(TEXT.battle.boundHit); if (Math.random() < 0.3) B.foeSkip = true; }
-  else if (id === "dig") { dmg = (8 + G.lv) * (hasItem("trowel") ? 1.5 : 1); msgs.push(TEXT.battle.digHit); }
+  if (id === "bark") { dmg = 5 + alvinAtk(); msgs.push(TEXT.battle.barkHit); }
+  else if (id === "nudge") { dmg = 4 + alvinAtk(); msgs.push(TEXT.battle.nudgeHit); }
+  else if (id === "bound") { dmg = 7 + alvinAtk(); msgs.push(TEXT.battle.boundHit); if (Math.random() < 0.3) B.foeSkip = true; }
+  else if (id === "dig") { dmg = (8 + alvinAtk()) * (hasItem("trowel") ? 1.5 : 1); msgs.push(TEXT.battle.digHit); }
   else if (id === "guard") { B.guardTurns = 2; msgs.push(TEXT.battle.guardUp); }
   if (dmg > 0) {
     dmg = Math.max(1, Math.round(dmg * (0.85 + Math.random() * 0.3)));
@@ -2374,6 +2357,18 @@ function updateBattle(dt) {
     return;
   }
 }
+function drawBattleFlash() {
+  // Pokemon-style encounter transition: ~0.66s of alternating
+  // full-screen black/white flashes (three rounds), ending in a
+  // white-out that cuts straight to the battle screen. Drawn in
+  // screen space over the frozen world.
+  const T = 0.66, t = T - Math.max(0, G.battleFx);
+  let col;
+  if (t > 0.54) col = "#ffffff"; // final white-out
+  else col = (Math.floor(t / 0.09) % 2 === 0) ? "#ffffff" : "#000000";
+  ctx.fillStyle = col;
+  ctx.fillRect(0, 0, VW, VH);
+}
 function drawBattle() {
   const B = G.battle; if (!B) return;
   // backdrop: meadow under a wide sky
@@ -2456,6 +2451,9 @@ G.ctrlSel = 0; G.controlsOpen = false; G.alvinFace = 1;
 function shopRows(standIdx, isBarn) {
   const rows = [{ type: "rest" }];
   for (const k of Object.keys(TEXT.items)) {
+    // No stand or shop sells raw blueberries — you don't buy berries
+    // with berries. The fruit itself comes from forage and harvest.
+    if (k === "blueberries") continue;
     if (!isBarn && ITEM_META[k].minStand > standIdx) continue;
     rows.push({ type: "item", key: k });
   }
@@ -2877,7 +2875,7 @@ function draw() {
   else if (G.mode === "select") { stageTransform(true); drawSelect(); resetTransform(); }
   else if (G.mode === "controls") { stageTransform(false); drawControls(); resetTransform(); }
   else if (G.mode === "play") {
-    if (G.battle) { stageTransform(false); drawBattle(); resetTransform(); }
+    if (G.battle && G.battleFx <= 0) { stageTransform(false); drawBattle(); resetTransform(); }
     else {
       if (G.worldReady) drawWorld();
       else { ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, VW, VH); drawText(TEXT.title.growing, VW / 2, VH / 2 - 8, 12, "#cdbf9f", "center"); }
@@ -2887,6 +2885,7 @@ function draw() {
       if (G.paused) drawPause();
       if (G.registerOpen) drawRegister();
       if (G.controlsOpen) drawControlsOverlay();
+      if (G.battle) drawBattleFlash();
     }
   }
 }

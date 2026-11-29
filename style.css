@@ -1,6 +1,6 @@
 /* Hope Starts Small — fullscreen presentation.
    The canvas fills the whole viewport (100dvw x 100dvh); touch
-   controls float over it: an 8-way snap joystick bottom-left,
+   controls float over it: a 4-way snap joystick bottom-left,
    A / B buttons bottom-right, a MENU pill top-right. In portrait
    they overlay the lower corners; in landscape the same corners
    read as off to the sides of the play field. */
