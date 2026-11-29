@@ -224,3 +224,74 @@ pass 18 (HUD/register/map) is the place to catch them.
 
 **Files touched:** `game.js` only (atlas region). Render harness
 lives in `/tmp` (not committed). Nothing else touched.
+
+## Pass 5 — Roads and paths: road (`=`) + guide path (`-`) — Nov 29, 2026
+
+**What changed** (`game.js`, atlas region only):
+- New `SEASON_ROAD` table: per-season palettes for `=` and `-`
+  (base/dark/light + rut, stone, grass/grassLight verge, puddle).
+  Summer keeps the TILE_COLORS palette and the current layout
+  exactly (`=` `#e2cd9e/#b89e74/#f2e2bc`, `-`
+  `#e8c98a/#c6a15e/#f6e0aa`). Spring is damp darker earth (`=`
+  `#cbb384`, `-` `#d3b57e`) with puddles and fresh green verge;
+  fall is golden (`=` `#d9b878`, `-` `#e3c184`) with muddy ruts
+  and fallen leaves; winter is pale snow-dusted (`=` `#d8cbb2`,
+  `-` `#ddcfb4`) with frozen ruts and icy patches.
+  `TILE_COLORS` is untouched (still the summer reference).
+- `tileCanvas32` carries the season in the cache key for `=`/`-`
+  too (same pattern as Passes 1–4); `makeTile32` reads it as `SR`
+  (plus `S5`, the per-tile entry). `ncol()` is season-aware for
+  `=`/`-` as well, so a grass tile beside a winter road wears the
+  road's pale winter base in its edge band. No per-frame cost.
+- New shared helpers (Pass 5, after the Pass 3 tree helpers):
+  `wheelRuts(dir, col, alpha)` (two wandering grooves, one per
+  wheel), `puddle(x, y, rx, col)` (sky mirror + glint),
+  `icePatch(x, y, rx)` (pale blue-white + glint),
+  `roadStone(x, y, col)` (small rounded half-buried stone).
+- Road (`=`): the existing soft patches and variant-2 crack keep
+  their rng order, so summer is pixel-identical underneath the new
+  detail. Appended: direction-following wheel ruts (the mask marks
+  neighbours that are NOT road, so N/S continuation = no N/S mask
+  bits; junctions get a faint cross), 4 half-buried stones, grass
+  creeping in only on edges facing non-road (a road through open
+  grass softens; a road between fields stays clean), and season
+  extras — spring puddles + a few verge blossoms, summer
+  sun-bleached dust, fall fallen leaves, winter snow dusting +
+  icy patches.
+- Path (`-`): the fringe loops keep their exact structure and rng
+  calls — summer is unchanged (same colours, same 0.65/0.55
+  probabilities, same order) — only the colours and probabilities
+  are seasonal (fall 0.5/0.45 muted gold-green, winter 0.3/0.25
+  frosted and sparse). Appended: fainter ruts than a road (a
+  trodden path, not a wagon road), 3 stones, and season extras —
+  spring puddles + blossoms, summer dust, fall leaves thick
+  (12 flecks), winter snow + ice. The extras stay light so the
+  dirt still reads as dirt and the guide paths stay clearly
+  readable as the way forward in every season.
+
+**Verification:** `node --check` passes. Rendered the real atlas
+functions (extracted from game.js) in all four seasons —
+`/tmp/road-seasons.png` (harness `/tmp/render_road.py`,
+`/tmp/shot_road.js`): single tiles variants 0–3 for both chars, a
+horizontal road stretch, a vertical road stretch + a 3×3 junction,
+horizontal + vertical guide-path stretches, grass|road|grass and
+grass|path|grass edge strips, a road|farmland strip, and 96px
+atlas detail. The four seasons are clearly distinct (summer dusty
+tan with green verge, fall golden with leaves and muddy ruts,
+winter pale with ice patches and frosted verge, spring damp with
+blue puddles and fresh grass), ruts run along the road/path
+direction (horizontal on the horizontal stretch, vertical on the
+vertical, crossed at the junction), the crack survives on summer
+road variant 2, and road stays distinct from farmland furrows and
+from grass in every season (fall path `#e3c184` vs fall grass
+`#cfa844` is the closest pair — still clearly lighter, with ruts
+and stones marking it as path). No console errors.
+
+**Notes for later passes:** the 16px `makeTile` road branch
+(title/select backdrops only) is still summer-locked — outside
+this pass's atlas scope. The pause-menu map colours (`=`
+`#d9c48f`, `-` `#e0c184`) are also still summer-locked; pass 18
+(HUD/register/map) is the place to catch them.
+
+**Files touched:** `game.js` only (atlas region). Render harness
+lives in `/tmp` (not committed). Nothing else touched.

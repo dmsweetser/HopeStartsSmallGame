@@ -785,6 +785,31 @@ const SEASON_FARM = {
     T: { base: "#97826a", dark: "#6b5a48", light: "#b8a888", clod: "#6b5a48", shoot: "#c9b896", shootDark: "#a89a7e" },
   },
 };
+// Seasonal road/path palettes (Pass 5 cosmetics): road (=) and
+// guide path (-). Summer keeps the TILE_COLORS palette and the
+// current layout exactly; the other seasons re-tint the surface.
+// base/dark/light are the surface; rut the wheel grooves; stone the
+// small half-buried stones; grass/grassLight the verge creeping in;
+// puddle the still rainwater (spring). Winter roads are snow-dusted
+// with icy patches, fall roads muddy with leaves, spring roads damp.
+const SEASON_ROAD = {
+  summer: {
+    "=": { base: "#e2cd9e", dark: "#b89e74", light: "#f2e2bc", rut: "#c9a86a", stone: "#d9c49a", grass: "#3cab3e", grassLight: "#8df07a", puddle: "#7db8ff" },
+    "-": { base: "#e8c98a", dark: "#c6a15e", light: "#f6e0aa", rut: "#cfa878", stone: "#e0cd9e", grass: "#3cab3e", grassLight: "#8df07a", puddle: "#7db8ff" },
+  },
+  spring: {
+    "=": { base: "#cbb384", dark: "#a88f66", light: "#e0cda0", rut: "#9a7d52", stone: "#c4ac7e", grass: "#46a848", grassLight: "#c2f598", puddle: "#7db8ff" },
+    "-": { base: "#d3b57e", dark: "#ad8f5e", light: "#e6d2a2", rut: "#a8895a", stone: "#c9b183", grass: "#46a848", grassLight: "#c2f598", puddle: "#7db8ff" },
+  },
+  fall: {
+    "=": { base: "#d9b878", dark: "#b08a52", light: "#ecd096", rut: "#96703c", stone: "#c9a86a", grass: "#a8a04e", grassLight: "#d9c98a", puddle: "#7db8ff" },
+    "-": { base: "#e3c184", dark: "#b8905a", light: "#f2dda6", rut: "#9c7440", stone: "#d0b47e", grass: "#a8a04e", grassLight: "#d9c98a", puddle: "#7db8ff" },
+  },
+  winter: {
+    "=": { base: "#d8cbb2", dark: "#b3a586", light: "#f2ede2", rut: "#9a8a70", stone: "#cfc4ae", grass: "#9ab596", grassLight: "#d8e4d8", puddle: "#a8c8de" },
+    "-": { base: "#ddcfb4", dark: "#b8a888", light: "#f4efe4", rut: "#a3937a", stone: "#d4c9b2", grass: "#9ab596", grassLight: "#d8e4d8", puddle: "#a8c8de" },
+  },
+};
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
   const g = c.getContext("2d");
@@ -867,11 +892,12 @@ function tileCanvas32(ch, x, y, wframe) {
   const nb = [nbCh(x, y - 1), nbCh(x + 1, y), nbCh(x, y + 1), nbCh(x - 1, y),
               nbCh(x + 1, y - 1), nbCh(x + 1, y + 1), nbCh(x - 1, y + 1), nbCh(x - 1, y - 1)].join("");
   const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
-  // Grass, meadow, water, trees and farmland are seasonal (Pass 1,
-  // Pass 2, Pass 3, Pass 4): the season rides in the cache key so a
-  // season change re-bakes those tiles; other tiles are season-blind
-  // and share one cache entry across seasons.
-  const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O" || ch === "F" || ch === "T") ? seasonKey() : "";
+  // Grass, meadow, water, trees, farmland and roads/paths are
+  // seasonal (Pass 1, Pass 2, Pass 3, Pass 4, Pass 5): the season
+  // rides in the cache key so a season change re-bakes those tiles;
+  // other tiles are season-blind and share one cache entry across
+  // seasons.
+  const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O" || ch === "F" || ch === "T" || ch === "=" || ch === "-") ? seasonKey() : "";
   const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "");
   if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
   return TILE32_CACHE[key];
@@ -897,7 +923,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   // Seasonal farmland (Pass 4): summer keeps the palette exactly.
   const SF = (ch === "F" || ch === "T") ? (SEASON_FARM[season] || SEASON_FARM.summer) : null;
   const S3 = SF ? SF[ch] : null;
-  const base = SP ? SP[0] : (S3 ? S3.base : P[0]), dark = SP ? SP[1] : (S3 ? S3.dark : P[1]), light = SP ? SP[2] : (S3 ? S3.light : P[2]);
+  // Seasonal roads/paths (Pass 5): summer keeps the palette exactly.
+  const SR = (ch === "=" || ch === "-") ? (SEASON_ROAD[season] || SEASON_ROAD.summer) : null;
+  const S5 = SR ? SR[ch] : null;
+  const base = SP ? SP[0] : (S3 ? S3.base : (S5 ? S5.base : P[0])), dark = SP ? SP[1] : (S3 ? S3.dark : (S5 ? S5.dark : P[1])), light = SP ? SP[2] : (S3 ? S3.light : (S5 ? S5.light : P[2]));
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
   // ---- soft terrain edges: shared setup ----
   // nb holds the 8 neighbours' chars (N,E,S,W,NE,SE,SW,NW). The band
@@ -918,14 +947,15 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   const depth = 13; // px at the 96px scale (~6.5 world units)
   // Neighbour bands wear the neighbour's seasonal colour for grass
   // and meadow (and for water, Pass 2; trees, Pass 3; farmland,
-  // Pass 4), so a winter lawn doesn't bleed summer green into a
-  // path's edge (and vice versa).
+  // Pass 4; roads/paths, Pass 5), so a winter lawn doesn't bleed
+  // summer green into a path's edge (and vice versa).
   const ncol = (cc) => {
     if ((cc === "." || cc === "M") && SEASON_GRASS[season]) return SEASON_GRASS[season][cc][0];
     if (cc === "~" && SEASON_WATER[season]) return SEASON_WATER[season].base;
     if (cc === "W" && SEASON_TREE[season]) return SEASON_TREE[season].band;
     if (cc === "O" && SEASON_GRASS[season]) return SEASON_GRASS[season]["."][0]; // orchard floor is grass
     if ((cc === "F" || cc === "T") && SEASON_FARM[season]) return SEASON_FARM[season][cc].base;
+    if ((cc === "=" || cc === "-") && SEASON_ROAD[season]) return SEASON_ROAD[season][cc].base;
     return (TILE_COLORS[cc] || TILE_COLORS["."])[0];
   };
   const wave = () => depth * (0.55 + erng() * 0.9);
@@ -1097,6 +1127,35 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
       g.fillStyle = snowCol; // snow resting on the limb
       g.beginPath(); g.ellipse(cx + fx * spread * 0.7, baseY + fy * height * 0.7 - 2, 7, 2.5, 0, 0, 7); g.fill();
     }
+  }
+  // ---- Pass 5 road life (road `=` / path `-` only) ----
+  // Wheel ruts follow the road's direction: the mask marks neighbours
+  // that are NOT the same road char, so a road continuing N/S has no
+  // N/S mask bits. Two darker grooves, one per wheel, with a slight
+  // wander; a junction gets a faint cross. All of these are appended
+  // after the existing art, so summer keeps its rng order.
+  function wheelRuts(dir, col, alpha) {
+    g.strokeStyle = col; g.globalAlpha = alpha; g.lineWidth = 5; g.lineCap = "round";
+    const groove = (x0, y0, dx, dy) => {
+      g.beginPath(); g.moveTo(x0, y0);
+      for (let i = 1; i <= 8; i++) g.lineTo(x0 + dx * i + (rng() * 6 - 3), y0 + dy * i + (rng() * 6 - 3));
+      g.stroke();
+    };
+    if (dir === "v" || dir === "x") { groove(30, 0, 0, 12); groove(66, 0, 0, 12); }
+    if (dir === "h" || dir === "x") { groove(0, 30, 12, 0); groove(0, 66, 12, 0); }
+    g.globalAlpha = 1;
+  }
+  function puddle(x, y, rx, col) { // still water: sky mirror + a pale glint
+    g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, rx * 0.55, 0, 0, 7); g.fill();
+    g.fillStyle = "rgba(255,255,255,0.55)"; g.fillRect(x - rx * 0.5, y - 2, rx * 0.6, 2);
+  }
+  function icePatch(x, y, rx) { // frozen patch: pale blue-white with a glint
+    g.fillStyle = "#d8e8f4"; g.beginPath(); g.ellipse(x, y, rx, rx * 0.6, 0, 0, 7); g.fill();
+    g.fillStyle = "rgba(255,255,255,0.8)"; g.fillRect(x - rx * 0.4, y - 2, rx * 0.5, 2);
+  }
+  function roadStone(x, y, col) { // one small rounded stone, half-buried
+    g.fillStyle = col; g.beginPath(); g.ellipse(x, y, 5, 4, 0, 0, 7); g.fill();
+    g.fillStyle = "rgba(0,0,0,0.18)"; g.beginPath(); g.ellipse(x, y + 2, 5, 2, 0, 0, 7); g.fill();
   }
   const LEAF = ["#123d16", "#1f6426", "#2f9133", "#4cb84a", "#86e06e"];
   function softPatch(col, alpha, n, y0, y1) { // large low-contrast ground variation
@@ -1416,7 +1475,11 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
       if (mask & 8) bankReeds(8, "#b9c4a8", "#6b4726");
       if (mask & 2) bankReeds(2, "#b9c4a8", "#6b4726");
     }
-  } else if (ch === "=") { // road: clean tan surface; the soft edge vs other terrain is the wavy band step below
+  } else if (ch === "=") { // road: worn cobble / packed dirt; the soft edge vs other terrain is the wavy band step below
+    // Seasonal roads (Pass 5): summer keeps the palette and layout;
+    // the other seasons re-tint the surface and add their own life.
+    // The existing soft patches and crack keep their rng order, so
+    // summer is pixel-identical underneath the new detail.
     R(0, 0, TS, TS, base);
     softPatch(light, 0.35, 4, 0, TS);
     softPatch(dark, 0.22, 2, 0, TS);
@@ -1427,17 +1490,73 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
       for (let i = 0; i < 4; i++) { cxp += 12 + ((rng() * 12) | 0); cyp += 15 + ((rng() * 12) | 0); g.lineTo(cxp, cyp); }
       g.stroke();
     }
-  } else if (ch === "-") { // path: clean dirt, grass fringe; the edge vs other terrain is the wavy band step below
+    // ---- Pass 5 road life (appended; summer crack unchanged) ----
+    // Ruts follow the road's direction (mask bits mark neighbours
+    // that are NOT road, so N/S continuation = no N/S mask bits).
+    const nsR = !(mask & 1) && !(mask & 4), ewR = !(mask & 2) && !(mask & 8);
+    const rutDir = (nsR && !ewR) ? "v" : (!nsR && ewR) ? "h" : (nsR && ewR) ? "x" : "v";
+    wheelRuts(rutDir, S5.rut, season === "fall" ? 0.55 : 0.45); // muddier in fall
+    for (let i = 0; i < 4; i++) roadStone(10 + rng() * 76, 10 + rng() * 76, S5.stone); // small stones, half-buried
+    // Grass creeping in from the verge — only on edges facing
+    // non-road, so a road through open grass softens and a road
+    // between fields stays clean.
+    const verge = season === "winter" ? 0.3 : 0.6;
+    if (mask & 1) for (let x = 4; x < TS; x += 8) if (rng() < verge) blade(x, 8, 5 + rng() * 4, S5.grass, S5.grassLight);
+    if (mask & 4) for (let x = 4; x < TS; x += 8) if (rng() < verge) blade(x, TS - 2, 5 + rng() * 4, S5.grass, S5.grassLight);
+    if (mask & 8) for (let y = 4; y < TS; y += 8) if (rng() < verge) blade(6, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
+    if (mask & 2) for (let y = 4; y < TS; y += 8) if (rng() < verge) blade(TS - 4, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
+    if (season === "spring") {
+      if (variant === 0 || variant === 2) { // puddles after rain
+        puddle(28 + rng() * 20, 30 + rng() * 36, 12, S5.puddle);
+        puddle(58 + rng() * 20, 26 + rng() * 44, 9, S5.puddle);
+      }
+      if (variant === 1) flowers(2, ["#ffffff", "#f7c8d8"]); // a few blossoms at the verge
+    } else if (season === "summer") {
+      softPatch("#f6e8c4", 0.18, 2, 0, TS); // sun-bleached dust
+    } else if (season === "fall") {
+      leafFleck(8); // fallen leaves scattered on the road
+    } else if (season === "winter") {
+      snowDust(); // snow dusting over the road
+      if (variant === 0 || variant === 1) icePatch(30 + rng() * 36, 34 + rng() * 28, 13); // icy patch
+    }
+  } else if (ch === "-") { // path: packed dirt, grass fringe; the edge vs other terrain is the wavy band step below
+    // Seasonal paths (Pass 5): summer keeps the palette and layout;
+    // the fringe colours and probabilities are seasonal — summer is
+    // unchanged (same colours, same rng calls, same order).
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 4, 0, TS);
     softPatch(light, 0.22, 2, 0, TS);
+    const fringeP = season === "winter" ? 0.3 : (season === "fall" ? 0.5 : 0.65);
+    const fringePS = season === "winter" ? 0.25 : (season === "fall" ? 0.45 : 0.55);
     for (let x = 2; x < TS; x += 7) { // grass fringe creeping in from the edges
-      if (rng() < 0.65) blade(x, 7, 5 + rng() * 4, "#3cab3e", "#8df07a");
-      if (rng() < 0.65) blade(x + 3, TS, 5 + rng() * 4, "#3cab3e", "#8df07a");
+      if (rng() < fringeP) blade(x, 7, 5 + rng() * 4, S5.grass, S5.grassLight);
+      if (rng() < fringeP) blade(x + 3, TS, 5 + rng() * 4, S5.grass, S5.grassLight);
     }
     for (let y = 2; y < TS; y += 7) {
-      if (rng() < 0.55) blade(5, y + 6, 5 + rng() * 4, "#3cab3e", "#8df07a");
-      if (rng() < 0.55) blade(TS - 8, y + 6, 5 + rng() * 4, "#3cab3e", "#8df07a");
+      if (rng() < fringePS) blade(5, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
+      if (rng() < fringePS) blade(TS - 8, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
+    }
+    // ---- Pass 5 path life (appended; summer fringe unchanged) ----
+    // The guide paths must stay clearly readable as the way forward:
+    // ruts and stones run along the path, never across it, and the
+    // seasonal extras stay light so the dirt still reads as dirt.
+    const nsP = !(mask & 1) && !(mask & 4), ewP = !(mask & 2) && !(mask & 8);
+    const rutDirP = (nsP && !ewP) ? "v" : (!nsP && ewP) ? "h" : (nsP && ewP) ? "x" : "v";
+    wheelRuts(rutDirP, S5.rut, 0.35); // fainter than road ruts — a trodden path, not a wagon road
+    for (let i = 0; i < 3; i++) roadStone(12 + rng() * 72, 12 + rng() * 72, S5.stone);
+    if (season === "spring") {
+      if (variant === 1 || variant === 3) { // puddles after rain
+        puddle(30 + rng() * 16, 36 + rng() * 24, 10, S5.puddle);
+        puddle(56 + rng() * 16, 30 + rng() * 36, 8, S5.puddle);
+      }
+      if (variant === 0) flowers(2, ["#ffffff", "#f2ead8"]); // blossoms at the verge
+    } else if (season === "summer") {
+      softPatch("#f6e8c4", 0.15, 2, 0, TS); // dusty dry path
+    } else if (season === "fall") {
+      leafFleck(12); // fallen leaves scattered thick on the path
+    } else if (season === "winter") {
+      snowDust();
+      if (variant === 2 || variant === 3) icePatch(32 + rng() * 32, 36 + rng() * 24, 11);
     }
   } else if (ch === "T") { // tilled soil (endgame field overlay)
     // Seasonal tilled soil (Pass 4): summer keeps the palette and
