@@ -51,3 +51,51 @@ the previous look, deeper in texture only.
 
 **Files touched:** `game.js` only (atlas region). Render harness lives
 in `/tmp` (not committed). Nothing else touched.
+
+## Pass 2 — Water: river, canal, ponds (`~`) — Nov 29, 2026
+
+**What changed** (`game.js`, atlas region only):
+- New `SEASON_WATER` table: per-season {base, deep, wave, mid}
+  triads. Summer keeps the TILE_COLORS palette exactly
+  (`#2b83f0/#1e5cd4/#a9d6ff/#7db8ff`); spring is a fresh brighter
+  blue, fall a deeper blue, winter a muted pale grey-blue — all
+  blue-family, so water always reads as water.
+- `tileCanvas32` carries the season in the cache key for water too
+  (same pattern as Pass 1's grass/meadow); `makeTile32` reads it as
+  `SW`. A season change re-bakes water tiles; no per-frame cost.
+- The existing water art is preserved and extended, not replaced:
+  wave strokes, sparkle flecks, sand-gradient + scalloped foam
+  shores, and the deep-blue shore band all stay, now in seasonal
+  colours. The seasonal surface life is appended AFTER the existing
+  art, so the summer waves/sparkles/foam are pixel-identical to
+  before. `ncol()` is season-aware for water as well, so a grass
+  tile beside winter water wears the muted winter blue in its edge
+  band.
+- Seasonal surface life, all of it variant/deterministic:
+  spring — rain-ripple rings on open water, fresh green reeds and
+  cattails at the banks, young lily pads (not yet in flower);
+  summer — lily pads in flower (white/pink blooms) on open-water
+  tiles, brighter cross-shaped sparkle glints, deep-green reeds;
+  fall — amber/brown leaves drifting on the surface, olive pads,
+  amber reeds; winter — pale ice rims on the sides facing open
+  water (never over the sandy shore and foam), snow flecks on the
+  ice, frosted reeds, muted water.
+- One correction during verification: ice on all four sides of
+  every tile tiled into a white lattice. Ice is now variant-gated
+  (full rim / N+S / E+W / open water), so it forms in patches like
+  a real partly-frozen river.
+
+**Verification:** `node --check` passes. Rendered the real atlas
+functions (extracted from game.js) in all four seasons —
+`/tmp/water-seasons.png` (harness `/tmp/render_water.py`,
+`/tmp/shot_water.js`): river band, pond, and canal with every shore
+mask (N/S/E/W/corners/open), both animation frames, at game scale
+and at 96px atlas detail. The four seasons are clearly distinct
+(summer bright with flowering pads, fall deep blue with drifting
+leaves, winter pale with patchy ice, spring bright with rain
+rings), the water reads as water in each, and the shore blends
+with Pass 1's seasonal grass bands (winter banks are frosted
+green, fall banks gold). No console errors.
+
+**Files touched:** `game.js` only (atlas region). Render harness lives
+in `/tmp` (not committed). Nothing else touched.

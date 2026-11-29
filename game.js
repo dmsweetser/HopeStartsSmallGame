@@ -678,6 +678,16 @@ const SEASON_GRASS = {
   fall: { ".": ["#cfa844", "#9c7c2e", "#eed68f"], "M": ["#dcbb58", "#ab8c33", "#f4e0a2"] },
   winter: { ".": ["#a9bfa6", "#7e9a80", "#e2ede4"], "M": ["#b3c8ae", "#8aa585", "#e8f1e6"] },
 };
+// Seasonal water palettes (Pass 2 cosmetics): [base, deep, wave,
+// mid-wave]. Summer keeps the TILE_COLORS palette exactly; the other
+// seasons re-tint the water but stay blue-family, so it always reads
+// as water. Winter is muted and pale, never greyed out entirely.
+const SEASON_WATER = {
+  summer: { base: "#2b83f0", deep: "#1e5cd4", wave: "#a9d6ff", mid: "#7db8ff" },
+  spring: { base: "#3a90f0", deep: "#2470d8", wave: "#bfe2ff", mid: "#8ec6ff" },
+  fall: { base: "#2f7fd6", deep: "#1f57b0", wave: "#9cc8f0", mid: "#6fa8e0" },
+  winter: { base: "#7fa8c8", deep: "#5d87a8", wave: "#d4e6f2", mid: "#a8c8de" },
+};
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
   const g = c.getContext("2d");
@@ -760,10 +770,10 @@ function tileCanvas32(ch, x, y, wframe) {
   const nb = [nbCh(x, y - 1), nbCh(x + 1, y), nbCh(x, y + 1), nbCh(x - 1, y),
               nbCh(x + 1, y - 1), nbCh(x + 1, y + 1), nbCh(x - 1, y + 1), nbCh(x - 1, y - 1)].join("");
   const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
-  // Grass and meadow are seasonal (Pass 1): the season rides in the
-  // cache key so a season change re-bakes those tiles; other tiles
-  // are season-blind and share one cache entry across seasons.
-  const skey = (ch === "." || ch === "M") ? seasonKey() : "";
+  // Grass, meadow and water are seasonal (Pass 1, Pass 2): the season
+  // rides in the cache key so a season change re-bakes those tiles;
+  // other tiles are season-blind and share one cache entry across seasons.
+  const skey = (ch === "." || ch === "M" || ch === "~") ? seasonKey() : "";
   const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "");
   if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
   return TILE32_CACHE[key];
@@ -781,6 +791,8 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   // Seasonal grass/meadow (Pass 1): summer keeps the TILE_COLORS
   // palette exactly; the other seasons swap in their own triad.
   const SP = (ch === "." || ch === "M") ? (SEASON_GRASS[season] || SEASON_GRASS.summer)[ch] : null;
+  // Seasonal water (Pass 2): summer keeps the TILE_COLORS palette exactly.
+  const SW = (ch === "~") ? (SEASON_WATER[season] || SEASON_WATER.summer) : null;
   const base = SP ? SP[0] : P[0], dark = SP ? SP[1] : P[1], light = SP ? SP[2] : P[2];
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
   // ---- soft terrain edges: shared setup ----
@@ -801,10 +813,11 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   const erng = mulberry32((variant * 7919 + ch.charCodeAt(0) * 131 + nbHash) >>> 0);
   const depth = 13; // px at the 96px scale (~6.5 world units)
   // Neighbour bands wear the neighbour's seasonal colour for grass
-  // and meadow, so a winter lawn doesn't bleed summer green into a
-  // path's edge (and vice versa).
+  // and meadow (and for water, Pass 2), so a winter lawn doesn't bleed
+  // summer green into a path's edge (and vice versa).
   const ncol = (cc) => {
     if ((cc === "." || cc === "M") && SEASON_GRASS[season]) return SEASON_GRASS[season][cc][0];
+    if (cc === "~" && SEASON_WATER[season]) return SEASON_WATER[season].base;
     return (TILE_COLORS[cc] || TILE_COLORS["."])[0];
   };
   const wave = () => depth * (0.55 + erng() * 0.9);
@@ -887,6 +900,45 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   function snowDust() { // frost: pale drifts + a dusting of snow flecks
     softPatch("#eef4f8", 0.35, 2, 0, TS);
     for (let i = 0; i < 14; i++) { g.fillStyle = i % 3 ? "#ffffff" : "#e8f0f4"; g.fillRect(rng() * TS, rng() * TS, 2, 2); }
+  }
+  // ---- Pass 2 water life (water `~` only) ----
+  // Reeds and cattails at the bank: a small tuft of stems rooted in
+  // the shallows just inside the shore, with a brown cattail head or
+  // two. side: 1=N, 2=E, 4=S, 8=W (the mask bits facing land).
+  function bankReeds(side, stemCol, headCol) {
+    const n = 1 + ((rng() * 2) | 0); // 1-2 clusters along the bank
+    for (let cI = 0; cI < n; cI++) {
+      const along = 18 + rng() * 60, inset = 20 + rng() * 6;
+      let bx, by;
+      if (side === 1) { bx = along; by = inset; }
+      else if (side === 4) { bx = along; by = TS - inset; }
+      else if (side === 8) { bx = inset; by = along; }
+      else { bx = TS - inset; by = along; }
+      for (let sI = 0; sI < 3; sI++) {
+        const sx = bx + sI * 5 - 5, len = 12 + rng() * 6;
+        R(sx, by - len, 2, len, stemCol);
+        if (sI !== 1) R(sx - 1, by - len - 3, 4, 7, headCol); // cattail head
+      }
+    }
+  }
+  function lilyPad(x, y, r, padCol, bloom) { // green disc with a notch, optional flower
+    g.fillStyle = padCol;
+    g.beginPath(); g.arc(x, y, r, 0.3, Math.PI * 2 - 0.3); g.lineTo(x, y); g.fill();
+    g.fillStyle = "rgba(0,0,0,0.15)"; // shaded wedge for depth
+    g.beginPath(); g.arc(x, y, r, Math.PI * 0.7, Math.PI * 1.3); g.lineTo(x, y); g.fill();
+    if (bloom) flower(x, y - 2, bloom);
+  }
+  function rainRipple(x, y) { // two concentric rain rings on the surface
+    g.strokeStyle = "rgba(255,255,255,0.6)"; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(x, y, 8, 5, 0, 0, 7); g.stroke();
+    g.strokeStyle = "rgba(255,255,255,0.35)";
+    g.beginPath(); g.ellipse(x, y, 12, 7, 0, 0, 7); g.stroke();
+  }
+  function driftLeaf(x, y, col) { // one small leaf drifting on the surface
+    g.save(); g.translate(x, y); g.rotate(rng() * Math.PI);
+    g.fillStyle = col; g.beginPath(); g.ellipse(0, 0, 5, 3, 0, 0, 7); g.fill();
+    g.fillStyle = "rgba(0,0,0,0.2)"; g.fillRect(-1, -1, 2, 2);
+    g.restore();
   }
   function canopyBlob(cx, cy, r, pal) { // layered leaf cluster with a dark outline base
     g.fillStyle = pal[0]; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
@@ -1053,18 +1105,26 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
       if (variant === 3) canopyBlob(80, 14, 12, LEAF);
     }
   } else if (ch === "~") { // water: bold wave shapes, a few sparkles, gradient sand + foam shores
+    // Seasonal water (Pass 2): summer keeps the palette exactly; the
+    // other seasons re-tint the water and add their own surface life.
     const deep = mask === 0;
-    R(0, 0, TS, TS, deep ? "#1e5cd4" : base);
+    R(0, 0, TS, TS, deep ? SW.deep : SW.base);
     const off = (wframe || 0) * 12;
     for (let rI = 0; rI < 3; rI++) { // bold wave strokes in two blues and white
       const y = 14 + rI * 30 + ((rI % 2) * 8);
-      g.fillStyle = rI % 2 ? "#7db8ff" : light;
+      g.fillStyle = rI % 2 ? SW.mid : SW.wave;
       g.fillRect((6 + off + rI * 19) % 66, y, 26, 5);
       g.fillRect((48 + off + rI * 13) % 62, y + 12, 18, 5);
       if (rI % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect((26 + off * 2 + rI * 23) % 76, y + 5, 11, 3); }
     }
     g.fillStyle = "#ffffff"; // a few sparkle flecks
     for (let i = 0; i < 4; i++) g.fillRect((rng() * 88) | 0, (rng() * 88) | 0, 4, 3);
+    if (season === "summer") { // bright summer glints: two larger cross sparkles
+      for (let i = 0; i < 2; i++) {
+        const sx = (rng() * 80) | 0, sy = (rng() * 80) | 0;
+        R(sx, sy, 6, 2, "#ffffff"); R(sx + 2, sy - 2, 2, 6, "#ffffff");
+      }
+    }
     const foam = (side) => { // bold scalloped foam hugging the sand line
       g.fillStyle = "#ffffff";
       for (let d = 4; d < TS; d += 16) {
@@ -1082,10 +1142,50 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     // soften the deep/shore boundary: a wavy band of deep blue along
     // sides facing open water (mask bits clear = water neighbour)
     if (mask !== 0) {
-      if (!(mask & 1)) band(1, "#1e5cd4");
-      if (!(mask & 2)) band(2, "#1e5cd4");
-      if (!(mask & 4)) band(4, "#1e5cd4");
-      if (!(mask & 8)) band(8, "#1e5cd4");
+      if (!(mask & 1)) band(1, SW.deep);
+      if (!(mask & 2)) band(2, SW.deep);
+      if (!(mask & 4)) band(4, SW.deep);
+      if (!(mask & 8)) band(8, SW.deep);
+    }
+    // ---- Pass 2 seasonal surface life ----
+    // Appended after the existing waves/sparkles/foam, so the summer
+    // art above is pixel-identical to before; the new life reads on
+    // top of the water without ever covering the shore.
+    if (season === "spring") {
+      for (let i = 0; i < 3; i++) rainRipple(10 + rng() * 76, 10 + rng() * 76); // rain rings
+      if (mask & 1) bankReeds(1, "#4cb84a", "#7a5230");
+      if (mask & 4) bankReeds(4, "#4cb84a", "#7a5230");
+      if (mask & 8) bankReeds(8, "#4cb84a", "#7a5230");
+      if (mask & 2) bankReeds(2, "#4cb84a", "#7a5230");
+      if (deep && variant === 1) lilyPad(20 + rng() * 56, 20 + rng() * 56, 8, "#5cbb5a", null); // young pads, not yet in flower
+    } else if (season === "summer") {
+      if (deep && variant === 1) lilyPad(20 + rng() * 56, 20 + rng() * 56, 10, "#3e9e4d", "#ffffff"); // pads in flower
+      if (deep && variant === 2) { lilyPad(16 + rng() * 28, 16 + rng() * 28, 9, "#3e9e4d", "#f7c8d8"); lilyPad(52 + rng() * 28, 52 + rng() * 28, 9, "#3e9e4d", null); }
+      if (mask & 1) bankReeds(1, "#2f9133", "#7a5230");
+      if (mask & 4) bankReeds(4, "#2f9133", "#7a5230");
+      if (mask & 8) bankReeds(8, "#2f9133", "#7a5230");
+      if (mask & 2) bankReeds(2, "#2f9133", "#7a5230");
+    } else if (season === "fall") {
+      for (let i = 0; i < 4; i++) driftLeaf(10 + rng() * 76, 10 + rng() * 76, ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]); // fallen leaves
+      if (deep && variant === 1) lilyPad(20 + rng() * 56, 20 + rng() * 56, 9, "#8a8a3a", null); // pads gone olive
+      if (mask & 1) bankReeds(1, "#c98f3a", "#6b4726");
+      if (mask & 4) bankReeds(4, "#c98f3a", "#6b4726");
+      if (mask & 8) bankReeds(8, "#c98f3a", "#6b4726");
+      if (mask & 2) bankReeds(2, "#c98f3a", "#6b4726");
+    } else if (season === "winter") {
+      // pale ice rims the sides facing open water only — never over
+      // the sandy shore and foam, which stay visible; the middle
+      // stays open water. Variant-gated so the rims don't tile into
+      // a lattice: a full rim on some tiles, half rims on others,
+      // open water on the rest — ice forms in patches, like a river.
+      const ice = "rgba(232,242,248,0.92)";
+      const iceSides = variant === 0 ? [1, 2, 4, 8] : (variant === 1 ? [1, 4] : (variant === 2 ? [2, 8] : []));
+      for (const s of iceSides) if (!(mask & s)) band(s, ice);
+      for (let i = 0; i < 8; i++) { g.fillStyle = "#ffffff"; g.fillRect(rng() * TS, rng() * TS, 2, 2); } // snow flecks on the ice
+      if (mask & 1) bankReeds(1, "#b9c4a8", "#6b4726"); // frosted reeds
+      if (mask & 4) bankReeds(4, "#b9c4a8", "#6b4726");
+      if (mask & 8) bankReeds(8, "#b9c4a8", "#6b4726");
+      if (mask & 2) bankReeds(2, "#b9c4a8", "#6b4726");
     }
   } else if (ch === "=") { // road: clean tan surface; the soft edge vs other terrain is the wavy band step below
     R(0, 0, TS, TS, base);
@@ -1986,13 +2086,17 @@ function drawMap() {
 // ---------------- dialogue & choice ----------------
 function startDialogue(lines, onDone) {
   if (!lines || !lines.length) { if (onDone) onDone(); return; }
-  G.dialogue = { lines: lines.slice(), i: 0, chars: 0, onDone: onDone || null };
+  G.dialogue = { lines: lines.slice(), i: 0, chars: 0, page: 0, onDone: onDone || null };
 }
 function advanceDialogue() {
   const d = G.dialogue; if (!d) return;
-  const full = d.lines[d.i].length;
-  if (d.chars < full) { d.chars = full; return; }
-  d.i++; d.chars = 0;
+  const pages = textPages(d.lines[d.i], dialogueWrapChars());
+  if (d.page === undefined) d.page = 0;
+  if (d.page >= pages.length) d.page = pages.length - 1;
+  const pageText = pages[d.page];
+  if (d.chars < pageText.length) { d.chars = pageText.length; return; }
+  if (d.page < pages.length - 1) { d.page++; d.chars = 0; return; }
+  d.i++; d.page = 0; d.chars = 0;
   if (d.i >= d.lines.length) { G.dialogue = null; if (d.onDone) d.onDone(); }
 }
 function startChoice(prompt, options, onPick) {
