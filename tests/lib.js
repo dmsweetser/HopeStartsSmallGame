@@ -260,14 +260,23 @@ async function walkTo(page, tx, ty, opts = {}) {
     if (!next) return 'arrived';
     const key = next.x > s.tx ? 'ArrowRight' : next.x < s.tx ? 'ArrowLeft' : next.y > s.ty ? 'ArrowDown' : 'ArrowUp';
     await page.keyboard.down(key);
-    // poll until we enter the next tile (or something interrupts)
+    // poll until we are near the CENTRE of the next tile (or something interrupts)
+    // NOTE (probe-straddle): stopping the instant the tile changes leaves the
+    // player 0-11px into the tile, where the 12px-tall collision box still
+    // overlaps the row above — a solid bush/tree there then blocks sideways
+    // movement (e.g. HOPE at 684,206 blocks westward from 685,207). Driving
+    // to the tile centre clears the box into the current row, as a human
+    // holding the key naturally does.
+    const cx = next.x * TILE + 24, cy = next.y * TILE + 24;
     const t1 = Date.now();
     let moved = false;
-    while (Date.now() - t1 < 2500) {
+    while (Date.now() - t1 < 3000) {
       await sleep(60);
       const s2 = await st(page);
       if (s2.battle || s2.dialogue || s2.choice || s2.shop) { await page.keyboard.up(key); return s2.battle ? 'battle' : s2.dialogue ? 'dialogue' : s2.choice ? 'choice' : 'shop'; }
-      if (s2.tx === next.x && s2.ty === next.y) { moved = true; break; }
+      const pastCentre = key === 'ArrowLeft' ? s2.px <= cx + 6 : key === 'ArrowRight' ? s2.px >= cx - 6
+        : key === 'ArrowUp' ? s2.py <= cy + 6 : s2.py >= cy - 6;
+      if (pastCentre && s2.tx === next.x && s2.ty === next.y) { moved = true; break; }
       if (s2.tx === tx && s2.ty === ty) { moved = true; break; }
     }
     await page.keyboard.up(key);

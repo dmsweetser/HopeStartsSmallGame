@@ -36,6 +36,8 @@ Severity key: BLOCKER (progression impossible / crash), MAJOR (feature broken or
 
 ## Notes / assists log
 
+- Harness fix (Nov 29, second session): `walkTo` stopped holding a direction the instant the player's tile changed, leaving the player 0–11px into the new tile. The game's collision box extends 12px above the feet, so in that zone the box still overlaps the row above — a solid bush/tree there blocks sideways movement (probe-straddle: HOPE at 684,206 blocked westward from 685,207; probe-trek showed the player frozen there for 13s). `walkTo` now drives to each tile's centre before releasing the key; probe-trek re-run arrives at the HOPE approach in ~1.3s. This was a harness artifact, not a game defect — a human holding the key slides to the tile centre naturally.
+- Observation (not a defect): the 12px-tall collision box means a player standing within 12px of the top of a tile is blocked sideways by solids in the row above until they walk deeper into the tile. Standard top-down behaviour (the sprite's body is above its feet); the pass-6 collision audit is built on this box, so it was left alone.
 - Harness exposes window.__HSS from the served copy only; production game.js has no debug surface.
 - Sandbox network: gc.zgo.at is unreachable (ERR_EMPTY_RESPONSE). GoatCounter was verified live in earlier passes; its load failure here is environmental, and the harness now files those under extErrors, never as game defects.
 - Observation (not a defect): the battle BAG lists a "Blueberries +10 HP" item, but bag blueberries can never be obtained in play (shops never sell blueberries — settled decision; harvest/forage credit the currency count, not the bag). The branch is dead but harmless; TEXT keeps the item def for save compatibility.
