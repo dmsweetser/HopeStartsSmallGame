@@ -1,0 +1,1866 @@
+// ============================================================
+// HOPE STARTS SMALL — game.js
+// A journey west across a to-scale valley: rescue twelve named
+// blueberry bushes, persuade the wild things to relent, plant
+// the field at the barn, and make the wine. Vanilla JS + canvas.
+// All player-facing text lives in text.js (global TEXT).
+// ============================================================
+"use strict";
+(function () {
+
+// ---------------- constants ----------------
+const TILE = 16, VIEW_W = 30, VIEW_H = 20;
+const WALK_SPEED = 88;               // ~5.5 tiles per second
+const SAVE_KEY = "hss-save-v1";
+const MUSIC_KEY = "hss-music";
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+// ---------------- utils ----------------
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function fmt(s, map) {
+  return s.replace(/\{(\w+)\}/g, function (m, k) { return (map && map[k] != null) ? map[k] : m; });
+}
+function hash2(x, y) {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = (h ^ (h >> 13)) | 0; h = Math.imul(h, 1274126177);
+  return ((h ^ (h >> 16)) >>> 0);
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function pickWeighted(rng, pairs) { // [[value, weight], ...]
+  let tot = 0; for (const p of pairs) tot += p[1];
+  let r = rng() * tot;
+  for (const p of pairs) { r -= p[1]; if (r <= 0) return p[0]; }
+  return pairs[pairs.length - 1][0];
+}
+
+// ---------------- images ----------------
+const IMG = { foes: {}, items: {}, cast: {} };
+function loadImg(store, key, path) {
+  const im = new Image();
+  im.src = path;
+  store[key] = im;
+}
+["beetle", "bird", "deer", "chokeweed", "goose", "frost", "stag", "barber"]
+  .forEach(k => loadImg(IMG.foes, k, "assets/sprites/enemies/" + k + ".png"));
+Object.keys(TEXT.items)
+  .forEach(k => loadImg(IMG.items, k, "assets/sprites/items/" + k + ".png"));
+["frank", "constance", "jeremiah", "zoey", "lily", "oma", "alvin"]
+  .forEach(k => loadImg(IMG.cast, k, "assets/sprites/cast/" + k + ".png"));
+
+// ---------------- input ----------------
+const Input = {
+  held: {}, pressed: {},
+  touchVec: { x: 0, y: 0 }, touchA: false, touchB: false,
+  touchAPressed: false, touchBPressed: false,
+  padPrev: {},
+  init: function () {
+    const dn = e => {
+      const k = e.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].indexOf(k) >= 0) e.preventDefault();
+      if (!this.held[k]) this.pressed[k] = true;
+      this.held[k] = true;
+      Music.unlock();
+    };
+    const up = e => { this.held[e.key.toLowerCase()] = false; };
+    window.addEventListener("keydown", dn);
+    window.addEventListener("keyup", up);
+    window.addEventListener("pointerdown", () => Music.unlock(), { passive: true });
+    // touch controls
+    const isTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
+    if (isTouch) document.getElementById("touch").classList.remove("hidden");
+    const stick = document.getElementById("stick"), nub = document.getElementById("sticknub");
+    let stickId = null;
+    const setVec = e => {
+      const r = stick.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
+      const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+      this.touchVec = { x: dx, y: dy };
+      nub.style.left = (32 + dx * 26) + "px"; nub.style.top = (32 + dy * 26) + "px";
+    };
+    stick.addEventListener("pointerdown", e => { stickId = e.pointerId; stick.setPointerCapture(stickId); setVec(e); });
+    stick.addEventListener("pointermove", e => { if (e.pointerId === stickId) setVec(e); });
+    const endStick = () => { stickId = null; this.touchVec = { x: 0, y: 0 }; nub.style.left = "32px"; nub.style.top = "32px"; };
+    stick.addEventListener("pointerup", endStick); stick.addEventListener("pointercancel", endStick);
+    const bindBtn = (id, set) => {
+      const el = document.getElementById(id);
+      el.addEventListener("pointerdown", e => { e.preventDefault(); set(true); });
+      el.addEventListener("pointerup", () => set(false));
+      el.addEventListener("pointercancel", () => set(false));
+    };
+    bindBtn("btna", v => { if (v && !this.touchA) this.touchAPressed = true; this.touchA = v; });
+    bindBtn("btnb", v => { if (v && !this.touchB) this.touchBPressed = true; this.touchB = v; });
+    document.getElementById("menubtn").addEventListener("click", () => { this.pressed["__menu"] = true; });
+  },
+  pollPad: function () {
+    const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+    let gp = null;
+    for (const g of gps) { if (g && g.connected) { gp = g; break; } }
+    this.pad = gp;
+    if (!gp) return;
+    const btn = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    const edge = (name, val) => { if (val && !this.padPrev[name]) this.pressed[name] = true; this.padPrev[name] = val; };
+    edge("__padA", btn(0)); edge("__padB", btn(1)); edge("__padStart", btn(9));
+  },
+  moveVec: function () {
+    let x = 0, y = 0;
+    if (this.held["arrowleft"] || this.held["a"]) x -= 1;
+    if (this.held["arrowright"] || this.held["d"]) x += 1;
+    if (this.held["arrowup"] || this.held["w"]) y -= 1;
+    if (this.held["arrowdown"] || this.held["s"]) y += 1;
+    if (this.pad) {
+      const gp = this.pad;
+      const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+      if (Math.abs(ax) > 0.35) x += ax;
+      if (Math.abs(ay) > 0.35) y += ay;
+      if (gp.buttons[14] && gp.buttons[14].pressed) x -= 1;
+      if (gp.buttons[15] && gp.buttons[15].pressed) x += 1;
+      if (gp.buttons[12] && gp.buttons[12].pressed) y -= 1;
+      if (gp.buttons[13] && gp.buttons[13].pressed) y += 1;
+    }
+    x += this.touchVec.x; y += this.touchVec.y;
+    const m = Math.hypot(x, y);
+    if (m > 1) { x /= m; y /= m; }
+    return { x: x, y: y };
+  },
+  confirm: function () {
+    return !!(this.pressed["z"] || this.pressed["enter"] || this.pressed["__padA"] || this.touchAPressed);
+  },
+  back: function () {
+    return !!(this.pressed["x"] || this.pressed["escape"] || this.pressed["__padB"] || this.touchBPressed);
+  },
+  pauseKey: function () {
+    return !!(this.pressed["escape"] || this.pressed["__padStart"] || this.pressed["__menu"]);
+  },
+  registerKey: function () { return !!this.pressed["r"]; },
+  up: function () { return !!(this.pressed["arrowup"] || this.pressed["w"]); },
+  down: function () { return !!(this.pressed["arrowdown"] || this.pressed["s"]); },
+  left: function () { return !!(this.pressed["arrowleft"] || this.pressed["a"]); },
+  right: function () { return !!(this.pressed["arrowright"] || this.pressed["d"]); },
+  endFrame: function () { this.pressed = {}; this.touchAPressed = false; this.touchBPressed = false; },
+};
+
+// ---------------- music ----------------
+// A gentle square-wave arrangement of TERRA BEATA (1915, public
+// domain) — "This Is My Father's World". Approximation by ear.
+const Music = {
+  ctx: null, on: localStorage.getItem(MUSIC_KEY) !== "0",
+  started: false, step: 0, nextTime: 0, timer: null, soft: false,
+  melody: [
+    ["D5",1],["G5",1],["G5",1],["F#5",1],["E5",1],["D5",2],
+    ["E5",1],["G5",1],["A5",1],["B5",1],["A5",1],["G5",2],
+    ["B5",1],["B5",1],["A5",1],["G5",1],["F#5",1],["E5",2],
+    ["D5",1],["E5",1],["F#5",1],["G5",3],["R",1],
+    ["A5",1],["B5",1],["B5",1],["A5",1],["G5",1],["F#5",2],
+    ["E5",1],["F#5",1],["G5",1],["A5",1],["G5",3],["R",1],
+  ],
+  bass: ["G2","G2","C3","D3","G2","G2","C3","D3","G2","G2"],
+  freq: function (n) {
+    if (n === "R") return 0;
+    const semis = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
+    const m = /^([A-G])(#?)(\d)$/.exec(n);
+    const s = semis[m[1]] + (m[2] ? 1 : 0) + (parseInt(m[3], 10) - 4) * 12;
+    return 440 * Math.pow(2, s / 12);
+  },
+  unlock: function () {
+    if (!this.on) return;
+    try {
+      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === "suspended") this.ctx.resume();
+      if (this.started) return;
+      if (!this.started) {
+        this.started = true; this.step = 0; this.nextTime = this.ctx.currentTime + 0.1;
+        this.timer = setInterval(() => this.schedule(), 90);
+      }
+    } catch (e) { /* no audio: the valley is quiet */ }
+  },
+  schedule: function () {
+    if (!this.ctx) return;
+    const eighth = 0.21;
+    while (this.nextTime < this.ctx.currentTime + 0.3) {
+      // expand melody into eighth-note steps lazily
+      const seq = this._seq || (this._seq = (() => {
+        const out = [];
+        for (const [n, len] of this.melody) { out.push(n); for (let i = 1; i < len; i++) out.push("H"); }
+        return out;
+      })());
+      const idx = this.step % seq.length;
+      const note = seq[idx];
+      if (note !== "R" && note !== "H") this.tone(this.freq(note), this.nextTime, eighth * 1.8, this.soft ? 0.035 : 0.07);
+      if (idx % 4 === 0) {
+        const b = this.bass[(idx / 4) % this.bass.length | 0];
+        this.tone(this.freq(b), this.nextTime, eighth * 3.4, this.soft ? 0.02 : 0.04, "triangle");
+      }
+      this.nextTime += eighth; this.step++;
+    }
+  },
+  tone: function (f, t, dur, vol, type) {
+    if (!f) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type || "square"; o.frequency.value = f;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  setOn: function (v) {
+    this.on = v;
+    localStorage.setItem(MUSIC_KEY, v ? "1" : "0");
+    if (!v && this.timer) { clearInterval(this.timer); this.timer = null; this.started = false; }
+    if (v) this.unlock();
+  },
+};
+
+// ---------------- small character sprites ----------------
+// Daniel's key art: SMALL figures, ~10x14 px on a 16px tile,
+// drawn in code from pixel maps. Frames: 0 stand, 1/2 walk.
+const LEGS = {
+  pants: {
+    stand: [".pp....pp.", ".pp....pp.", ".oo....oo."],
+    walkA: [".pp....pp.", "..pp..pp..", ".oo....oo."],
+    walkB: ["..pp..pp..", ".pp....pp.", ".oo....oo."],
+  },
+  dress: {
+    stand: [".ss....ss.", ".oo....oo."],
+    walkA: ["..ss..ss..", ".oo....oo."],
+    walkB: [".ss....ss.", "..oo..oo.."],
+  },
+};
+const CHARDEF = {
+  frank: { skin: "#e8b88a", bottom: "pants", pal: { h: "#6b4a2f", b: "#8a8378", f: "#b03a2e", p: "#3a4a6b", o: "#4a3220" },
+    top: ["..hhhhhh..", ".hhhhhhhh.", ".hssssssh.", "..ssssss..", "..seesse..",
+          "..ssssss..", "..bbbbbb..", ".bbbbbbbb.", ".ffffffff.", ".ffffffff.", "sffffffffs"] },
+  constance: { skin: "#f0c09a", bottom: "dress", pal: { h: "#5a3a22", d: "#3e7d44", s: "#f0c09a", o: "#5a2e22" },
+    top: ["..hhhhhh..", ".hhhhhhhh.", ".hhssssh h".replace(" ", "h"), ".hhssssh h".replace(" ", "h"), ".hsessesh.",
+          ".hhssssh h".replace(" ", "h"), "..dddddd..", ".hddddddh.", ".dddddddd.", "sdddddddds", ".dddddddd."] },
+  jeremiah: { skin: "#dca878", bottom: "pants", pal: { h: "#3a2a1c", u: "#33549e", p: "#4a4a55", o: "#333333" },
+    top: ["..uuuuuu..", ".uuuuuuuu.", ".ussssssu.", "..hhhhhh..", "..seesse..",
+          "..ssssss..", "..uuuuuu..", ".uuuuuuuu.", ".uuuuuuuu.", ".uuuuuuuu.", "suuuuuuuus"] },
+  zoey: { skin: "#eec39c", bottom: "pants", pal: { h: "#a8642a", t: "#d9577e", v: "#3f639e", f: "#e8e2d2", p: "#3f639e", o: "#6b3a4a" },
+    top: ["..hhhhhh..", ".thhhhht..", "hhsssssshh", "hhsssssshh", "hhsesseshh",
+          "hhsssssshh", "..vvvvvv..", ".vvvvvvvv.", "svvvvvvvvs", ".vvvvvvvv.", ".ffffffff."] },
+  lily: { skin: "#f4cba8", bottom: "dress", small: true, pal: { h: "#7a4a26", d: "#e8c832", s: "#f4cba8", o: "#8a4a5e" },
+    top: ["..hhhhhh..", ".hhhhhhhh.", ".hssssssh.", "..seesse..", "..ssssss..",
+          "..dddddd..", ".dddddddd.", "sdddddddds", ".dddddddd.", ".dddddddd."] },
+  oma: { skin: "#eec39c", bottom: "dress", pal: { h: "#c9c9c9", d: "#7a4a8e", s: "#eec39c", o: "#4a2e3e" },
+    top: ["...hhhh...", "..hhhhhh..", ".hhhhhhhh.", ".hssssssh.", ".hsessesh.",
+          ".hssssssh.", "..dddddd..", ".dddddddd.", ".dddddddd.", "sdddddddds", ".dddddddd."] },
+};
+function buildCharSprite(key, frame) {
+  const def = CHARDEF[key];
+  const rows = def.top.slice();
+  const legs = LEGS[def.bottom][frame === 0 ? "stand" : (frame === 1 ? "walkA" : "walkB")];
+  for (const r of legs) rows.push(r);
+  const w = 10, h = rows.length;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  const pal = Object.assign({ s: def.skin, e: "#26221e" }, def.pal);
+  for (let y = 0; y < h; y++) {
+    const row = rows[y];
+    for (let x = 0; x < w && x < row.length; x++) {
+      const ch = row[x];
+      if (ch === "." || ch === " ") continue;
+      const col = pal[ch]; if (!col) continue;
+      g.fillStyle = col; g.fillRect(x, y, 1, 1);
+    }
+  }
+  return c;
+}
+const CHAR_SPRITES = {};
+for (const k of Object.keys(CHARDEF)) {
+  CHAR_SPRITES[k] = [buildCharSprite(k, 0), buildCharSprite(k, 1), buildCharSprite(k, 2)];
+}
+// Alvin: 12x9 side view, faces right; flip when heading left.
+const ALVIN_MAPS = [
+  ["u...........", ".u......dd..", "..bbbbbbbbd.", "..bbbbbbgbe.", "..bbbbbbgbbn",
+   "..bbbbbbbbbb", "..b.b...b.b.", "..b.b...b.b.", "..o.o...o.o."],
+  ["u...........", ".u......dd..", "..bbbbbbbbd.", "..bbbbbbgbe.", "..bbbbbbgbbn",
+   "..bbbbbbbbbb", "...b.b.b.b..", "...b.b.b.b..", "...o.o.o.o.."],
+];
+const ALVIN_PAL = { u: "#a87c4e", d: "#8a5f36", b: "#c49a68", g: "#3e8e4f", e: "#26221e", n: "#3a2a22", o: "#8a5f36" };
+function buildAlvin(frame) {
+  const rows = ALVIN_MAPS[frame];
+  const c = document.createElement("canvas"); c.width = 12; c.height = 9;
+  const g = c.getContext("2d");
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < 12; x++) {
+    const ch = rows[y][x]; if (ch === ".") continue;
+    g.fillStyle = ALVIN_PAL[ch]; if (g.fillStyle) g.fillRect(x, y, 1, 1);
+  }
+  return c;
+}
+const ALVIN_SPRITES = [buildAlvin(0), buildAlvin(1)];
+function drawFigure(g, key, px, py, frame, flip) {
+  const spr = CHAR_SPRITES[key][frame];
+  g.save();
+  if (flip) { g.translate(px + 5, py); g.scale(-1, 1); g.drawImage(spr, 0, 0); }
+  else g.drawImage(spr, px - 5, py);
+  g.restore();
+}
+function drawAlvinSprite(g, px, py, frame, flip) {
+  const spr = ALVIN_SPRITES[frame];
+  g.save();
+  if (flip) { g.translate(px + 6, py); g.scale(-1, 1); g.drawImage(spr, 0, 0); }
+  else g.drawImage(spr, px - 6, py);
+  g.restore();
+}
+
+// ---------------- procedural tiles ----------------
+const TILE_COLORS = {
+  ".": ["#5da244", "#4c8a38", "#6fb457"],
+  "F": ["#8a5a33", "#6f4525", "#6fbf4a"],
+  "M": ["#69b34c", "#589c3e", "#7fbf60"],
+  "R": ["#7fae56", "#6d9a48", "#93bb6c"],
+  "C": ["#9aa0a4", "#868c90", "#b0b6ba"],
+  "W": ["#3e7d33", "#2f6126", "#4c8a3a"],
+  "S": ["#7a9a4a", "#68853c", "#b3a05e"],
+  "O": ["#5da244", "#4c8a38", "#356b2a"],
+  "~": ["#3f6fd8", "#3560bd", "#6f97e8"],
+  "=": ["#b8b0a0", "#a29a89", "#c6bfae"],
+  "-": ["#c9b083", "#b39a6d", "#d6c096"],
+  "T": ["#7a5230", "#66401f", "#8a5f36"],
+};
+function makeTile(ch, variant, wframe) {
+  const c = document.createElement("canvas"); c.width = 16; c.height = 16;
+  const g = c.getContext("2d");
+  const [base, dark, light] = TILE_COLORS[ch] || TILE_COLORS["."];
+  g.fillStyle = base; g.fillRect(0, 0, 16, 16);
+  const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17);
+  g.fillStyle = dark;
+  for (let i = 0; i < 5; i++) g.fillRect((rng() * 15) | 0, (rng() * 15) | 0, 2, 1);
+  g.fillStyle = light;
+  for (let i = 0; i < 4; i++) g.fillRect((rng() * 15) | 0, (rng() * 15) | 0, 1, 1);
+  if (ch === "F") { // crop rows
+    g.fillStyle = dark; for (let y = 2; y < 16; y += 4) g.fillRect(0, y, 16, 1);
+    g.fillStyle = light; for (let x = 1; x < 16; x += 4) { g.fillRect(x, 4, 1, 2); g.fillRect(x, 12, 1, 2); }
+  } else if (ch === "~") { // water shimmer
+    g.fillStyle = light;
+    const off = (wframe || 0) * 3;
+    g.fillRect((2 + off) % 14, 3, 5, 1); g.fillRect((8 + off) % 13, 9, 4, 1); g.fillRect((3 + off) % 14, 13, 5, 1);
+  } else if (ch === "W" && variant === 3) { // a tree
+    g.fillStyle = "#6f4a26"; g.fillRect(7, 10, 2, 4);
+    g.fillStyle = dark; g.beginPath(); g.arc(8, 7, 6, 0, 7); g.fill();
+    g.fillStyle = light; g.beginPath(); g.arc(6, 5, 3, 0, 7); g.fill();
+  } else if (ch === "O") { // orchard tree dots
+    g.fillStyle = dark; g.beginPath(); g.arc(4, 4, 3, 0, 7); g.arc(12, 12, 3, 0, 7); g.fill();
+  } else if (ch === "=") {
+    g.fillStyle = dark; g.fillRect(0, 0, 16, 1); g.fillRect(0, 15, 16, 1);
+  } else if (ch === "T") { // tilled soil
+    g.fillStyle = dark; for (let y = 1; y < 16; y += 3) g.fillRect(0, y, 16, 1);
+  } else if (ch === "M" && variant === 1) { // meadow flowers
+    g.fillStyle = "#f2ead8"; g.fillRect(3, 5, 1, 1); g.fillRect(11, 9, 1, 1);
+    g.fillStyle = "#e8c832"; g.fillRect(7, 12, 1, 1); g.fillRect(13, 3, 1, 1);
+  }
+  return c;
+}
+const TILE_CACHE = {};
+function tileCanvas(ch, x, y, wframe) {
+  const variant = hash2(x, y) % 4;
+  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0);
+  if (!TILE_CACHE[key]) TILE_CACHE[key] = makeTile(ch, variant, ch === "~" ? wframe : 0);
+  return TILE_CACHE[key];
+}
+
+// ---------------- props (code-drawn) ----------------
+function drawBramble(g, px, py, t) {
+  g.fillStyle = "#2f6126"; g.beginPath(); g.arc(px + 8, py + 10, 6, 0, 7); g.fill();
+  g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(px + 5, py + 8, 4, 0, 7); g.arc(px + 11, py + 8, 4, 0, 7); g.fill();
+  g.fillStyle = "#4a3a8e";
+  const tw = ((t / 500) | 0) % 2;
+  g.fillRect(px + 4, py + 7, 2, 2); g.fillRect(px + 10, py + 6 + tw, 2, 2); g.fillRect(px + 7, py + 10, 2, 2);
+  g.fillStyle = "#6a55c9"; g.fillRect(px + 5, py + 8, 1, 1); g.fillRect(px + 11, py + 7 + tw, 1, 1);
+}
+function drawRescueBush(g, px, py, t) {
+  g.fillStyle = "#8a5a33"; g.fillRect(px + 5, py + 10, 6, 5); // cracked pot
+  g.fillStyle = "#6f4525"; g.fillRect(px + 5, py + 12, 6, 1);
+  g.fillStyle = "#7a9a4a"; g.beginPath(); g.arc(px + 8, py + 7, 5, 0, 7); g.fill();
+  g.fillStyle = "#a89a5e"; g.fillRect(px + 3, py + 5, 2, 1); g.fillRect(px + 11, py + 8, 2, 1); // dry twigs
+  const s = ((t / 300) | 0) % 4; // sparkle
+  g.fillStyle = "#fff6c9";
+  const sx = px + [2, 13, 7, 12][s], sy = py + [3, 2, 0, 5][s];
+  g.fillRect(sx, sy, 2, 2);
+}
+function drawStandProp(g, px, py) {
+  g.fillStyle = "#6f4a26"; g.fillRect(px + 1, py + 6, 2, 10); g.fillRect(px + 29, py + 6, 2, 10);
+  g.fillStyle = "#b03a2e"; g.fillRect(px - 1, py, 34, 5);
+  g.fillStyle = "#f2ead8"; for (let x = 3; x < 32; x += 8) g.fillRect(px + x, py, 4, 5);
+  g.fillStyle = "#8a5a33"; g.fillRect(px + 2, py + 11, 28, 5);
+  g.fillStyle = "#4a3a8e"; for (let x = 5; x < 28; x += 5) { g.fillRect(px + x, py + 9, 2, 2); }
+  g.fillStyle = "#e8c832"; g.fillRect(px + 24, py + 8, 3, 3); // honey jar glint
+}
+function drawHouseProp(g, px, py) { // 3 wide x 2 tall tiles
+  g.fillStyle = "#e8dcc0"; g.fillRect(px + 2, py + 12, 44, 20);
+  g.fillStyle = "#8a4a2e"; g.fillRect(px, py + 4, 48, 10); g.fillRect(px + 4, py + 1, 40, 4);
+  g.fillStyle = "#6f3520"; g.fillRect(px + 20, py + 20, 8, 12);
+  g.fillStyle = "#ffe9a0"; g.fillRect(px + 6, py + 17, 6, 6); g.fillRect(px + 36, py + 17, 6, 6);
+}
+function drawBarnProp(g, px, py) { // 4 wide x 3 tall tiles
+  g.fillStyle = "#a33327"; g.fillRect(px + 2, py + 14, 60, 34);
+  g.fillStyle = "#7c7c84"; g.fillRect(px, py + 4, 64, 12); g.fillRect(px + 6, py, 52, 5);
+  g.fillStyle = "#7e2a20"; g.fillRect(px + 24, py + 26, 16, 22);
+  g.strokeStyle = "#f2ead8"; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(px + 24, py + 26); g.lineTo(px + 40, py + 48); g.moveTo(px + 40, py + 26); g.lineTo(px + 24, py + 48); g.stroke();
+  g.fillStyle = "#ffe9a0"; g.fillRect(px + 8, py + 20, 6, 6); g.fillRect(px + 50, py + 20, 6, 6);
+}
+function drawWagon(g, px, py, count) {
+  g.fillStyle = "#8a5a33"; g.fillRect(px - 8, py + 3, 16, 6);
+  g.fillStyle = "#6f4525"; g.fillRect(px - 8, py + 8, 16, 1);
+  g.fillStyle = "#4a3220";
+  g.beginPath(); g.arc(px - 4, py + 11, 2.5, 0, 7); g.arc(px + 5, py + 11, 2.5, 0, 7); g.fill();
+  const n = Math.min(count, 6);
+  g.fillStyle = "#3e7d33";
+  for (let i = 0; i < n; i++) { g.beginPath(); g.arc(px - 5 + i * 4, py + 2 - (i % 2), 2.6, 0, 7); g.fill(); }
+  if (count > 0) { g.fillStyle = "#4a3a8e"; g.fillRect(px - 1, py, 2, 2); }
+}
+function drawPlantedBush(g, px, py, bush, t) {
+  const stage = bush.stage;
+  g.fillStyle = "#7a5230"; g.fillRect(px, py + 12, 16, 4); // soil mound
+  if (stage === 0) { // planted: twigs
+    g.strokeStyle = "#6f4a26"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px + 8, py + 13); g.lineTo(px + 6, py + 7); g.moveTo(px + 8, py + 13); g.lineTo(px + 10, py + 6); g.stroke();
+  } else {
+    const r = 3 + stage * 1.3;
+    g.fillStyle = "#356b2a"; g.beginPath(); g.arc(px + 8, py + 11 - stage, r + 1.5, 0, 7); g.fill();
+    g.fillStyle = "#4c8a3a"; g.beginPath(); g.arc(px + 8, py + 10 - stage, r, 0, 7); g.fill();
+    if (stage === 2) { g.fillStyle = "#f6f0fa"; g.fillRect(px + 5, py + 7, 2, 2); g.fillRect(px + 10, py + 9, 2, 2); g.fillRect(px + 7, py + 5, 2, 2); }
+    if (stage === 3) { g.fillStyle = "#7a6ab0"; g.fillRect(px + 5, py + 7, 2, 2); g.fillRect(px + 10, py + 9, 2, 2); }
+    if (stage === 4) { g.fillStyle = "#3a2f7e"; g.fillRect(px + 4, py + 6, 2, 2); g.fillRect(px + 9, py + 5, 2, 2); g.fillRect(px + 11, py + 9, 2, 2); g.fillRect(px + 6, py + 10, 2, 2); }
+  }
+  if (bush.weeds) { g.fillStyle = "#8a9a3a"; g.fillRect(px + 1, py + 10, 2, 4); g.fillRect(px + 13, py + 9, 2, 5); g.fillRect(px + 6, py + 12, 2, 3); }
+  if (bush.needsWater && stage > 0) { g.fillStyle = "#c9b083"; g.fillRect(px + 2, py + 13, 12, 2); }
+  if (bush.blanket) { g.fillStyle = "rgba(238,240,244,0.85)"; g.fillRect(px + 2, py + 4, 12, 9); g.fillStyle = "#c9ccd4"; g.fillRect(px + 2, py + 4, 12, 1); }
+}
+function drawScarecrowProp(g, px, py) {
+  g.fillStyle = "#6f4a26"; g.fillRect(px + 7, py + 4, 2, 12); g.fillRect(px + 2, py + 7, 12, 2);
+  g.fillStyle = "#b03a2e"; g.fillRect(px + 4, py + 6, 8, 6);
+  g.fillStyle = "#e8c832"; g.beginPath(); g.arc(px + 8, py + 3, 3, 0, 7); g.fill();
+  g.fillStyle = "#8a5a33"; g.fillRect(px + 4, py, 8, 2);
+}
+
+// ---------------- game state ----------------
+const LEAD_KEYS = ["frank", "constance", "jeremiah", "zoey", "lily", "oma"];
+const ITEM_META = { // minStand: first stand index that stocks it
+  blueberries: { minStand: 0 }, basket: { minStand: 0 }, honey: { minStand: 0 },
+  "watering-can": { minStand: 0 }, compost: { minStand: 0 }, lantern: { minStand: 0 },
+  shears: { minStand: 1 }, trowel: { minStand: 1 }, seedlings: { minStand: 1 },
+  "frost-blanket": { minStand: 2 }, pie: { minStand: 2 }, scarecrow: { minStand: 3 },
+};
+const PLANT_SPOTS = [ // target tiles for rescue placement (searched outward)
+  { x: 684, y: 206 }, { x: 648, y: 214 }, { x: 596, y: 250 }, { x: 548, y: 226 },
+  { x: 500, y: 252 }, { x: 462, y: 224 }, { x: 408, y: 246 }, { x: 356, y: 150 },
+  { x: 318, y: 232 }, { x: 282, y: 208 }, { x: 250, y: 140 }, { x: 212, y: 252 },
+];
+const G = {
+  mode: "title", worldReady: false, loadError: false,
+  tiles: null, cols: 0, rows: 0, startTile: { x: 0, y: 0 }, endTile: { x: 0, y: 0 },
+  time: 0, titleSel: 0, selIdx: 0, controlsFrom: "title", pauseSel: 0,
+  dialogue: null, choice: null, battle: null, shop: null,
+  paused: false, registerOpen: false, hasSave: !!localStorage.getItem(SAVE_KEY),
+  toast: null, areaKey: "", areaToastT: 0,
+  // run state (reset by newGame)
+  lead: "frank", px: 0, py: 0, face: 1, moving: false, walkPhase: 0,
+  trail: [], ax: 0, ay: 0, alvinFrame: 0,
+  berries: 8, bag: {}, lv: 1, xp: 0, hp: 20,
+  rescues: {}, bosses: { stag: false, barber: false }, arrived: false,
+  day: 1, clockMin: 8 * 60, playtime: 0, encCooldown: 0, stepAcc: 0,
+  restX: 0, restY: 0, endgame: null, forageDay: {},
+  sites: [], forage: [], stands: [], props: [], houseTile: null, barnTile: null,
+  wanderers: [],
+};
+function alvinMaxHp() { return 18 + G.lv * 4; }
+function xpNext() { return Math.round(Math.pow(G.lv, 3) / 6) + 4; }
+function rescuedCount() { return Object.keys(G.rescues).length; }
+function hasItem(k) { return (G.bag[k] || 0) > 0; }
+
+// ---------------- world ----------------
+fetch("data/world.json").then(r => r.json()).then(w => {
+  G.tiles = w.tiles; G.cols = w.cols; G.rows = w.rows;
+  G.startTile = w.start; G.endTile = w.end;
+  placeWorld();
+  G.worldReady = true;
+}).catch(() => { G.loadError = true; });
+
+function tileAt(tx, ty) {
+  if (!G.tiles || tx < 0 || ty < 0 || tx >= G.cols || ty >= G.rows) return "~";
+  return G.tiles[ty].charAt(tx);
+}
+function propAt(tx, ty) {
+  for (const p of G.props) if (tx >= p.x && tx < p.x + p.w && ty >= p.y && ty < p.y + p.h) return p;
+  return null;
+}
+function standAt(tx, ty) {
+  for (const s of G.stands) if (tx >= s.x && tx < s.x + 2 && ty === s.y) return s;
+  return null;
+}
+function isSolidTile(tx, ty) {
+  if (tileAt(tx, ty) === "~") return true;
+  if (propAt(tx, ty)) return true;
+  if (standAt(tx, ty)) return true;
+  for (const s of G.sites) if (!s.done && s.x === tx && s.y === ty) return true;
+  if (G.endgame) for (const b of G.endgame.bushes) if (b.x === tx && b.y === ty) return true;
+  return false;
+}
+function findBlock(w, h, cx, cy, maxR, okChars) {
+  for (let r = 0; r <= maxR; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const x = cx + dx, y = cy + dy; let ok = true;
+      for (let yy = 0; yy < h && ok; yy++) for (let xx = 0; xx < w && ok; xx++) {
+        if (okChars.indexOf(tileAt(x + xx, y + yy)) < 0) ok = false;
+      }
+      if (ok) return { x: x, y: y };
+    }
+  }
+  return null;
+}
+function placeWorld() {
+  const st = G.startTile, en = G.endTile;
+  G.props = [];
+  // house near start (3x2), barn near end (4x3)
+  const house = findBlock(3, 2, st.x - 3, st.y - 3, 12, ".RFMC") || { x: st.x - 3, y: st.y - 3 };
+  G.houseTile = { x: house.x, y: house.y, w: 3, h: 2, kind: "house" };
+  G.props.push(G.houseTile);
+  const barn = findBlock(4, 3, en.x - 2, en.y - 7, 14, ".FMS") || { x: en.x - 2, y: en.y - 7 };
+  G.barnTile = { x: barn.x, y: barn.y, w: 4, h: 3, kind: "barn" };
+  G.props.push(G.barnTile);
+  // stands
+  const anchors = [
+    { x: st.x - 10, y: st.y + 5, name: "Deerbrook Stand" },
+    { x: 470, y: 234, name: "Midway Stand" },
+    { x: 268, y: 240, name: "Riverside Stand" },
+    { x: 228, y: 258, name: "Berryhill Stand" },
+  ];
+  G.stands = anchors.map((a, i) => {
+    let best = null, bestD = 1e9;
+    for (let y = a.y - 14; y <= a.y + 14; y++) for (let x = a.x - 14; x <= a.x + 14; x++) {
+      const c = tileAt(x, y), c2 = tileAt(x + 1, y);
+      if ("~".indexOf(c) >= 0 || "~".indexOf(c2) >= 0) continue;
+      if (propAt(x, y) || propAt(x + 1, y)) continue;
+      const d = Math.abs(x - a.x) + Math.abs(y - a.y);
+      if (d < bestD) { bestD = d; best = { x: x, y: y }; }
+    }
+    return { x: best.x, y: best.y, idx: i, name: a.name, visited: false };
+  });
+  // rescue sites
+  G.sites = TEXT.plants.map((p, i) => {
+    const t = PLANT_SPOTS[i];
+    let best = null, bestScore = 1e18;
+    for (let y = t.y - 42; y <= t.y + 42; y++) for (let x = t.x - 42; x <= t.x + 42; x++) {
+      const c = tileAt(x, y);
+      if (".MFOS".indexOf(c) < 0) continue;
+      if (propAt(x, y) || standAt(x, y)) continue;
+      let nearPath = false;
+      for (let dy = -2; dy <= 2 && !nearPath; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const n = tileAt(x + dx, y + dy); if (n === "-" || n === "=") { nearPath = true; break; }
+      }
+      const d = Math.hypot(x - t.x, y - t.y);
+      const score = d + (nearPath ? 0 : 30);
+      if (score < bestScore) { bestScore = score; best = { x: x, y: y }; }
+    }
+    return { name: p.name, x: best.x, y: best.y, def: p, done: false };
+  });
+  // forage brambles: ~120 deterministic nodes
+  const rng = mulberry32(20261129);
+  G.forage = [];
+  let guard = 0;
+  while (G.forage.length < 120 && guard++ < 6000) {
+    const x = 8 + ((rng() * (G.cols - 16)) | 0), y = 8 + ((rng() * (G.rows - 16)) | 0);
+    const c = tileAt(x, y);
+    if (".MW".indexOf(c) < 0) continue;
+    let ok = true;
+    for (const n of G.forage) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 7) { ok = false; break; }
+    if (ok) for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 3) { ok = false; break; }
+    if (ok) G.forage.push({ id: G.forage.length, x: x, y: y });
+  }
+  // title wanderers
+  const keys = LEAD_KEYS.concat(["alvin"]);
+  G.wanderers = keys.map((k, i) => ({
+    key: k, x: 60 + i * 52, y: 210 + (i % 3) * 26,
+    tx: 60 + i * 52, ty: 210 + (i % 3) * 26, wait: i * 40, frame: 0, face: 1, isDog: k === "alvin",
+  }));
+}
+function areaKeyAt(tx, ty) {
+  const en = G.endTile;
+  if (Math.abs(tx - en.x) + Math.abs(ty - en.y) < 16) return "barn";
+  if (ty < 118) return "towpath";
+  if (tx >= 600) return "deerbrook";
+  if (tx >= 440) return "flats";
+  if (tx >= 262) return "fields";
+  if (tx >= 222) return "crossing";
+  return "berryhill";
+}
+
+// ---------------- save / load ----------------
+function saveGame(silent) {
+  const data = {
+    lead: G.lead, px: G.px, py: G.py, berries: G.berries, bag: G.bag,
+    lv: G.lv, xp: G.xp, hp: G.hp, rescues: G.rescues, bosses: G.bosses,
+    arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
+    restX: G.restX, restY: G.restY, forageDay: G.forageDay,
+    standsVisited: G.stands.map(s => s.visited),
+    endgame: G.endgame ? {
+      day: G.endgame.day, totalHarvested: G.endgame.totalHarvested,
+      wineStep: G.endgame.wineStep, longTending: G.endgame.longTending,
+      seedlingsPlanted: G.endgame.seedlingsPlanted, scarecrowPlaced: G.endgame.scarecrowPlaced,
+      bushes: G.endgame.bushes.map(b => ({ name: b.name, x: b.x, y: b.y, stage: b.stage, needsWater: b.needsWater, weeds: b.weeds, blanket: b.blanket, unnamed: !!b.unnamed })),
+    } : null,
+  };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) {}
+  G.hasSave = true;
+  if (!silent) toast(TEXT.world.savedGame);
+}
+function loadGame() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+  if (!d) return false;
+  G.lead = d.lead; G.px = d.px; G.py = d.py; G.berries = d.berries; G.bag = d.bag || {};
+  G.lv = d.lv; G.xp = d.xp; G.hp = d.hp; G.rescues = d.rescues || {};
+  G.bosses = d.bosses || { stag: false, barber: false };
+  G.arrived = !!d.arrived; G.day = d.day || 1; G.clockMin = d.clockMin || 480;
+  G.playtime = d.playtime || 0; G.restX = d.restX; G.restY = d.restY;
+  G.forageDay = d.forageDay || {};
+  (d.standsVisited || []).forEach((v, i) => { if (G.stands[i]) G.stands[i].visited = v; });
+  for (const s of G.sites) s.done = !!G.rescues[s.name];
+  if (d.endgame) {
+    G.endgame = {
+      day: d.endgame.day, totalHarvested: d.endgame.totalHarvested,
+      wineStep: d.endgame.wineStep, longTending: d.endgame.longTending,
+      seedlingsPlanted: d.endgame.seedlingsPlanted || 0, scarecrowPlaced: !!d.endgame.scarecrowPlaced,
+      bushes: d.endgame.bushes,
+    };
+  }
+  G.trail = [];
+  return true;
+}
+function newGame(lead) {
+  G.lead = lead;
+  const hx = G.houseTile.x + 1, hy = G.houseTile.y + 2;
+  G.px = hx * TILE + 8; G.py = hy * TILE + 14;
+  G.restX = G.px; G.restY = G.py;
+  G.berries = 8; G.bag = { "watering-can": 1 };
+  G.lv = 1; G.xp = 0; G.hp = alvinMaxHp();
+  G.rescues = {}; G.bosses = { stag: false, barber: false };
+  G.arrived = false; G.day = 1; G.clockMin = 8 * 60; G.playtime = 0;
+  G.endgame = null; G.forageDay = {};
+  for (const s of G.sites) s.done = false;
+  for (const s of G.stands) s.visited = false;
+  G.trail = []; G.ax = G.px - 18; G.ay = G.py;
+  G.mode = "play";
+  saveGame(true);
+  startDialogue(TEXT.leads[lead].intro.slice(), null);
+}
+function toast(text, ms) {
+  G.toast = { text: text, until: G.time + (ms || 2600) };
+}
+
+// ---------------- dialogue & choice ----------------
+function startDialogue(lines, onDone) {
+  if (!lines || !lines.length) { if (onDone) onDone(); return; }
+  G.dialogue = { lines: lines.slice(), i: 0, chars: 0, onDone: onDone || null };
+}
+function advanceDialogue() {
+  const d = G.dialogue; if (!d) return;
+  const full = d.lines[d.i].length;
+  if (d.chars < full) { d.chars = full; return; }
+  d.i++; d.chars = 0;
+  if (d.i >= d.lines.length) { G.dialogue = null; if (d.onDone) d.onDone(); }
+}
+function startChoice(prompt, options, onPick) {
+  G.choice = { prompt: prompt, options: options, sel: 0, onPick: onPick };
+}
+function wrapText(text, maxChars) {
+  const words = text.split(" "); const lines = []; let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > maxChars && cur) { lines.push(cur); cur = w; }
+    else cur = (cur + " " + w).trim();
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+// ---------------- rescues ----------------
+function startRescue(site) {
+  const def = site.def;
+  if (def.type === "battle") {
+    startDialogue(def.find, () => {
+      startBattle(def.foe, { onWin: () => {
+        completeRescue(site);
+        startDialogue(def.done, null);
+      } });
+    });
+  } else {
+    startDialogue(def.find, () => tendStep(site, 0));
+  }
+}
+function tendStep(site, step) {
+  const def = site.def;
+  if (step >= def.tend.length) { completeRescue(site); return; }
+  const t = def.tend[step];
+  startChoice(t.prompt, [t.good, "Just look at her a while", "Leave her for now"], idx => {
+    if (idx === 0) {
+      if (/water/i.test(t.good) && !hasItem("watering-can")) {
+        toast(TEXT.tend.noCan);
+        tendStep(site, step);
+        return;
+      }
+      toast(t.done);
+      if (step + 1 >= def.tend.length) completeRescue(site);
+      else tendStep(site, step + 1);
+    } else if (idx === 1) {
+      startDialogue([def.find[0]], () => tendStep(site, step));
+    }
+  });
+}
+function completeRescue(site) {
+  site.done = true;
+  G.rescues[site.name] = true;
+  saveGame(true);
+  toast(site.name + " — " + rescuedCount() + " " + TEXT.register.count, 3200);
+}
+
+// ---------------- interactions ----------------
+function playerTile() { return { x: Math.floor(G.px / TILE), y: Math.floor(G.py / TILE) }; }
+function tryInteract() {
+  const pt = playerTile();
+  const near = (x, y, d) => Math.abs(x - pt.x) + Math.abs(y - pt.y) <= d;
+  // endgame bushes
+  if (G.endgame) {
+    for (const b of G.endgame.bushes) if (near(b.x, b.y, 1)) { tendBush(b); return; }
+  }
+  // rescue sites
+  for (const s of G.sites) if (!s.done && near(s.x, s.y, 1)) { startRescue(s); return; }
+  // forage
+  for (const n of G.forage) {
+    if (Math.abs(n.x - pt.x) + Math.abs(n.y - pt.y) <= 1) {
+      if (G.forageDay[n.id] === G.day) { toast(TEXT.world.forageEmpty); return; }
+      let amt = 3 + ((Math.random() * 5) | 0);
+      if (G.lead === "jeremiah") amt = Math.round(amt * 1.5);
+      if (G.lead === "lily") amt += 2;
+      G.berries += amt; G.forageDay[n.id] = G.day;
+      toast(fmt(TEXT.world.forageGot, { n: amt }));
+      return;
+    }
+  }
+  // stands
+  for (const s of G.stands) {
+    if (pt.y >= s.y - 1 && pt.y <= s.y + 1 && pt.x >= s.x - 1 && pt.x <= s.x + 2) { openShop(s.idx, false); return; }
+  }
+  // house
+  const h = G.houseTile;
+  if (pt.x >= h.x - 1 && pt.x <= h.x + h.w && pt.y >= h.y - 1 && pt.y <= h.y + h.h) {
+    G.hp = alvinMaxHp(); G.restX = G.px; G.restY = G.py;
+    toast(TEXT.world.houseRest, 3200); saveGame(true); return;
+  }
+  // barn
+  const b = G.barnTile;
+  if (pt.x >= b.x - 1 && pt.x <= b.x + b.w && pt.y >= b.y - 1 && pt.y <= b.y + b.h) {
+    if (!G.arrived) { toast(TEXT.world.barnLocked, 3200); return; }
+    barnMenu(); return;
+  }
+}
+function restAtBarn() {
+  G.hp = alvinMaxHp(); G.restX = G.px; G.restY = G.py;
+  toast(TEXT.world.barnRest, 3000); saveGame(true);
+}
+
+// ---------------- movement & world update ----------------
+function boxSolid(nx, ny) {
+  const x0 = Math.floor((nx - 3) / TILE), x1 = Math.floor((nx + 3) / TILE);
+  const y0 = Math.floor((ny - 4) / TILE), y1 = Math.floor(ny / TILE);
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++)
+    if (isSolidTile(tx, ty)) return true;
+  return false;
+}
+function updatePlay(dt) {
+  G.playtime += dt;
+  // clock & day cycle
+  const prevDay = G.day;
+  G.clockMin += dt * 2.4;
+  if (G.clockMin >= 1440) {
+    G.clockMin -= 1440;
+    if (!G.endgame) { G.day++; toast(TEXT.world.newDay, 3000); }
+  }
+  if (G.encCooldown > 0) G.encCooldown -= dt;
+  // dialogue / choice take precedence
+  if (G.dialogue) {
+    G.dialogue.chars += dt * 55;
+    if (Input.confirm()) advanceDialogue();
+    return;
+  }
+  if (G.choice) {
+    const c = G.choice;
+    if (Input.up()) c.sel = (c.sel + c.options.length - 1) % c.options.length;
+    if (Input.down()) c.sel = (c.sel + 1) % c.options.length;
+    if (Input.confirm()) { const idx = c.sel; G.choice = null; c.onPick(idx); }
+    if (Input.back()) { G.choice = null; }
+    return;
+  }
+  if (G.battle) { updateBattle(dt); return; }
+  if (G.shop) { updateShop(dt); return; }
+  if (G.paused || G.registerOpen) return;
+  // movement
+  const v = Input.moveVec();
+  const speed = WALK_SPEED * (G.lead === "zoey" ? 1.3 : 1);
+  let dx = v.x * speed * dt, dy = v.y * speed * dt;
+  G.moving = (dx !== 0 || dy !== 0);
+  const prevTx = Math.floor(G.px / TILE);
+  if (dx !== 0 && !boxSolid(G.px + dx, G.py)) G.px += dx; else dx = 0;
+  if (dy !== 0 && !boxSolid(G.px, G.py + dy)) G.py += dy; else dy = 0;
+  if (v.x < -0.1) G.face = -1; else if (v.x > 0.1) G.face = 1;
+  if (G.moving) G.walkPhase += dt * 9; else G.walkPhase = 0;
+  const movedDist = Math.hypot(G.px - (G._lpx || G.px), G.py - (G._lpy || G.py));
+  // Alvin trail
+  G.trail.unshift({ x: G.px, y: G.py });
+  if (G.trail.length > 120) G.trail.pop();
+  updateAlvin(dt);
+  // area toast
+  const pt = playerTile();
+  const ak = areaKeyAt(pt.x, pt.y);
+  if (ak !== G.areaKey) {
+    G.areaKey = ak;
+    if (G.playtime > 2) { G.areaToastT = G.time + 2400; }
+  }
+  // boss triggers (westward crossings)
+  const tx = Math.floor(G.px / TILE);
+  if (!G.bosses.stag && prevTx > 245 && tx <= 245) {
+    startDialogue(TEXT.bosses.stag.before, () => startBattle("stag", {
+      boss: true, onWin: () => { G.bosses.stag = true; saveGame(true); startDialogue(TEXT.bosses.stag.after, null); },
+    }));
+  }
+  if (!G.bosses.barber && prevTx > 215 && tx <= 215) {
+    startDialogue(TEXT.bosses.barber.before, () => startBattle("barber", {
+      boss: true, onWin: () => { G.bosses.barber = true; saveGame(true); startDialogue(TEXT.bosses.barber.after, null); },
+    }));
+  }
+  // arrival
+  if (!G.arrived && Math.hypot(pt.x - G.endTile.x, pt.y - G.endTile.y) <= 6) doArrival();
+  // random encounters
+  if (G.moving && !G.arrived && G.encCooldown <= 0) {
+    const terr = tileAt(pt.x, pt.y);
+    if (".MWFS".indexOf(terr) >= 0) {
+      G.stepAcc += movedDist;
+      if (G.stepAcc > TILE) {
+        G.stepAcc = 0;
+        if (Math.random() < 0.016) startRandomBattle(pt);
+      }
+    }
+  }
+  G._lpx = G.px; G._lpy = G.py;
+  // interact
+  if (Input.confirm()) tryInteract();
+}
+function updateAlvin(dt) {
+  let target = null;
+  for (const p of G.trail) {
+    if (Math.hypot(p.x - G.px, p.y - G.py) >= 16) { target = p; break; }
+  }
+  if (!target) target = G.trail[G.trail.length - 1] || { x: G.px - 16, y: G.py };
+  // step aside when the player rests
+  if (!G.moving && Math.hypot(G.ax - G.px, G.ay - G.py) < 11) {
+    target = { x: G.px - G.face * 13, y: G.py + 7 };
+  }
+  const d = Math.hypot(target.x - G.ax, target.y - G.ay);
+  const sp = d > 70 ? 240 : 135;
+  if (d > 1.5) {
+    G.ax += (target.x - G.ax) / d * Math.min(d, sp * dt);
+    G.ay += (target.y - G.ay) / d * Math.min(d, sp * dt);
+    G.alvinFrame = ((G.time / 160) | 0) % 2;
+    if (target.x < G.ax - 1) G.alvinFace = -1; else if (target.x > G.ax + 1) G.alvinFace = 1;
+  }
+}
+function startRandomBattle(pt) {
+  let foe;
+  const r = Math.random();
+  if (pt.y < 118) {
+    foe = pt.y < 70 && r < 0.2 ? "frost" : pickWeighted(Math.random, [["goose", 4], ["bird", 3], ["beetle", 3]]);
+  } else if (pt.x >= 470) {
+    foe = pickWeighted(Math.random, [["beetle", 45], ["bird", 35], ["deer", 20]]);
+  } else if (pt.x >= 280) {
+    foe = pickWeighted(Math.random, [["deer", 35], ["chokeweed", 35], ["bird", 15], ["beetle", 15]]);
+  } else {
+    foe = pickWeighted(Math.random, [["deer", 30], ["chokeweed", 30], ["goose", 20], ["bird", 20]]);
+  }
+  if (foe === "deer" && hasItem("scarecrow") && Math.random() < 0.5) { G.encCooldown = 4; return; }
+  toast(TEXT.misc.encounter, 900);
+  startBattle(foe, {});
+}
+
+// ---------------- drawing: world ----------------
+const tintCanvas = document.createElement("canvas");
+tintCanvas.width = 480; tintCanvas.height = 320;
+function darkness() {
+  const h = G.clockMin / 60;
+  if (h >= 8 && h < 17) return 0;
+  if (h >= 17 && h < 21) return (h - 17) / 4 * 0.42;
+  if (h >= 21 || h < 5) return 0.42;
+  return (1 - (h - 5) / 3) * 0.42; // 5..8 dawn
+}
+function drawWorld() {
+  const camX = clamp(G.px - 240, 0, Math.max(0, G.cols * TILE - 480));
+  const camY = clamp(G.py - 170, 0, Math.max(0, G.rows * TILE - 320));
+  const wframe = ((G.time / 450) | 0) % 2;
+  const tx0 = Math.floor(camX / TILE), ty0 = Math.floor(camY / TILE);
+  for (let ty = ty0; ty <= ty0 + VIEW_H; ty++) for (let tx = tx0; tx <= tx0 + VIEW_W; tx++) {
+    ctx.drawImage(tileCanvas(tileAt(tx, ty), tx, ty, wframe), tx * TILE - camX, ty * TILE - camY);
+  }
+  // endgame field soil
+  if (G.endgame) for (const b of G.endgame.bushes) {
+    ctx.drawImage(tileCanvas("T", b.x, b.y, 0), b.x * TILE - camX, b.y * TILE - camY);
+  }
+  // forage brambles
+  for (const n of G.forage) {
+    if (G.forageDay[n.id] === G.day) continue;
+    const sx = n.x * TILE - camX, sy = n.y * TILE - camY;
+    if (sx < -20 || sy < -20 || sx > 480 || sy > 320) continue;
+    drawBramble(ctx, sx, sy, G.time);
+  }
+  // entities sorted by bottom edge
+  const ents = [];
+  for (const p of G.props) {
+    ents.push({ y: (p.y + p.h) * TILE, fn: () => {
+      if (p.kind === "house") drawHouseProp(ctx, p.x * TILE - camX, p.y * TILE - camY);
+      else drawBarnProp(ctx, p.x * TILE - camX, p.y * TILE - camY);
+    } });
+  }
+  for (const s of G.stands) {
+    ents.push({ y: (s.y + 1) * TILE, fn: () => drawStandProp(ctx, s.x * TILE - camX, s.y * TILE - camY) });
+  }
+  for (const s of G.sites) {
+    if (s.done) continue;
+    ents.push({ y: (s.y + 1) * TILE, fn: () => drawRescueBush(ctx, s.x * TILE - camX, s.y * TILE - camY, G.time) });
+  }
+  if (G.endgame) {
+    for (const b of G.endgame.bushes) {
+      ents.push({ y: (b.y + 1) * TILE, fn: () => drawPlantedBush(ctx, b.x * TILE - camX, b.y * TILE - camY, b, G.time) });
+    }
+    if (G.endgame.scarecrowPlaced) {
+      const sx = (G.barnTile.x + 7) * TILE - camX, sy = (G.barnTile.y + 5) * TILE - camY;
+      ents.push({ y: (G.barnTile.y + 6) * TILE, fn: () => drawScarecrowProp(ctx, sx, sy) });
+    }
+  }
+  // wagon + Alvin
+  ents.push({ y: G.ay + 2, fn: () => {
+    const af = G.alvinFace || 1;
+    drawWagon(ctx, G.ax - af * 11 - camX, G.ay - 12 - camY, rescuedCount());
+    drawAlvinSprite(ctx, G.ax - camX, G.ay - 9 - camY, G.moving ? G.alvinFrame : 0, af < 0);
+  } });
+  // player
+  ents.push({ y: G.py, fn: () => {
+    const spr = CHAR_SPRITES[G.lead][G.moving ? (((G.walkPhase | 0) % 2) + 1) : 0];
+    const bob = G.moving && ((G.walkPhase | 0) % 2 === 1) ? 1 : 0;
+    ctx.save();
+    if (G.face < 0) {
+      ctx.translate(G.px - camX + 5, G.py - spr.height + 2 - bob - camY);
+      ctx.scale(-1, 1); ctx.drawImage(spr, 0, 0);
+    } else {
+      ctx.drawImage(spr, G.px - 5 - camX, G.py - spr.height + 2 - bob - camY);
+    }
+    ctx.restore();
+  } });
+  ents.sort((a, b) => a.y - b.y);
+  for (const e of ents) e.fn();
+  // night tint
+  const dark = darkness();
+  if (dark > 0.02) {
+    const tg = tintCanvas.getContext("2d");
+    tg.clearRect(0, 0, 480, 320);
+    tg.fillStyle = "rgba(8,10,40," + dark.toFixed(3) + ")";
+    tg.fillRect(0, 0, 480, 320);
+    if (hasItem("lantern")) {
+      const px = G.px - camX, py = G.py - 8 - camY;
+      const grad = tg.createRadialGradient(px, py, 18, px, py, 74);
+      grad.addColorStop(0, "rgba(0,0,0,0.95)"); grad.addColorStop(1, "rgba(0,0,0,0)");
+      tg.globalCompositeOperation = "destination-out";
+      tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 74, 0, 7); tg.fill();
+      tg.globalCompositeOperation = "source-over";
+    }
+    ctx.drawImage(tintCanvas, 0, 0);
+  }
+  drawHUD();
+}
+function drawPanel(x, y, w, h) {
+  ctx.fillStyle = "rgba(16,26,12,0.82)"; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = "#cdbf9f"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+function drawText(text, x, y, size, color, align) {
+  ctx.font = "bold " + (size || 11) + "px 'Courier New', monospace";
+  ctx.textAlign = align || "left"; ctx.textBaseline = "top";
+  ctx.fillStyle = color || "#f2ead8";
+  ctx.fillText(text, x, y);
+}
+function objectiveText() {
+  if (!G.arrived) {
+    return rescuedCount() < 12 ? fmt(TEXT.world.objectiveJourney, { n: rescuedCount() }) : TEXT.world.objectiveBarn;
+  }
+  const eg = G.endgame;
+  if (!eg || eg.longTending) return TEXT.world.objectiveLong;
+  const honey = G.bag["honey"] || 0;
+  if (eg.wineStep === 0) {
+    return (eg.totalHarvested >= 300 && honey >= 2) ? TEXT.world.objectiveWine : fmt(TEXT.world.objectiveTend, { n: eg.totalHarvested });
+  }
+  return (eg.totalHarvested >= 450 && honey >= 2) ? TEXT.world.objectiveWine : fmt(TEXT.world.objectiveWine2, { n: eg.totalHarvested });
+}
+function drawHUD() {
+  drawPanel(6, 6, 168, 40);
+  ctx.fillStyle = "#4a3a8e"; ctx.beginPath(); ctx.arc(17, 17, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = "#6a55c9"; ctx.beginPath(); ctx.arc(15, 15, 2, 0, 7); ctx.fill();
+  drawText(G.berries + "", 27, 11, 12, "#ffd97a");
+  drawText("Alvin Lv " + G.lv, 62, 11, 11);
+  // hp bar
+  ctx.fillStyle = "#3a2a22"; ctx.fillRect(62, 27, 104, 7);
+  const frac = clamp(G.hp / alvinMaxHp(), 0, 1);
+  ctx.fillStyle = frac > 0.3 ? "#69b34c" : "#c93a2e";
+  ctx.fillRect(62, 27, 104 * frac, 7);
+  drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
+  // objective
+  const obj = objectiveText();
+  ctx.font = "bold 10px 'Courier New', monospace";
+  const w = ctx.measureText(obj).width + 16;
+  drawPanel(240 - w / 2, 6, w, 18);
+  drawText(obj, 240, 10, 10, "#f2ead8", "center");
+  // day / clock
+  const hh = String(Math.floor(G.clockMin / 60)).padStart(2, "0");
+  const mm = String(Math.floor(G.clockMin % 60)).padStart(2, "0");
+  drawPanel(396, 6, 78, 18);
+  drawText("Day " + (G.endgame ? G.endgame.day : G.day) + " " + hh + ":" + mm, 435, 10, 10, "#cdbf9f", "center");
+  // area toast
+  if (G.time < G.areaToastT && G.areaKey) {
+    ctx.font = "bold 22px Georgia, serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillStyle = "rgba(10,16,8,0.55)";
+    const name = TEXT.areas[G.areaKey];
+    const tw = ctx.measureText(name).width;
+    ctx.fillRect(240 - tw / 2 - 14, 44, tw + 28, 34);
+    ctx.fillStyle = "#f2ead8"; ctx.fillText(name, 240, 50);
+  }
+  // toast
+  if (G.toast && G.time < G.toast.until && !G.dialogue) {
+    ctx.font = "bold 11px 'Courier New', monospace";
+    const tw = ctx.measureText(G.toast.text).width + 20;
+    drawPanel(240 - tw / 2, 282, tw, 20);
+    drawText(G.toast.text, 240, 287, 11, "#ffd97a", "center");
+  }
+}
+function drawDialogue() {
+  const d = G.dialogue; if (!d) return;
+  drawPanel(10, 246, 460, 66);
+  const line = d.lines[d.i];
+  const shown = line.substring(0, Math.min(line.length, d.chars | 0));
+  const wrapped = wrapText(shown, 54);
+  ctx.font = "12px 'Courier New', monospace";
+  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
+  wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 20, 254 + i * 16));
+  if (d.chars >= line.length) {
+    if (((G.time / 400) | 0) % 2 === 0) drawText("▼", 452, 296, 11, "#ffd97a");
+  }
+}
+function drawChoice() {
+  const c = G.choice; if (!c) return;
+  drawPanel(90, 196, 300, 44 + c.options.length * 16);
+  const wrapped = wrapText(c.prompt, 34);
+  ctx.font = "bold 11px 'Courier New', monospace";
+  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#ffd97a";
+  wrapped.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 102, 204 + i * 13));
+  ctx.fillStyle = "#f2ead8"; ctx.font = "12px 'Courier New', monospace";
+  c.options.forEach((o, i) => {
+    const y = 204 + wrapped.length * 13 + 4 + i * 16;
+    if (i === c.sel) ctx.fillText(">", 102, y);
+    ctx.fillText(o, 116, y);
+  });
+}
+
+// ---------------- drawing: title / select / controls ----------------
+function drawTitleScene() {
+  // farmyard diorama
+  for (let ty = 0; ty < VIEW_H; ty++) for (let tx = 0; tx < VIEW_W; tx++) {
+    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * TILE, ty * TILE);
+  }
+  ctx.fillStyle = "#c9b083"; ctx.fillRect(0, 216, 480, 14); // path
+  drawHouseProp(ctx, 26, 42);
+  drawBarnProp(ctx, 372, 36);
+  // fence
+  ctx.fillStyle = "#8a5a33";
+  for (let x = 150; x < 340; x += 14) { ctx.fillRect(x, 120, 3, 10); }
+  ctx.fillRect(150, 123, 190, 2);
+  // blueberry rows
+  const fake = { stage: 4, weeds: false, needsWater: false, blanket: false };
+  for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 250, fake, G.time);
+  const fake2 = { stage: 2, weeds: false, needsWater: false, blanket: false };
+  for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 282, fake2, G.time);
+  // wanderers
+  for (const w of G.wanderers) {
+    const moving = w.wait <= 0;
+    const frame = moving ? (((G.time / 200) | 0) % 2) + 1 : 0;
+    if (w.isDog) drawAlvinSprite(ctx, w.x, w.y, moving ? ((G.time / 160) | 0) % 2 : 0, w.face < 0);
+    else {
+      const spr = CHAR_SPRITES[w.key][frame];
+      ctx.save();
+      if (w.face < 0) { ctx.translate(w.x + 5, w.y); ctx.scale(-1, 1); ctx.drawImage(spr, 0, 0); }
+      else ctx.drawImage(spr, w.x - 5, w.y);
+      ctx.restore();
+    }
+  }
+}
+function drawTitle() {
+  drawTitleScene();
+  ctx.fillStyle = "rgba(10,18,8,0.45)"; ctx.fillRect(0, 0, 480, 128);
+  ctx.font = "bold 30px Georgia, serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  ctx.fillStyle = "#1d2b1a"; ctx.fillText(TEXT.title.name, 242, 20);
+  ctx.fillStyle = "#ffd97a"; ctx.fillText(TEXT.title.name, 240, 18);
+  ctx.font = "italic 13px Georgia, serif"; ctx.fillStyle = "#f2ead8";
+  ctx.fillText(TEXT.title.sub, 240, 56);
+  const items = [TEXT.title.newGame];
+  if (G.hasSave) items.push(TEXT.title.continueGame);
+  items.push(TEXT.title.controls);
+  G._titleItems = items;
+  ctx.font = "bold 15px 'Courier New', monospace";
+  items.forEach((it, i) => {
+    const y = 84 + i * 20;
+    if (i === G.titleSel) { ctx.fillStyle = "#ffd97a"; ctx.fillText(">", 168, y); }
+    ctx.fillStyle = i === G.titleSel ? "#ffd97a" : "#f2ead8";
+    ctx.fillText(it, 240, y);
+  });
+  if (!G.worldReady && !G.loadError) drawText(TEXT.title.growing, 240, 296, 11, "#cdbf9f", "center");
+  if (G.loadError) drawText(TEXT.misc.noWorld, 240, 296, 11, "#e88", "center");
+}
+function drawSelect() {
+  ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, 480, 320);
+  for (let ty = 0; ty < VIEW_H; ty++) for (let tx = 0; tx < VIEW_W; tx++)
+    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * TILE, ty * TILE);
+  drawPanel(30, 18, 420, 284);
+  drawText(TEXT.select.heading, 240, 30, 16, "#ffd97a", "center");
+  LEAD_KEYS.forEach((k, i) => {
+    const x = 62 + i * 62, y = 66;
+    if (i === G.selIdx) { ctx.strokeStyle = "#ffd97a"; ctx.lineWidth = 2; ctx.strokeRect(x - 24, y - 6, 50, 66); }
+    const im = IMG.cast[k];
+    if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, x - 22, y, 44, 52);
+    else {
+      const spr = CHAR_SPRITES[k][0];
+      ctx.drawImage(spr, x - 20, y, 40, spr.height * 4);
+    }
+    drawText(TEXT.leads[k].name, x + 1, y + 58, 10, i === G.selIdx ? "#ffd97a" : "#f2ead8", "center");
+  });
+  const lead = TEXT.leads[LEAD_KEYS[G.selIdx]];
+  drawText(lead.name.toUpperCase(), 240, 148, 14, "#ffd97a", "center");
+  ctx.font = "11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
+  wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 172 + i * 14));
+  wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 216 + i * 14));
+  drawText(TEXT.select.hint, 240, 262, 10, "#cdbf9f", "center");
+  drawText(TEXT.misc.chooseLead, 240, 278, 10, "#cdbf9f", "center");
+}
+function drawControlsBody() {
+  drawText(TEXT.controls.heading, 240, 40, 16, "#ffd97a", "center");
+  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
+  TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, 92, 76 + i * 20));
+  const m = TEXT.controls.music + ": " + (Music.on ? TEXT.controls.on : TEXT.controls.off);
+  ctx.fillStyle = G.ctrlSel === 0 ? "#ffd97a" : "#f2ead8";
+  ctx.fillText((G.ctrlSel === 0 ? "> " : "  ") + m, 92, 76 + TEXT.controls.lines.length * 20 + 8);
+  ctx.fillStyle = G.ctrlSel === 1 ? "#ffd97a" : "#f2ead8";
+  ctx.fillText((G.ctrlSel === 1 ? "> " : "  ") + TEXT.controls.back, 92, 76 + TEXT.controls.lines.length * 20 + 32);
+}
+function drawControls() {
+  ctx.fillStyle = "#1d2b1a"; ctx.fillRect(0, 0, 480, 320);
+  drawPanel(60, 24, 360, 272);
+  drawControlsBody();
+}
+
+// ---------------- battles ----------------
+const FOE_STATS = {
+  beetle: { hp: 14, atk: 4, xp: 9 }, bird: { hp: 12, atk: 3, xp: 9 },
+  deer: { hp: 20, atk: 5, xp: 13 }, chokeweed: { hp: 16, atk: 4, xp: 12 },
+  goose: { hp: 18, atk: 5, xp: 13 }, frost: { hp: 16, atk: 6, xp: 13 },
+  stag: { hp: 48, atk: 8, xp: 30 }, barber: { hp: 42, atk: 7, xp: 28 },
+};
+const MOVE_DEFS = [
+  { id: "bark", lv: 1 }, { id: "nudge", lv: 1 }, { id: "bound", lv: 3 },
+  { id: "guard", lv: 4 }, { id: "dig", lv: 5 },
+];
+function knownMoves() { return MOVE_DEFS.filter(m => m.lv <= G.lv); }
+function startBattle(foeKey, opts) {
+  opts = opts || {};
+  const pt = playerTile();
+  const progress = clamp((700 - pt.x) / 500, 0, 1);
+  const base = FOE_STATS[foeKey];
+  const mult = 1 + progress * 0.8 + rescuedCount() * 0.03;
+  G.battle = {
+    foe: foeKey, def: TEXT.foes[foeKey], boss: !!opts.boss,
+    foeHp: Math.round(base.hp * mult), foeMax: Math.round(base.hp * mult),
+    foeAtk: Math.round(base.atk * (1 + progress * 0.5)),
+    xpVal: base.xp + Math.round(progress * 8),
+    phase: "msg", msgQueue: [], afterMsgs: null, sel: 0,
+    guardTurns: 0, pieUsed: false, entangled: false, foeSkip: false,
+    onWin: opts.onWin || null, shake: 0,
+  };
+  const B = G.battle;
+  const intro = [B.def.intro];
+  if (G.lead === "lily" && !B.boss && Math.random() < 0.25) {
+    battleMsg(intro.concat([TEXT.battle.lilyRelent, B.def.relent]), () => endBattleWin(true));
+  } else {
+    battleMsg(intro, () => { B.phase = "menu"; });
+  }
+}
+function battleMsg(msgs, after) {
+  const B = G.battle; if (!B) return;
+  B.msgQueue = msgs.slice(); B.afterMsgs = after || null; B.phase = "msg"; B.chars = 0;
+}
+function endBattleWin(byCalm) {
+  const B = G.battle; if (!B) return;
+  let xp = byCalm ? Math.max(1, Math.round(B.xpVal / 2)) : B.xpVal;
+  G.xp += xp;
+  const msgs = [fmt(TEXT.battle.xpGain, { xp: xp })];
+  while (G.xp >= xpNext() && G.lv < 12) {
+    G.xp -= xpNext(); G.lv++;
+    msgs.push(fmt(TEXT.battle.levelUp, { lv: G.lv }));
+    for (const m of MOVE_DEFS) if (m.lv === G.lv) msgs.push(fmt(TEXT.battle.learned, { move: TEXT.alvin.moves[m.id] }));
+    G.hp = Math.min(alvinMaxHp(), G.hp + 6);
+  }
+  const onWin = B.onWin;
+  battleMsg(msgs, () => { G.battle = null; G.encCooldown = 8; if (onWin) onWin(); });
+}
+function endBattleEscape() {
+  G.battle = null; G.encCooldown = 8;
+}
+function endBattleFlag() {
+  const B = G.battle;
+  battleMsg([TEXT.battle.flag, TEXT.battle.flagWake], () => {
+    G.battle = null;
+    G.berries = Math.floor(G.berries * 0.9);
+    G.hp = alvinMaxHp();
+    G.px = G.restX; G.py = G.restY; G.trail = [];
+    G.ax = G.px - 18; G.ay = G.py;
+    G.encCooldown = 10;
+  });
+}
+function foeAct() {
+  const B = G.battle; if (!B) return;
+  if (B.foeHp <= 0) { battleMsg([fmt(TEXT.battle.foeYields, { foe: B.def.name })], () => endBattleWin(false)); return; }
+  if (B.foeSkip) {
+    B.foeSkip = false;
+    battleMsg(["The " + B.def.name + " is startled and loses its moment."], () => { B.phase = "menu"; });
+    return;
+  }
+  const msgs = [];
+  let dmg = B.foeAtk + ((Math.random() * 4) | 0) - 1;
+  if (B.foe === "goose" && Math.random() < 0.3) { msgs.push(TEXT.battle.foeHonk); dmg = Math.max(1, dmg - 2); }
+  else if (B.foe === "chokeweed" && Math.random() < 0.25) { msgs.push(TEXT.battle.foeEntangle); B.entangled = true; }
+  else if (B.foe === "frost" && Math.random() < 0.3) { msgs.push(TEXT.battle.foeChill); dmg += 1; }
+  else msgs.push(fmt(TEXT.battle.foeHit, { foe: B.def.name }));
+  if (B.foe === "frost" && hasItem("frost-blanket")) dmg = Math.ceil(dmg / 2);
+  if (B.guardTurns > 0) { dmg = Math.ceil(dmg / 2); B.guardTurns--; }
+  dmg = Math.max(1, dmg);
+  G.hp -= dmg; B.shake = 6;
+  msgs.push("Alvin takes " + dmg + " damage.");
+  battleMsg(msgs, () => {
+    if (G.hp <= 0) { endBattleFlag(); return; }
+    if (B.entangled) {
+      B.entangled = false;
+      battleMsg(["Alvin is tangled and can't move!"], () => foeAct());
+      return;
+    }
+    B.phase = "menu";
+  });
+}
+function doMove(id) {
+  const B = G.battle;
+  let dmg = 0; const msgs = [];
+  if (id === "bark") { dmg = 5 + G.lv; msgs.push(TEXT.battle.barkHit); }
+  else if (id === "nudge") { dmg = 4 + G.lv; msgs.push(TEXT.battle.nudgeHit); }
+  else if (id === "bound") { dmg = 7 + G.lv; msgs.push(TEXT.battle.boundHit); if (Math.random() < 0.3) B.foeSkip = true; }
+  else if (id === "dig") { dmg = (8 + G.lv) * (hasItem("trowel") ? 1.5 : 1); msgs.push(TEXT.battle.digHit); }
+  else if (id === "guard") { B.guardTurns = 2; msgs.push(TEXT.battle.guardUp); }
+  if (dmg > 0) {
+    dmg = Math.max(1, Math.round(dmg * (0.85 + Math.random() * 0.3)));
+    B.foeHp -= dmg; B.shake = 6;
+    msgs.push("It lands for " + dmg + ".");
+  }
+  battleMsg(msgs, () => foeAct());
+}
+function doCalm(bonus) {
+  const B = G.battle;
+  if (B.boss && B.foeHp > B.foeMax * 0.35) {
+    battleMsg([TEXT.battle.calmTry, TEXT.battle.calmBossLocked], () => { B.phase = "menu"; });
+    return;
+  }
+  let chance = B.def.temper + (bonus || 0) + (B.foeHp < B.foeMax * 0.5 ? 0.15 : 0);
+  if (G.lead === "constance") chance += 0.1;
+  if (Math.random() < chance) {
+    battleMsg([TEXT.battle.calmTry, TEXT.battle.calmWin, B.def.relent], () => endBattleWin(true));
+  } else {
+    battleMsg([TEXT.battle.calmTry, TEXT.battle.calmFail], () => foeAct());
+  }
+}
+function doLead() {
+  const B = G.battle;
+  const lead = G.lead;
+  if (lead === "frank") {
+    const heal = Math.round(alvinMaxHp() * 0.4);
+    G.hp = Math.min(alvinMaxHp(), G.hp + heal);
+    battleMsg([TEXT.battle.sigText.frank, "Alvin recovers " + heal + " HP."], () => foeAct());
+  } else if (lead === "constance") {
+    doCalm(0.35);
+  } else if (lead === "jeremiah") {
+    if (G.berries < 3) { battleMsg([TEXT.battle.sigNoBerries], () => { B.phase = "menu"; }); return; }
+    G.berries -= 3;
+    const dmg = Math.round((12 + G.lv * 1.5) * (0.9 + Math.random() * 0.2));
+    B.foeHp -= dmg; B.shake = 8;
+    battleMsg([TEXT.battle.sigText.jeremiah, "It lands for " + dmg + "."], () => foeAct());
+  } else if (lead === "zoey") {
+    battleMsg([TEXT.battle.sigText.zoey, TEXT.battle.runWin], () => endBattleEscape());
+  } else if (lead === "lily") {
+    if (Math.random() < 0.5 && !(B.boss && B.foeHp > B.foeMax * 0.35)) {
+      battleMsg([TEXT.battle.lilyLead, B.def.relent], () => endBattleWin(true));
+    } else {
+      B.foeSkip = true;
+      battleMsg([TEXT.battle.lilyLead], () => foeAct());
+    }
+  } else if (lead === "oma") {
+    if (B.pieUsed) { battleMsg([TEXT.battle.sigPieUsed], () => { B.phase = "menu"; }); return; }
+    B.pieUsed = true;
+    G.hp = alvinMaxHp();
+    battleMsg([TEXT.battle.sigText.oma, TEXT.battle.pieUsed], () => foeAct());
+  }
+}
+function doRun() {
+  const B = G.battle;
+  if (B.boss) { battleMsg([TEXT.battle.runFail], () => foeAct()); return; }
+  const chance = G.lead === "zoey" ? 1 : 0.75;
+  if (Math.random() < chance) battleMsg([TEXT.battle.runWin], () => endBattleEscape());
+  else battleMsg([TEXT.battle.runFail], () => foeAct());
+}
+function usableBagItems() {
+  const usable = ["blueberries", "basket", "pie", "honey", "compost", "shears"];
+  return usable.filter(k => (G.bag[k] || 0) > 0 && (k !== "shears" || G.battle.foe === "chokeweed" || true));
+}
+function doBagItem(key) {
+  const B = G.battle;
+  if ((G.bag[key] || 0) <= 0) { B.phase = "menu"; return; }
+  if (key === "shears" && B.foe !== "chokeweed") {
+    battleMsg(["The shears snap at the air. Not the tool for this."], () => { B.phase = "bag"; });
+    return;
+  }
+  G.bag[key]--;
+  if (key === "blueberries") { G.hp = Math.min(alvinMaxHp(), G.hp + 10); battleMsg(["Alvin scarfs the blueberries. +10 HP."], () => foeAct()); }
+  else if (key === "basket") { G.hp = Math.min(alvinMaxHp(), G.hp + 30); battleMsg(["Alvin empties half the basket in one go. +30 HP."], () => foeAct()); }
+  else if (key === "pie") { G.hp = alvinMaxHp(); battleMsg([TEXT.battle.pieUsed], () => foeAct()); }
+  else if (key === "honey") { const h = Math.round(alvinMaxHp() / 2); G.hp = Math.min(alvinMaxHp(), G.hp + h); battleMsg(["Honey, slow and golden. Alvin recovers " + h + " HP."], () => foeAct()); }
+  else if (key === "compost") { B.foeHp -= 6; B.shake = 5; battleMsg([TEXT.battle.compostHit, "It lands for 6."], () => foeAct()); }
+  else if (key === "shears") { B.foeHp = 0; battleMsg([TEXT.battle.shearsWin], () => foeAct()); }
+}
+function updateBattle(dt) {
+  const B = G.battle; if (!B) return;
+  if (B.shake > 0) B.shake -= dt * 10;
+  if (B.phase === "msg") {
+    B.chars = (B.chars || 0) + dt * 55;
+    if (Input.confirm()) {
+      const cur = B.msgQueue[0] || "";
+      if ((B.chars || 0) < cur.length) { B.chars = cur.length; return; }
+      B.msgQueue.shift(); B.chars = 0;
+      if (!B.msgQueue.length) { const a = B.afterMsgs; B.afterMsgs = null; if (a) a(); }
+    }
+    return;
+  }
+  if (B.phase === "menu") {
+    const n = TEXT.battle.menu.length;
+    if (Input.up()) B.sel = (B.sel + n - 1) % n;
+    if (Input.down()) B.sel = (B.sel + 1) % n;
+    if (Input.left()) B.sel = (B.sel + n - 1) % n;
+    if (Input.right()) B.sel = (B.sel + 1) % n;
+    if (Input.confirm()) {
+      const pick = TEXT.battle.menu[B.sel];
+      if (pick === "FIGHT") { B.phase = "fight"; B.sel = 0; }
+      else if (pick === "LEAD") doLead();
+      else if (pick === "BAG") { B.phase = "bag"; B.sel = 0; }
+      else if (pick === "CALM") doCalm(0);
+      else if (pick === "RUN") doRun();
+    }
+    return;
+  }
+  if (B.phase === "fight") {
+    const moves = knownMoves();
+    if (Input.up()) B.sel = (B.sel + moves.length - 1) % moves.length;
+    if (Input.down()) B.sel = (B.sel + 1) % moves.length;
+    if (Input.back()) { B.phase = "menu"; B.sel = 0; return; }
+    if (Input.confirm()) doMove(moves[B.sel].id);
+    return;
+  }
+  if (B.phase === "bag") {
+    const items = usableBagItems();
+    if (!items.length) { battleMsg(["The bag is empty of anything useful."], () => { B.phase = "menu"; }); return; }
+    if (Input.up()) B.sel = (B.sel + items.length - 1) % items.length;
+    if (Input.down()) B.sel = (B.sel + 1) % items.length;
+    if (Input.back()) { B.phase = "menu"; B.sel = 0; return; }
+    if (Input.confirm()) doBagItem(items[B.sel]);
+    return;
+  }
+}
+function drawBattle() {
+  const B = G.battle; if (!B) return;
+  // backdrop: meadow under a wide sky
+  ctx.fillStyle = "#a8d8f0"; ctx.fillRect(0, 0, 480, 150);
+  ctx.fillStyle = "#cfe8b8"; ctx.fillRect(0, 130, 480, 60);
+  ctx.fillStyle = "#69b34c"; ctx.fillRect(0, 180, 480, 140);
+  ctx.fillStyle = "#589c3e";
+  for (let i = 0; i < 40; i++) ctx.fillRect((hash2(i, 7) % 480), 190 + (hash2(i, 9) % 120), 3, 2);
+  const shakeX = B.shake > 0 ? ((Math.random() * 4) | 0) - 2 : 0;
+  // foe
+  const fim = IMG.foes[B.foe];
+  if (fim && fim.complete && fim.naturalWidth > 0) {
+    const sc = Math.min(120 / fim.naturalWidth, 120 / fim.naturalHeight);
+    const w = fim.naturalWidth * sc, h = fim.naturalHeight * sc;
+    ctx.drawImage(fim, 330 - w / 2 + shakeX, 128 - h, w, h);
+  } else {
+    ctx.fillStyle = "#7a4a8e"; ctx.fillRect(290 + shakeX, 50, 80, 80);
+  }
+  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, 134, 52, 8, 0, 0, 7); ctx.fill();
+  // lead + Alvin
+  const lspr = CHAR_SPRITES[G.lead][0];
+  ctx.drawImage(lspr, 56, 196, lspr.width * 3, lspr.height * 3);
+  const aspr = ALVIN_SPRITES[0];
+  ctx.drawImage(aspr, 108, 218, aspr.width * 5, aspr.height * 5);
+  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(140, 264, 46, 7, 0, 0, 7); ctx.fill();
+  // foe panel
+  drawPanel(14, 12, 190, 40);
+  drawText(B.def.name, 22, 17, 12, B.boss ? "#ffd97a" : "#f2ead8");
+  ctx.fillStyle = "#3a2a22"; ctx.fillRect(22, 36, 170, 7);
+  ctx.fillStyle = "#c93a2e"; ctx.fillRect(22, 36, 170 * clamp(B.foeHp / B.foeMax, 0, 1), 7);
+  // Alvin panel
+  drawPanel(268, 196, 198, 44);
+  drawText("Alvin  Lv " + G.lv, 276, 201, 12);
+  ctx.fillStyle = "#3a2a22"; ctx.fillRect(276, 219, 180, 7);
+  const frac = clamp(G.hp / alvinMaxHp(), 0, 1);
+  ctx.fillStyle = frac > 0.3 ? "#69b34c" : "#c93a2e";
+  ctx.fillRect(276, 219, 180 * frac, 7);
+  drawText("HP " + Math.max(0, G.hp) + " / " + alvinMaxHp(), 276, 229, 9, "#cdbf9f");
+  // message / menus
+  drawPanel(10, 246, 460, 66);
+  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
+  if (B.phase === "msg") {
+    const cur = B.msgQueue[0] || "";
+    const shown = cur.substring(0, Math.min(cur.length, (B.chars || 0) | 0));
+    wrapText(shown, 54).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 20, 254 + i * 16));
+  } else if (B.phase === "menu") {
+    ctx.fillText(TEXT.battle.alvinTurn, 20, 254);
+    TEXT.battle.menu.forEach((m, i) => {
+      const x = 300 + (i % 2) * 82, y = 252 + ((i / 2) | 0) * 20;
+      if (i === B.sel) { ctx.fillStyle = "#ffd97a"; ctx.fillText(">", x - 12, y); }
+      ctx.fillStyle = i === B.sel ? "#ffd97a" : "#f2ead8";
+      ctx.fillText(m, x, y);
+    });
+  } else if (B.phase === "fight") {
+    ctx.fillText(TEXT.battle.alvinTurn, 20, 254);
+    knownMoves().forEach((m, i) => {
+      const y = 252 + i * 13;
+      if (i === B.sel) { ctx.fillStyle = "#ffd97a"; ctx.fillText(">", 288, y); }
+      ctx.fillStyle = i === B.sel ? "#ffd97a" : "#f2ead8";
+      ctx.fillText(TEXT.alvin.moves[m.id], 302, y);
+    });
+  } else if (B.phase === "bag") {
+    ctx.fillText(TEXT.battle.alvinTurn, 20, 254);
+    usableBagItems().forEach((k, i) => {
+      const y = 252 + i * 13;
+      if (i === B.sel) { ctx.fillStyle = "#ffd97a"; ctx.fillText(">", 288, y); }
+      ctx.fillStyle = i === B.sel ? "#ffd97a" : "#f2ead8";
+      ctx.fillText(TEXT.items[k].name + " x" + G.bag[k], 302, y);
+    });
+  }
+}
+
+// ---------------- shop ----------------
+G.ctrlSel = 0; G.controlsOpen = false; G.alvinFace = 1;
+function shopRows(standIdx, isBarn) {
+  const rows = [{ type: "rest" }];
+  for (const k of Object.keys(TEXT.items)) {
+    if (!isBarn && ITEM_META[k].minStand > standIdx) continue;
+    rows.push({ type: "item", key: k });
+  }
+  rows.push({ type: "leave" });
+  return rows;
+}
+function openShop(standIdx, isBarn) {
+  if (!isBarn && G.stands[standIdx]) G.stands[standIdx].visited = true;
+  G.shop = { standIdx: standIdx, isBarn: !!isBarn, sel: 0, rows: shopRows(standIdx, isBarn) };
+}
+function shopPrice(key) {
+  let p = TEXT.items[key].price;
+  if (G.lead === "constance") p = Math.max(1, Math.round(p * 0.8));
+  return p;
+}
+function updateShop(dt) {
+  const S = G.shop;
+  if (Input.up()) S.sel = (S.sel + S.rows.length - 1) % S.rows.length;
+  if (Input.down()) S.sel = (S.sel + 1) % S.rows.length;
+  if (Input.back()) { G.shop = null; return; }
+  if (!Input.confirm()) return;
+  const row = S.rows[S.sel];
+  if (row.type === "leave") { G.shop = null; return; }
+  if (row.type === "rest") {
+    G.hp = alvinMaxHp(); G.restX = G.px; G.restY = G.py;
+    G.shop = null; toast(TEXT.shop.rested, 3200); saveGame(true); return;
+  }
+  const key = row.key, def = TEXT.items[key];
+  if (def.kind !== "food" && hasItem(key)) { toast(TEXT.shop.owned); return; }
+  const price = shopPrice(key);
+  if (G.berries < price) { toast(TEXT.shop.cantAfford); return; }
+  G.berries -= price; G.bag[key] = (G.bag[key] || 0) + 1;
+  toast(fmt(TEXT.shop.bought, { item: def.name }));
+}
+function drawShop() {
+  const S = G.shop; if (!S) return;
+  drawPanel(28, 22, 424, 276);
+  drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, 44, 32, 15, "#ffd97a");
+  drawText(G.berries + " " + TEXT.shop.berries, 436, 34, 12, "#ffd97a", "right");
+  if (!S.isBarn) {
+    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#cdbf9f";
+    wrapText(TEXT.shop.keeperLine, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 44, 54 + i * 12));
+  }
+  S.rows.forEach((row, i) => {
+    const y = 84 + i * 17;
+    if (i === S.sel) { ctx.fillStyle = "#ffd97a"; drawText(">", 40, y, 12, "#ffd97a"); }
+    if (row.type === "rest") { drawText(TEXT.shop.restRow, 58, y, 11, i === S.sel ? "#ffd97a" : "#f2ead8"); return; }
+    if (row.type === "leave") { drawText(TEXT.shop.leave, 58, y, 11, i === S.sel ? "#ffd97a" : "#f2ead8"); return; }
+    const def = TEXT.items[row.key];
+    const im = IMG.items[row.key];
+    if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, 56, y - 2, 16, 16);
+    drawText(def.name + (G.bag[row.key] ? " x" + G.bag[row.key] : ""), 78, y, 11, i === S.sel ? "#ffd97a" : "#f2ead8");
+    const right = (def.kind !== "food" && hasItem(row.key)) ? TEXT.shop.owned : shopPrice(row.key) + " " + TEXT.shop.berries;
+    drawText(right, 436, y, 11, "#cdbf9f", "right");
+  });
+  const selRow = S.rows[S.sel];
+  if (selRow && selRow.type === "item") {
+    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#cdbf9f";
+    wrapText(TEXT.items[selRow.key].desc, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 44, 84 + S.rows.length * 17 + 6 + i * 12));
+  }
+}
+
+// ---------------- endgame ----------------
+function seasonKey() {
+  if (!G.endgame) return "summer";
+  const order = ["summer", "fall", "winter", "spring"];
+  return order[Math.floor((G.endgame.day - 1) / 30) % 4];
+}
+function setupEndgame() {
+  const barn = G.barnTile;
+  const cands = [];
+  for (let y = barn.y + 4; y <= barn.y + 11; y++) for (let x = barn.x - 8; x <= barn.x + 10; x++) {
+    const c = tileAt(x, y);
+    if (".FM".indexOf(c) < 0 || propAt(x, y) || standAt(x, y)) continue;
+    cands.push({ x: x, y: y });
+  }
+  cands.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  const chosen = [];
+  for (const c of cands) {
+    if (chosen.length >= 12) break;
+    if (chosen.every(o => Math.abs(o.x - c.x) + Math.abs(o.y - c.y) >= 2)) chosen.push(c);
+  }
+  for (const c of cands) {
+    if (chosen.length >= 12) break;
+    if (chosen.indexOf(c) < 0) chosen.push(c);
+  }
+  G.endgame = {
+    day: 1, totalHarvested: 0, wineStep: 0, longTending: false,
+    seedlingsPlanted: 0, scarecrowPlaced: false, frostTonight: false,
+    bushes: chosen.map((t, i) => ({
+      name: TEXT.plants[i] ? TEXT.plants[i].name : "BUSH", x: t.x, y: t.y,
+      stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: false,
+    })),
+  };
+}
+function doArrival() {
+  G.arrived = true;
+  setupEndgame();
+  saveGame(true);
+  startDialogue(TEXT.scenes.arrival, null);
+}
+function tendOne(b) {
+  const eg = G.endgame;
+  if (seasonKey() === "winter") { toast(TEXT.tend.winterRest, 3000); return; }
+  if (b.weeds) { b.weeds = false; toast(fmt(TEXT.tend.weeded, { name: b.name })); return; }
+  if (b.needsWater) {
+    if (!hasItem("watering-can")) { toast(TEXT.tend.noCan, 3000); return; }
+    b.needsWater = false; toast(fmt(TEXT.tend.watered, { name: b.name })); return;
+  }
+  if (b.stage === 4) {
+    let n = 40 + ((Math.random() * 31) | 0);
+    if (hasItem("compost")) n += 5;
+    G.berries += n; eg.totalHarvested += n;
+    b.stage = 2; b.needsWater = true;
+    toast(fmt(TEXT.tend.harvest, { name: b.name, n: n }), 3200);
+    saveGame(true);
+    return;
+  }
+  if (eg.frostTonight && hasItem("frost-blanket")) {
+    b.blanket = !b.blanket;
+    toast(fmt(b.blanket ? TEXT.tend.blanketed : TEXT.tend.unblanketed, { name: b.name }));
+    return;
+  }
+  toast(fmt(TEXT.tend.notRipe, { name: b.name, stage: TEXT.tend.stages[b.stage] }), 2600);
+}
+function tendBush(b) {
+  if (G.lead === "oma") {
+    let any = false;
+    for (const o of G.endgame.bushes) if (o.y === b.y) { tendOneSilent(o); any = true; }
+    if (any) toast(TEXT.tend.rowTended, 3000);
+    return;
+  }
+  tendOne(b);
+}
+function tendOneSilent(b) { // Oma's row-wide tending: same care, no toasts
+  if (seasonKey() === "winter") return;
+  if (b.weeds) { b.weeds = false; return; }
+  if (b.needsWater && hasItem("watering-can")) { b.needsWater = false; return; }
+  if (b.stage === 4) {
+    const n = 40 + ((Math.random() * 31) | 0);
+    G.berries += n; G.endgame.totalHarvested += n;
+    b.stage = 2; b.needsWater = true;
+  }
+}
+function barnMenu() {
+  const eg = G.endgame;
+  const opts = [], acts = [];
+  opts.push(TEXT.shop.restRow); acts.push(() => restAtBarn());
+  opts.push(TEXT.tend.sleep); acts.push(() => {
+    startChoice(TEXT.tend.sleepQ, [TEXT.tend.sleep, TEXT.tend.stay], i => { if (i === 0) doSleep(); });
+  });
+  const honey = G.bag["honey"] || 0;
+  const wineReady = eg && ((eg.wineStep === 0 && eg.totalHarvested >= 300 && honey >= 2) ||
+    (eg.wineStep === 1 && eg.totalHarvested >= 450 && honey >= 2) ||
+    (eg.longTending && eg.totalHarvested >= 150 && honey >= 2));
+  if (wineReady) { opts.push(TEXT.tend.wineAtBarn); acts.push(() => doWine()); }
+  if ((G.bag["seedlings"] || 0) > 0) { opts.push(TEXT.items.seedlings.name); acts.push(() => plantSeedling()); }
+  if (hasItem("scarecrow") && eg && !eg.scarecrowPlaced) {
+    opts.push(TEXT.items.scarecrow.name); acts.push(() => {
+      eg.scarecrowPlaced = true; toast(TEXT.tend.scarecrowPlaced, 3200); saveGame(true);
+    });
+  }
+  opts.push(TEXT.shop.heading); acts.push(() => openShop(4, true));
+  opts.push(TEXT.shop.leave); acts.push(() => {});
+  startChoice(TEXT.areas.barn, opts, i => acts[i]());
+}
+function plantSeedling() {
+  const eg = G.endgame, barn = G.barnTile;
+  for (let y = barn.y + 4; y <= barn.y + 11; y++) for (let x = barn.x - 8; x <= barn.x + 10; x++) {
+    const c = tileAt(x, y);
+    if (".FM".indexOf(c) < 0 || propAt(x, y) || standAt(x, y)) continue;
+    if (eg.bushes.some(b => b.x === x && b.y === y)) continue;
+    G.bag["seedlings"]--;
+    eg.seedlingsPlanted++;
+    eg.bushes.push({ name: "SEEDLING " + eg.seedlingsPlanted, x: x, y: y, stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: true });
+    toast(TEXT.tend.seedlingPlanted, 3200);
+    saveGame(true);
+    return;
+  }
+  toast(TEXT.tend.notRipe.replace("{name}", "The field").replace("{stage}", "full"), 2600);
+}
+function doSleep() {
+  const eg = G.endgame; if (!eg) return;
+  const season = seasonKey();
+  // the night just passed: frost bites the unblanketed
+  if (eg.frostTonight && season !== "winter") {
+    for (const b of eg.bushes) {
+      if (b.stage > 0 && !b.blanket && Math.random() < 0.4) {
+        b.stage--; toast(fmt(TEXT.tend.frostBit, { name: b.name }), 3200);
+      }
+      b.blanket = false;
+    }
+  }
+  eg.day++; G.clockMin = 7 * 60;
+  G.hp = alvinMaxHp(); G.restX = G.px; G.restY = G.py;
+  const rain = Math.random() < 0.3;
+  const newSeason = seasonKey();
+  if (newSeason !== "winter") {
+    for (const b of eg.bushes) {
+      if (rain) b.needsWater = false;
+      else if (b.stage > 0 && Math.random() < 0.35) b.needsWater = true;
+      if (Math.random() < 0.25) b.weeds = true;
+      if (!b.needsWater && !b.weeds && b.stage < 4) {
+        const chance = G.lead === "frank" ? 0.75 : 0.55;
+        if (Math.random() < chance) b.stage++;
+      }
+      if (!eg.scarecrowPlaced && b.stage === 4 && Math.random() < 0.12) b.stage = 3; // a deer got in
+    }
+  }
+  eg.frostTonight = (newSeason === "spring" || newSeason === "fall") && Math.random() < 0.35;
+  const weather = rain ? TEXT.tend.weatherRain : (eg.frostTonight ? TEXT.tend.weatherFrost : TEXT.tend.weatherClear);
+  toast(TEXT.tend.slept, 2400);
+  setTimeout(() => toast(fmt(TEXT.tend.morning, { weather: weather }) + " — " + TEXT.tend.seasons[newSeason] + ", day " + eg.day + ".", 4200), 1500);
+  saveGame(true);
+}
+function doWine() {
+  const eg = G.endgame;
+  G.bag["honey"] -= 2;
+  if (eg.wineStep === 0) {
+    eg.wineStep = 1;
+    startDialogue(TEXT.scenes.wineReady.concat(TEXT.scenes.wine1), () => saveGame(true));
+  } else if (eg.wineStep === 1) {
+    eg.wineStep = 2;
+    startDialogue(TEXT.scenes.wine2, () => {
+      startDialogue(TEXT.scenes.tasting, () => {
+        startDialogue(TEXT.scenes.closing, () => { eg.longTending = true; saveGame(true); });
+      });
+    });
+  } else {
+    eg.totalHarvested -= 150;
+    startDialogue([TEXT.scenes.wine2[2], TEXT.scenes.wine2[3]], () => saveGame(true));
+  }
+}
+
+// ---------------- overlays: pause / register / controls ----------------
+function drawPause() {
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
+  drawPanel(150, 78, 180, 158);
+  drawText(TEXT.pause.heading, 240, 88, 14, "#ffd97a", "center");
+  const opts = [TEXT.pause.resume, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
+  opts.forEach((o, i) => {
+    const y = 118 + i * 26;
+    if (i === G.pauseSel) drawText(">", 168, y, 12, "#ffd97a");
+    drawText(o, 182, y, 12, i === G.pauseSel ? "#ffd97a" : "#f2ead8");
+  });
+}
+function drawRegister() {
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
+  drawPanel(52, 22, 376, 276);
+  drawText(TEXT.register.heading, 240, 32, 14, "#ffd97a", "center");
+  drawText(rescuedCount() + " " + TEXT.register.count, 240, 52, 11, "#cdbf9f", "center");
+  TEXT.plants.forEach((p, i) => {
+    const y = 76 + i * 16;
+    const got = !!G.rescues[p.name];
+    drawText(p.name, 70, y, 11, got ? "#ffd97a" : "#f2ead8");
+    drawText("'" + p.variety + "'", 170, y, 11, "#cdbf9f");
+    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, 412, y, 10, got ? "#69b34c" : "#a89a7a", "right");
+  });
+  drawText(TEXT.register.hint, 240, 278, 10, "#cdbf9f", "center");
+}
+function drawControlsOverlay() {
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
+  drawPanel(60, 24, 360, 272);
+  drawControlsBody();
+}
+function handleControlsInput(exitFn) {
+  if (Input.up() || Input.down()) G.ctrlSel = G.ctrlSel === 0 ? 1 : 0;
+  if (G.ctrlSel === 0 && (Input.left() || Input.right() || Input.confirm())) Music.setOn(!Music.on);
+  else if (G.ctrlSel === 1 && Input.confirm()) { exitFn(); return; }
+  if (Input.back()) exitFn();
+}
+
+// ---------------- title / select updates ----------------
+function titleItems() {
+  const items = [TEXT.title.newGame];
+  if (G.hasSave) items.push(TEXT.title.continueGame);
+  items.push(TEXT.title.controls);
+  return items;
+}
+function updateTitle(dt) {
+  for (const w of G.wanderers) {
+    if (w.wait > 0) { w.wait -= dt; continue; }
+    const dx = w.tx - w.x, dy = w.ty - w.y, d = Math.hypot(dx, dy);
+    if (d < 3) {
+      w.tx = 30 + Math.random() * 410; w.ty = 148 + Math.random() * 128;
+      w.wait = Math.random() * 1.6;
+    } else {
+      w.x += dx / d * 26 * dt; w.y += dy / d * 26 * dt;
+      if (dx < -1) w.face = -1; else if (dx > 1) w.face = 1;
+    }
+  }
+  const items = titleItems();
+  if (Input.up()) G.titleSel = (G.titleSel + items.length - 1) % items.length;
+  if (Input.down()) G.titleSel = (G.titleSel + 1) % items.length;
+  if (Input.confirm()) {
+    const pick = items[G.titleSel];
+    if (pick === TEXT.title.newGame) { G.mode = "select"; G.selIdx = 0; }
+    else if (pick === TEXT.title.continueGame) {
+      if (G.worldReady && loadGame()) { G.mode = "play"; toast(TEXT.world.welcomeBack, 3000); }
+    } else if (pick === TEXT.title.controls) {
+      G.controlsFrom = "title"; G.ctrlSel = 0; G.mode = "controls";
+    }
+  }
+}
+function updateSelect(dt) {
+  if (Input.left()) G.selIdx = (G.selIdx + LEAD_KEYS.length - 1) % LEAD_KEYS.length;
+  if (Input.right()) G.selIdx = (G.selIdx + 1) % LEAD_KEYS.length;
+  if (Input.back()) { G.mode = "title"; return; }
+  if (Input.confirm() && G.worldReady) newGame(LEAD_KEYS[G.selIdx]);
+}
+
+// ---------------- main loop ----------------
+const bookEl = document.getElementById("booklinks");
+let linksShown = null;
+function setLinks(show) {
+  if (show === linksShown) return;
+  linksShown = show;
+  bookEl.classList.toggle("hidden", !show);
+}
+function update(dt) {
+  Input.pollPad();
+  G.time += dt * 1000;
+  Music.soft = G.mode !== "title";
+  if (G.mode === "title") updateTitle(dt);
+  else if (G.mode === "select") updateSelect(dt);
+  else if (G.mode === "controls") {
+    handleControlsInput(() => { G.mode = "title"; });
+  } else if (G.mode === "play") {
+    if (G.controlsOpen) {
+      handleControlsInput(() => { G.controlsOpen = false; G.paused = true; });
+    } else if (G.registerOpen) {
+      if (Input.back() || Input.registerKey()) G.registerOpen = false;
+    } else if (G.paused) {
+      const opts = 4;
+      if (Input.up()) G.pauseSel = (G.pauseSel + opts - 1) % opts;
+      if (Input.down()) G.pauseSel = (G.pauseSel + 1) % opts;
+      if (Input.confirm()) {
+        if (G.pauseSel === 0) G.paused = false;
+        else if (G.pauseSel === 1) { G.paused = false; G.registerOpen = true; }
+        else if (G.pauseSel === 2) { G.paused = false; G.controlsOpen = true; G.ctrlSel = 0; }
+        else if (G.pauseSel === 3) { saveGame(true); G.paused = false; G.mode = "title"; }
+      }
+      if (Input.pauseKey()) G.paused = false;
+    } else {
+      if (!G.dialogue && !G.choice && !G.battle && !G.shop) {
+        if (Input.pauseKey()) { G.paused = true; G.pauseSel = 0; }
+        else if (Input.registerKey()) G.registerOpen = true;
+      }
+      updatePlay(dt);
+    }
+  }
+  setLinks(G.mode === "title" || (G.mode === "play" && G.paused));
+  Input.endFrame();
+}
+function draw() {
+  if (G.mode === "title") drawTitle();
+  else if (G.mode === "select") drawSelect();
+  else if (G.mode === "controls") drawControls();
+  else if (G.mode === "play") {
+    if (G.battle) drawBattle();
+    else {
+      if (G.worldReady) drawWorld();
+      else { ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, 480, 320); drawText(TEXT.title.growing, 240, 150, 12, "#cdbf9f", "center"); }
+      if (G.dialogue) drawDialogue();
+      if (G.choice) drawChoice();
+      if (G.shop) drawShop();
+      if (G.paused) drawPause();
+      if (G.registerOpen) drawRegister();
+      if (G.controlsOpen) drawControlsOverlay();
+    }
+  }
+}
+Input.init();
+let lastTs = 0;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
+  lastTs = ts;
+  update(dt);
+  draw();
+}
+requestAnimationFrame(frame);
+
+})();

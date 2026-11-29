@@ -1,0 +1,515 @@
+// ============================================================
+// HOPE STARTS SMALL — text.js
+// Every player-facing word in the game lives in this file, so
+// the writing can be read and edited on its own.
+// Voice: plain and warm, from the novel. Faith is stated
+// briefly, like weather — credit to God in Christ, never to
+// luck or cleverness. Frank is eccentric but loving, never
+// demanding. Constance is fondly exasperated, never unkind.
+// No surnames. No real place names — Deerbrook and Berryhill.
+// The dog is Alvin, a boy.
+// ============================================================
+"use strict";
+const TEXT = {
+
+// ---------- title / menus ----------
+title: {
+  name: "HOPE STARTS SMALL",
+  sub: "a journey west, with blueberries",
+  newGame: "NEW GAME",
+  continueGame: "CONTINUE",
+  controls: "CONTROLS",
+  growing: "Growing...",
+  listen: "Listen to the audiobook",
+  read: "Read the book",
+},
+pause: {
+  heading: "PAUSED",
+  resume: "Resume",
+  register: "The Register",
+  controls: "Controls",
+  saveQuit: "Save & Quit",
+  saved: "Saved.",
+},
+controls: {
+  heading: "CONTROLS",
+  lines: [
+    "Move ............ Arrow keys / WASD",
+    "Confirm / Talk .. Z or Enter",
+    "Back / Pause .... X or Esc",
+    "Register ........ R",
+    "Gamepad ......... D-pad or stick, A / B, Start",
+    "Touch ........... Stick (left), A / B (right)",
+  ],
+  music: "MUSIC",
+  on: "ON",
+  off: "OFF",
+  back: "Back",
+},
+select: {
+  heading: "WHO WALKS WEST?",
+  hint: "Alvin comes along either way. He insists.",
+  sigLabel: "In a trial:",
+  perkLabel: "On the road:",
+},
+
+// ---------- the family ----------
+leads: {
+  frank: {
+    name: "Frank",
+    sigName: "Good Dirt",
+    sigDesc: "Good Dirt — Alvin is healed by good earth and a kind hand (40%).",
+    perkDesc: "Bushes he plants take root faster.",
+    intro: [
+      "FRANK: Twelve bushes out there between here and the barn land, Constance. Twelve.",
+      "CONSTANCE: I counted the pots, Frank. I also counted the wagon. It holds twelve. Barely.",
+      "FRANK: Then the Lord sized the wagon right. Alvin! Leash. We walk west.",
+    ],
+  },
+  constance: {
+    name: "Constance",
+    sigName: "Firm Word",
+    sigDesc: "Firm Word — a calm, firm word settles most creatures.",
+    perkDesc: "Farm stands give her fairer prices (20% less).",
+    intro: [
+      "CONSTANCE: If anyone is walking twelve blueberry bushes across the county, it will be done properly.",
+      "FRANK: She's taking the list, Alvin. We're in good hands. We're all in good hands.",
+      "CONSTANCE: Water, weeds, and no shortcuts through anybody's roses. Come along.",
+    ],
+  },
+  jeremiah: {
+    name: "Jeremiah",
+    sigName: "Berry Toss",
+    sigDesc: "Berry Toss — spend 3 berries on a throw no creature shrugs off.",
+    perkDesc: "A good eye: forage yields half again as much.",
+    intro: [
+      "JEREMIAH: I paced it on the map. It's far, but it's mostly downhill in spirit.",
+      "FRANK: That's my boy. Downhill in spirit. Alvin agrees, don't you, Alvin.",
+      "JEREMIAH: He agrees with anyone holding a berry. Let's go.",
+    ],
+  },
+  zoey: {
+    name: "Zoey",
+    sigName: "Quick Feet",
+    sigDesc: "Quick Feet — when Zoey says run, you are already running.",
+    perkDesc: "She walks faster than anyone in the family.",
+    intro: [
+      "ZOEY: Race you to the canal. Kidding. Mostly kidding.",
+      "CONSTANCE: Walk, Zoey. The bushes bruise.",
+      "ZOEY: Walking. Walking is just racing slowly. Come on, Alvin!",
+    ],
+  },
+  lily: {
+    name: "Lily",
+    sigName: "Small & Sweet",
+    sigDesc: "Small & Sweet — wild things soften around Lily, sometimes at once.",
+    perkDesc: "She finds extra berries wherever she looks.",
+    intro: [
+      "LILY: I made name tags for the bushes so they don't get lonely.",
+      "FRANK: HOPE, LAMPLIGHT, VESPER... Lily, these are good names.",
+      "LILY: They told me them. Plants talk quiet. You have to listen quiet.",
+    ],
+  },
+  oma: {
+    name: "Oma",
+    sigName: "Oma's Pie",
+    sigDesc: "Oma's Pie — one slice fixes nearly anything (once per trial).",
+    perkDesc: "When she tends, she tends the whole row at once.",
+    intro: [
+      "OMA: At my age you do not wait for the road to come to you.",
+      "FRANK: Oma, the wagon—",
+      "OMA: The wagon will keep up with me, Frank. Alvin, walk with an old woman. Slowly for my sake, hm?",
+    ],
+  },
+},
+alvin: {
+  name: "Alvin",
+  moves: {
+    bark: "Bark",
+    nudge: "Nudge",
+    bound: "Bound",
+    guard: "Guard Stance",
+    dig: "Dig",
+  },
+},
+
+// ---------- areas ----------
+areas: {
+  deerbrook: "Deerbrook",
+  towpath: "The Towpath",
+  flats: "The Flats",
+  fields: "The Long Fields",
+  crossing: "River Crossing",
+  berryhill: "Berryhill",
+  barn: "The Barn Land",
+},
+
+// ---------- the twelve plants ----------
+// type "tend": a small caring scene. type "battle": something
+// guards the plant and must be persuaded to relent.
+plants: [
+  { name: "HOPE", variety: "Patriot", type: "tend",
+    find: [
+      "A blueberry bush in a cracked pot, right where the yard gives up and the road begins.",
+      "FRANK: HOPE. First of the twelve, and she started it all in a windowsill.",
+      "She's root-bound and thirsty, but she's alive. Everything God keeps alive is worth carrying.",
+    ],
+    tend: [
+      { prompt: "The pot is choked with crabgrass.", good: "Clear the weeds",
+        done: "Weeds out. She breathes easier already." },
+      { prompt: "The soil is dry as dust.", good: "Water her well",
+        done: "Water in. HOPE rides in the wagon, first and founding." },
+    ] },
+  { name: "LAMPLIGHT", variety: "Bluecrop", type: "battle", foe: "beetle",
+    find: [
+      "By the lane's edge, a bush glows faintly in the shade — and something metallic guards it.",
+      "A Japanese beetle, fat on her leaves, in no hurry to leave.",
+    ],
+    done: [ "LAMPLIGHT is safe. Her leaves are chewed, but the buds hold." ] },
+  { name: "VESPER", variety: "Duke", type: "tend",
+    find: [
+      "In a quiet hollow, an evening-quiet bush, planted where somebody once said their prayers outdoors.",
+      "FRANK: VESPER. She likes the day's last light best. So do I, most days.",
+    ],
+    tend: [
+      { prompt: "Old leaves crowd her crown.", good: "Clear the weeds",
+        done: "Cleared. The hollow feels tidier, somehow holier." },
+      { prompt: "Her roots are shallow and dry.", good: "Water her well",
+        done: "Watered. VESPER rides in the wagon, quiet as dusk." },
+    ] },
+  { name: "GIDEON", variety: "Jersey", type: "battle", foe: "deer",
+    find: [
+      "A sturdy bush in the open field — and a deer treating her like a salad bar.",
+      "FRANK: Hey now. That one has a name, friend.",
+    ],
+    done: [ "GIDEON stands tall again. Old variety, stubborn as his namesake." ] },
+  { name: "RUTH", variety: "Legacy", type: "tend",
+    find: [
+      "A small bush growing where she was not planted, gleaning along the field's edge.",
+      "She followed the harvest home, in a manner of speaking. That's faithfulness you can pot.",
+    ],
+    tend: [
+      { prompt: "Stones press against her roots.", good: "Clear the ground",
+        done: "Stones away. Where you go, I go — into the wagon, RUTH." },
+      { prompt: "The field edge is parched.", good: "Water her well",
+        done: "Watered. RUTH rides in the wagon." },
+    ] },
+  { name: "ESTHER", variety: "Chandler", type: "tend",
+    find: [
+      "A fine bush behind the stand, saved for such a time as this — the stand keeper has been watching over her.",
+      "STAND KEEPER: Big fruit on that one, when her time comes. Take her west. She was meant for more than my fence line.",
+    ],
+    tend: [
+      { prompt: "Her branches are tangled with twine and old ribbon.", good: "Clear her gently",
+        done: "Untangled. ESTHER rides in the wagon, every inch a queen." },
+      { prompt: "Even queens get thirsty.", good: "Water her well",
+        done: "Watered. For such a time as this." },
+    ] },
+  { name: "NAOMI", variety: "Reka", type: "battle", foe: "chokeweed",
+    find: [
+      "A bush half-lost in chokeweed, the vines pulling her down season by season.",
+      "FRANK: You've had a bitter road, Naomi. It turns sweet from here. Hold on.",
+    ],
+    done: [ "The vines give up their hold. NAOMI stands in the sun again." ] },
+  { name: "SELAH", variety: "Toro", type: "battle", foe: "frost",
+    find: [
+      "On the high ground, a bush rimed with frost out of season, and the cold itself seems to guard her.",
+      "Pause and consider: she survived the winter. She can survive the walk.",
+    ],
+    done: [ "The frost lets go. SELAH rides in the wagon, unhurried." ] },
+  { name: "AMOS", variety: "Northland", type: "tend",
+    find: [
+      "A plain, burdened little bush by the path, carrying more fruit buds than seems fair for her size.",
+      "FRANK: Amos carried burdens too, and wasn't a bit fancy about it. Respect.",
+    ],
+    tend: [
+      { prompt: "Her lower branches drag in the mud.", good: "Clear the ground",
+        done: "Lifted and cleared. AMOS rides in the wagon." },
+      { prompt: "Mud is not the same as water, whatever Amos thinks.", good: "Water her well",
+        done: "Watered. On we go." },
+    ] },
+  { name: "EDEN", variety: "Aurora", type: "battle", foe: "bird",
+    find: [
+      "A bush in a green, garden-like place — and a crested bird picking her berries one by one, bold as sin.",
+      "FRANK: Those are spoken for, friend. Every last one.",
+    ],
+    done: [ "EDEN keeps the rest of her fruit. She rides in the wagon." ] },
+  { name: "PSALM", variety: "Liberty", type: "battle", foe: "goose",
+    find: [
+      "Near the water, a bush with a white goose standing over her like a toll keeper.",
+      "The goose spreads its wings. It has opinions. It has only ever had opinions.",
+    ],
+    done: [ "The goose withdraws with dignity intact, honking terms and conditions. PSALM rides in the wagon." ] },
+  { name: "BERRYHILL", variety: "Elliott", type: "tend",
+    find: [
+      "The last of the twelve, waiting within sight of the barn — a late-season bush, still green when others rest.",
+      "FRANK: BERRYHILL. Named for where she's going. Named for home, before she ever saw it.",
+    ],
+    tend: [
+      { prompt: "One last tangle of weeds, this close to home.", good: "Clear the weeds",
+        done: "Cleared. The barn is right there. She can see it." },
+      { prompt: "A welcome-home drink is in order.", good: "Water her well",
+        done: "Watered. All twelve, Lord willing and the creek notwithstanding. To the barn." },
+    ] },
+],
+register: {
+  heading: "THE REGISTER",
+  rescued: "riding in the wagon",
+  awaiting: "still out there, westward",
+  hint: "R or Esc to close",
+  count: "of 12 rescued",
+},
+
+// ---------- foes ----------
+foes: {
+  beetle: { name: "Japanese Beetle", temper: 0.35,
+    intro: "A Japanese beetle gleams on the leaves, eating like it pays rent.",
+    relent: "The beetle, persuaded, wings off to eat somebody else's roses." },
+  bird: { name: "Berry-Thief Bird", temper: 0.5,
+    intro: "A crested bird lands with a berry already in its beak. Bold.",
+    relent: "The bird considers the matter, and lets the bush be. This time." },
+  deer: { name: "Brazen Deer", temper: 0.45,
+    intro: "A deer steps out, mid-chew, entirely unbothered.",
+    relent: "The deer bounds off over the fence, unhurried and unashamed." },
+  chokeweed: { name: "Chokeweed", temper: 0.3,
+    intro: "The chokeweed tightens its vines and rustles, defensive.",
+    relent: "The vines loosen and slump. The bush breathes again." },
+  goose: { name: "Canal Goose", temper: 0.3,
+    intro: "A Canada goose lowers its head and hisses like a punctured tire.",
+    relent: "The goose, out-reasoned, sails off with a parting honk of protest." },
+  frost: { name: "Late Frost", temper: 0.35,
+    intro: "The cold itself gathers, riming the grass white.",
+    relent: "The frost thins and melts back, beaten by an ordinary warm morning." },
+  stag: { name: "THE STAG", temper: 0.15, boss: true,
+    intro: "The Stag of the river bottom steps into the path, antlers wide as a gate.",
+    relent: "The Stag bows his great head — once — and melts into the trees." },
+  barber: { name: "THE BARBER", temper: 0.2, boss: true,
+    intro: "A man with shears the size of hedge gates steps out, smiling like a haircut you didn't ask for.",
+    relent: "The Barber tips his hat. 'Clean lines, friend. Carry them well.'" },
+},
+
+// ---------- battle text ----------
+battle: {
+  heading: "A TRIAL",
+  menu: ["FIGHT", "LEAD", "BAG", "CALM", "RUN"],
+  alvinTurn: "What should Alvin do?",
+  barkHit: "Alvin BARKS — a full-hearted, fence-rattling bark!",
+  nudgeHit: "Alvin NUDGES in close, all shoulder and loyalty.",
+  boundHit: "Alvin BOUNDS clear over and lands square, startling everyone.",
+  digHit: "Alvin DIGS like the ground owes him money. Dirt flies everywhere.",
+  guardUp: "Alvin plants his feet. Guard Stance — steady as a fencepost.",
+  foeHit: "{foe} presses in!",
+  foeEntangle: "The chokeweed tangles Alvin's legs! He struggles free, losing the moment.",
+  foeChill: "The frost creeps into Alvin's paws. He shakes it off, stamping.",
+  foeHonk: "The goose HONKS at a volume that should be illegal in a township.",
+  calmTry: "You speak calmly, the way you'd want to be spoken to.",
+  calmWin: "It relents. Not everything out here is an enemy; some of it is just hungry, or cold, or scared.",
+  calmFail: "It isn't ready to relent. Not yet.",
+  calmBossLocked: "It won't hear reason while it's still strong. Wear it down first.",
+  runWin: "You slip away down the path, wagon and all.",
+  runFail: "No clean way out — it cuts you off!",
+  lilyRelent: "The creature looks at Lily. Something in it simply... stands down.",
+  lilyLead: "Lily steps forward, small and sweet, and holds out an open hand.",
+  xpGain: "Alvin gained {xp} XP!",
+  levelUp: "Alvin reached level {lv}!",
+  learned: "Alvin learned {move}!",
+  flag: "Alvin flags — legs wobbling, tongue out. He has given everything he has.",
+  flagWake: "You wake at the last rest, Alvin already up and pretending nothing happened. Some berries spilled on the way.",
+  shearsWin: "One clean snip with the shears and the chokeweed lets go all at once!",
+  compostHit: "You throw the compost! It is... surprisingly persuasive.",
+  pieUsed: "Alvin eats, and is a new dog. Oma's baking, again.",
+  foeYields: "{foe} has had enough, and yields the way.",
+  sigText: {
+    frank: "Frank kneels and works good dirt around Alvin's paws. He perks right up.",
+    constance: "Constance speaks once, firmly, the voice that ends arguments in three counties.",
+    jeremiah: "Jeremiah winds up and TOSSES a fistful of berries — a heavy, fragrant hit!",
+    zoey: "Zoey is already gone. You follow the sound of the wagon rattling.",
+    lily: "Lily hums, very quietly. The world lowers its voice to match.",
+    oma: "Oma produces a pie from the wagon. Nobody asks where it was. It is warm.",
+  },
+  sigNoBerries: "Not enough berries for a Berry Toss!",
+  sigPieUsed: "The pie is spent for this trial. Oma packed exactly one.",
+},
+
+// ---------- items ----------
+// price in berries. kind: food / tool / gear.
+items: {
+  blueberries: { name: "Blueberries", price: 4, kind: "food",
+    desc: "A handful of ripe berries. Heals Alvin by 10. Also: money. Also: lunch." },
+  basket: { name: "Berry Basket", price: 14, kind: "food",
+    desc: "A woven basket heaped with berries. Heals Alvin by 30." },
+  pie: { name: "Blueberry Pie", price: 30, kind: "food",
+    desc: "Somebody's best baking. Restores Alvin completely." },
+  honey: { name: "Jar of Honey", price: 22, kind: "food",
+    desc: "Golden and slow. Revives a flagged Alvin at half strength — and the winemaker will want it." },
+  "watering-can": { name: "Watering Can", price: 12, kind: "tool",
+    desc: "Galvanized, dented, beloved. Needed to water rescues and the field." },
+  shears: { name: "Pruning Shears", price: 18, kind: "tool",
+    desc: "One snip settles any chokeweed. Also for honest pruning." },
+  trowel: { name: "Garden Trowel", price: 15, kind: "tool",
+    desc: "With this in the ground beside him, Alvin's Dig hits harder." },
+  "frost-blanket": { name: "Frost Blanket", price: 20, kind: "gear",
+    desc: "A pale, light blanket. Halves the bite of frost — in a trial, and over the field on cold nights." },
+  compost: { name: "Compost Sack", price: 8, kind: "food",
+    desc: "Rich and dark. Thrown, it persuades; spread, it makes bushes grow with conviction." },
+  seedlings: { name: "Seedling Tray", price: 25, kind: "tool",
+    desc: "A tray of small green starts. Plant one extra unnamed bush in the field." },
+  scarecrow: { name: "Scarecrow", price: 28, kind: "gear",
+    desc: "Carried, he keeps deer at a respectful distance. Planted in the field, he stands guard for good." },
+  lantern: { name: "Brass Lantern", price: 16, kind: "gear",
+    desc: "A warm circle of light after dusk and under the trees." },
+},
+
+// ---------- shops ----------
+shop: {
+  heading: "FARM STAND",
+  restRow: "Rest a while (free) — Alvin recovers",
+  buy: "BUY",
+  leave: "Leave the stand",
+  berries: "berries",
+  owned: "in the wagon",
+  cantAfford: "Not enough berries. The keeper shakes his head kindly.",
+  bought: "Bought the {item}. The keeper nods: 'Carry it well.'",
+  rested: "You rest in the shade. Alvin drinks from the trough and is himself again.",
+  keeperLine: "STAND KEEPER: Berries for goods, friend. Fair's fair. Everything here was grown or made within sight of this stand.",
+  barnShop: "BARN — SUPPLIES",
+},
+
+// ---------- rest points & forage ----------
+world: {
+  houseRest: "Home. You rest on the porch. Alvin is restored — and fed, though he pretends he wasn't.",
+  barnLocked: "The barn land. Not yet — the twelve come first, then this door opens like it's been waiting.",
+  barnRest: "You rest at the barn. Alvin sprawls in the straw like he owns the deed.",
+  forageGot: "Picked {n} berries from the bramble.",
+  forageEmpty: "Picked clean for today. Berries keep their own calendar; come back tomorrow.",
+  areaEnter: "{area}",
+  objectiveJourney: "Head west — rescue the twelve ( {n}/12 )",
+  objectiveBarn: "Reach the barn land, far west",
+  objectiveTend: "Tend the field — harvest {n}/300 berries, keep 2 honey for the wine",
+  objectiveWine: "Bring the harvest and honey to the barn — it's winemaking time",
+  objectiveWine2: "One more batch — harvest {n}/450, keep 2 more honey",
+  objectiveLong: "Long Tending — the field is yours, season by season",
+  savedGame: "Saved.",
+  welcomeBack: "Welcome back. The wagon is right where you left it.",
+  dayToast: "Day {d} — {season}",
+  berriesLabel: "berries",
+  wagonLabel: "wagon",
+},
+
+// ---------- bosses ----------
+bosses: {
+  stag: {
+    before: [
+      "The river crossing. Mist on the water, and the far bank closer than it looks.",
+      "Then the treeline moves — and the Stag steps out, antlers wide, keeper of this crossing since before the road.",
+      "FRANK: Easy, old king. We're not here for your woods. We're carrying bushes home.",
+      "He lowers his head. The trial is the toll.",
+    ],
+    after: [
+      "The Stag steps aside. The crossing is yours, and the river sounds like it's laughing kindly.",
+      "FRANK: Thank you. We'll plant where you can see them, come spring.",
+    ],
+  },
+  barber: {
+    before: [
+      "A man steps into the lane with shears like hedge gates, eyeing the wagon's wild cargo.",
+      "THE BARBER: Twelve untrimmed bushes. In my lane. Friend, everything out here gets a haircut.",
+      "FRANK: These aren't hedges. They're family. You'll have to go through the dog.",
+      "Alvin, who has never feared a haircut in his life, plants his feet.",
+    ],
+    after: [
+      "THE BARBER: Hmph. Wild... but honest. There's a shape in them after all.",
+      "He tips his hat and steps aside. Berryhill is just ahead.",
+    ],
+  },
+},
+
+// ---------- scenes: arrival, wine, tasting ----------
+scenes: {
+  arrival: [
+    "The barn land. After all that road — the barn, red and patient, and the field rolling out below it.",
+    "FRANK: Twelve bushes, Constance. Twelve, all the way from a windowsill.",
+    "CONSTANCE: I see them, Frank. I see the field too. Get the wagon unloaded before you get poetic.",
+    "One by one, the twelve go into the ground in rows — HOPE first, where she can see the road she came down.",
+    "This is what the journey was for. Now the tending begins.",
+  ],
+  wineReady: [
+    "The harvest is in, and there's honey in the pantry. Frank stands in the barn door with the look.",
+    "CONSTANCE: The winemaking look. I've seen the winemaking look. Clear the table, everybody.",
+  ],
+  wine1: [
+    "The first batch ferments through the warm days, tended like a thirteenth bush.",
+    "FRANK: Well. It's... honest wine.",
+    "CONSTANCE: It's tart, Frank.",
+    "FRANK: It's tart. It's so tart. The berries gave everything and it still came out tart.",
+    "JEREMIAH: More honey next time?",
+    "FRANK: More honey next time. The Lord isn't finished with this batch's grandchildren.",
+  ],
+  wine2: [
+    "The second batch: more honey, more patience, and a field that has learned its seasons.",
+    "Frank draws a cup and holds it to the light. It is the color of late October.",
+    "FRANK: Oh. Oh, that's lovely.",
+    "CONSTANCE: Let me see that cup. ...Frank. That's really lovely.",
+  ],
+  tasting: [
+    "The tasting. The table is set in the barn doorway, where the field can attend.",
+    "The pastor is there, and his wife beside him — she brought bread, and opinions, and both are good.",
+    "Oma is settled in the best chair, early, because she intends to be present for all of it and said so.",
+    "OMA: I worried there wouldn't be wine in time. An old woman likes her accounts settled sweetly.",
+    "FRANK: There almost wasn't, Oma. Almost doesn't preach as well as this does.",
+    "The pastor tastes. His wife tastes. Nobody says anything for a moment, which is the best review wine can get.",
+    "PASTOR'S WIFE: Frank. You grew this? From a windowsill?",
+    "FRANK: God grew it. We carried it west and tried not to drop it.",
+  ],
+  closing: [
+    "Hope starts small. It starts smaller than you'd think — a seed, a windowsill, a cracked pot.",
+    "But small was never the same as stuck. Small is just where it starts.",
+    "The field is planted. The wine is poured. And the field, Lord willing, is only in its first year.",
+    "— LONG TENDING —",
+    "The seasons will keep coming around, and the field is yours to tend. Sleep at the barn to pass the days.",
+  ],
+},
+
+// ---------- endgame / tending ----------
+tend: {
+  heading: "THE FIELD",
+  planted: "The twelve are in the ground.",
+  stages: ["planted", "growing", "flowering", "fruiting", "ripe"],
+  needsWater: "{name} is dry — she needs water.",
+  hasWeeds: "{name} is choked with weeds.",
+  watered: "You water {name}. The soil darkens, grateful.",
+  weeded: "You clear the weeds from {name}. Better.",
+  blanketed: "You settle the frost blanket over {name} for the night.",
+  unblanketed: "You lift the frost blanket off {name}.",
+  noCan: "No watering can. The stand sells them; hope is not a watering strategy.",
+  harvest: "{name} gives {n} berries! Sweet and dark and worth every mile.",
+  notRipe: "{name} is {stage}. Patience is also a tending.",
+  rowTended: "Oma tends the whole row, humming, unhurried, thorough.",
+  sleepQ: "Sleep at the barn and let a day pass?",
+  sleep: "Sleep",
+  stay: "Stay up",
+  slept: "You sleep the good sleep of people who walked somewhere on purpose.",
+  morning: "Morning. {weather}",
+  weatherRain: "Rain in the night — the whole field is watered, free of charge.",
+  weatherClear: "A clear day over Berryhill.",
+  weatherFrost: "FROST WARNING tonight. Blanket the bushes you love most.",
+  frostBit: "The frost took {name} back a step. She'll recover; bushes are patient.",
+  rainThanks: "Rain. The field drinks. Somebody Upstairs keeps a watering schedule too.",
+  seasons: { spring: "Spring", summer: "Summer", fall: "Fall", winter: "Winter" },
+  winterRest: "Winter. The field sleeps under its blanket of snow. Tending resumes in spring.",
+  wineAtBarn: "Make wine at the barn",
+  seedlingPlanted: "You plant a seedling from the tray. Unnamed, welcome, and already reaching for the light.",
+  scarecrowPlaced: "The scarecrow takes his post in the field. The deer file a formal complaint.",
+  standRide: "Catch a ride (to a visited stand)",
+},
+
+// ---------- help / errors ----------
+misc: {
+  noWorld: "The world wouldn't load. Check your connection and refresh.",
+  encounter: "Something stirs in the grass—",
+  cantGo: "The water is too deep for a wagon. Find the crossing.",
+  newDay: "A new day. The brambles have been at work overnight.",
+  pressStart: "Press Z / tap A",
+  chooseLead: "Choose with the stick, confirm with A",
+},
+};
