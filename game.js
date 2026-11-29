@@ -649,7 +649,167 @@ const WALK_HIP = 0.58;
 // per step and is unchanged. Idle stays perfectly still on the stand
 // frame.
 const WALK_BOB = 1, WALK_LEAN = 0.03;
-function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
+// ---------------- seasonal character dressing (Pass 10) ----------------
+// Draw-time only: the walk sheets are never edited. Each walker gets a
+// soft ground shadow, a sun-side shade baked from the sprite's own
+// pixels, and one small seasonal touch — spring flower, summer straw
+// hat, fall shawl, winter scarf + breath puffs. Touches are placed in
+// fractions of the sprite's drawn box, so they fit every lead at every
+// size; the hat and flower sit above the chin, the shawl and scarf
+// below it, and none of them ever covers the face. Alvin gets shadow
+// + shade + breath, but no accessories — he stays himself.
+const SEASON_CHAR = {
+  summer: { hat: "#d9b878", hatDark: "#b8934a", hatBand: "#8a5a30" },
+  fall: { shawl: ["#b85a2a", "#c98a2a"], shawlDark: "#8a3a1a", fringe: "#d98a4a" },
+  winter: { scarf: ["#b03a2e", "#3a6e3a"], scarfDark: "#7e2a20" },
+  spring: { flower: ["#f2a0c0", "#f2d060", "#ffffff"], flowerCore: "#e8a020" },
+};
+// Chin position as a fraction of the frame's content height, read off
+// the frame renders (Pass 10 calibration): adults ~0.31, the kids'
+// heads are proportionally bigger (Zoey 0.37, Lily 0.43). Every touch
+// below the face is placed relative to the chin, so one table fits all.
+const CHAR_CHIN = { frank: 0.40, constance: 0.34, jeremiah: 0.38, zoey: 0.38, lily: 0.52, oma: 0.48, alvin: 0.32 };
+// Chin position as a fraction of the frame content height (head top ->
+// feet). Measured from the STEP frames (the lunge lowers the head vs the
+// stand frame, so the step-frame chin is the safe maximum); the stand
+// frame sits higher. Frank's beard is included: his chin is the bottom
+// of the beard. The first pass used stand-frame readings (too high),
+// which put Lily's and Oma's scarves across their mouths.
+function charChin(key) { return CHAR_CHIN[key] || 0.33; }
+// a stable per-character pick (0/1/2) so a lead keeps the same flower,
+// shawl, or scarf colour in every scene
+function charPick(key) {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+  return ((h % 3) + 3) % 3;
+}
+const WALK_SHADE = {};
+function walkShadeCanvas(key, row, artCol) {
+  const ck = key + "|" + row + "|" + artCol;
+  if (WALK_SHADE[ck]) return WALK_SHADE[ck];
+  const im = walkImg(key);
+  if (!im) return null;
+  const meta = walkMeta(key, im);
+  const sw = meta.r - meta.l, sh = meta.b - meta.t;
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.ceil(sw)); c.height = Math.max(1, Math.ceil(sh));
+  const g = c.getContext("2d");
+  g.drawImage(im, artCol * meta.cw + meta.l, row * meta.ch + meta.t, sw, sh, 0, 0, c.width, c.height);
+  // the sun stands to the upper-left, so the sprite's screen-right edge
+  // wears the shade; source-in keeps it on the sprite's own pixels only,
+  // so no dark smudge ever lands on the grass behind the walker
+  g.globalCompositeOperation = "source-in";
+  const grad = g.createLinearGradient(0, 0, c.width, 0);
+  grad.addColorStop(0.55, "rgba(24,20,64,0)");
+  grad.addColorStop(1, "rgba(24,20,64,0.22)");
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
+  WALK_SHADE[ck] = c;
+  return c;
+}
+// Draw the cached sun-side shade over the sprite rect (dx, dy, dw, dh
+// in the caller's space). When hipDh > 0 the legs are mirrored, so the
+// shade's leg half is mirrored the same way — the shade stays on the
+// same leg pixels it was baked from.
+function drawWalkShade(g, key, row, artCol, dx, dy, dw, dh, hipDh) {
+  const sc = walkShadeCanvas(key, row, artCol);
+  if (!sc) return;
+  if (hipDh > 0) {
+    const hipH = sc.height * WALK_HIP;
+    g.drawImage(sc, 0, 0, sc.width, hipH, dx, dy, dw, hipDh);
+    g.drawImage(sc, 0, hipH, sc.width, sc.height - hipH, dx + dw, dy + hipDh, -dw, dh - hipDh);
+  } else {
+    g.drawImage(sc, 0, 0, sc.width, sc.height, dx, dy, dw, dh);
+  }
+}
+function drawWalkShadow(g, cx, feetY, dw) {
+  g.save();
+  g.fillStyle = "rgba(24,34,16,0.28)";
+  g.beginPath(); g.ellipse(cx, feetY + 1, dw * 0.34, dw * 0.10, 0, 0, 7); g.fill();
+  g.restore();
+}
+// Winter breath: two small puffs ahead of the face, fading in and out
+// on a slow cycle (G.time is ms), offset per character so a family
+// never puffs in unison. Skipped facing up — no visible breath from
+// behind — and never in portraits.
+function drawBreath(g, dir, cx, headTop, dw, frameH, key) {
+  if (dir === "up") return;
+  const ph = ((G.time / 2200) + charPick(key) * 0.33) % 1;
+  const a = ph < 0.5 ? ph * 2 : 2 - ph * 2;
+  if (a <= 0.02) return;
+  const bx = dir === "left" ? cx - dw * 0.30 : (dir === "right" ? cx + dw * 0.30 : cx);
+  const by = dir === "down" ? headTop + frameH * (charChin(key) + 0.05) : headTop + frameH * charChin(key) * 0.85;
+  const drift = (dir === "left" ? -1 : (dir === "right" ? 1 : 0)) * dw * 0.08 * ph;
+  g.save();
+  g.fillStyle = "rgba(255,255,255," + (0.45 * a).toFixed(2) + ")";
+  g.beginPath(); g.arc(bx + drift, by, dw * 0.055, 0, 7); g.fill();
+  g.beginPath(); g.arc(bx + drift + dw * 0.07, by - frameH * 0.03, dw * 0.04, 0, 7); g.fill();
+  g.restore();
+}
+// The seasonal touch, drawn in sprite space: headTop is the draw y of
+// this frame's own content top and frameH its content height, so the
+// touch sits on the head being drawn (never on the union box's empty
+// top). x is centred on cx, the sprite spanning [cx-dw/2, cx+dw/2].
+// Callers inside the bob/lean transform pass their local origin;
+// everyone else passes the real feet. allowPuff false keeps
+// portraits still.
+function drawWalkSeason(g, key, dir, cx, headTop, dw, frameH, season, allowPuff) {
+  const sc = SEASON_CHAR[season] || SEASON_CHAR.summer;
+  const fx = dir === "left" ? -1 : (dir === "right" ? 1 : 0); // facing shift
+  if (key === "alvin") { // no accessories for Alvin — but he breathes in winter
+    if (season === "winter" && allowPuff !== false) drawBreath(g, dir, cx, headTop, dw, frameH, key);
+    return;
+  }
+  if (season === "summer") {
+    // straw hat: brim over the hair, crown above it, band around the crown
+    const chin = charChin(key);
+    const hx = cx + fx * dw * 0.06, hy = headTop + frameH * chin * 0.22;
+    g.fillStyle = sc.hat;
+    g.beginPath(); g.ellipse(hx, hy, dw * 0.28, frameH * 0.04, 0, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(hx, hy - frameH * 0.045, dw * 0.16, frameH * 0.045, 0, 0, 7); g.fill();
+    g.fillStyle = sc.hatBand;
+    g.fillRect(hx - dw * 0.16, hy - frameH * 0.07, dw * 0.32, frameH * 0.022);
+    g.fillStyle = sc.hatDark;
+    g.beginPath(); g.ellipse(hx, hy + frameH * 0.01, dw * 0.28, frameH * 0.016, 0, 0, 7); g.fill();
+  } else if (season === "spring") {
+    // a small flower tucked at the temple on the facing side
+    const px = cx + (fx !== 0 ? fx : 1) * dw * 0.24, py = headTop + frameH * charChin(key) * 0.55;
+    g.fillStyle = sc.flower[charPick(key)];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+      g.beginPath(); g.arc(px + Math.cos(a) * dw * 0.045, py + Math.sin(a) * frameH * 0.045, dw * 0.035, 0, 7); g.fill();
+    }
+    g.fillStyle = sc.flowerCore;
+    g.beginPath(); g.arc(px, py, dw * 0.028, 0, 7); g.fill();
+  } else if (season === "fall") {
+    // a warm shawl draped over the shoulders, fringed at the hem —
+    // clear of the chin, with a visible neck gap
+    const chin = charChin(key);
+    g.fillStyle = sc.shawl[charPick(key) % 2];
+    g.beginPath();
+    g.moveTo(cx - dw * 0.26, headTop + frameH * (chin + 0.10));
+    g.lineTo(cx + dw * 0.26, headTop + frameH * (chin + 0.10));
+    g.lineTo(cx + dw * 0.36, headTop + frameH * (chin + 0.27));
+    g.lineTo(cx - dw * 0.36, headTop + frameH * (chin + 0.27));
+    g.closePath(); g.fill();
+    g.fillStyle = sc.fringe;
+    for (let i = -3; i <= 3; i++) g.fillRect(cx + i * dw * 0.10 - dw * 0.015, headTop + frameH * (chin + 0.27), dw * 0.03, frameH * 0.03);
+    g.fillStyle = sc.shawlDark;
+    g.fillRect(cx - dw * 0.26, headTop + frameH * (chin + 0.10), dw * 0.52, frameH * 0.015);
+  } else if (season === "winter") {
+    // a scarf wrapped around the neck, clear of the chin, tail hanging
+    // on the facing side
+    const chin = charChin(key);
+    g.strokeStyle = sc.scarf[charPick(key) % 2];
+    g.lineWidth = frameH * 0.07; g.lineCap = "round";
+    g.beginPath(); g.moveTo(cx - dw * 0.22, headTop + frameH * (chin + 0.08)); g.lineTo(cx + dw * 0.22, headTop + frameH * (chin + 0.08)); g.stroke();
+    const tx = cx + (fx !== 0 ? fx : 1) * dw * 0.18;
+    g.beginPath(); g.moveTo(tx, headTop + frameH * (chin + 0.10)); g.lineTo(tx, headTop + frameH * (chin + 0.28)); g.stroke();
+    g.strokeStyle = sc.scarfDark; g.lineWidth = frameH * 0.015;
+    g.beginPath(); g.moveTo(cx - dw * 0.22, headTop + frameH * (chin + 0.045)); g.lineTo(cx + dw * 0.22, headTop + frameH * (chin + 0.045)); g.stroke();
+    if (allowPuff !== false) drawBreath(g, dir, cx, headTop, dw, frameH, key);
+  }
+}
+function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx, season) {
   const im = walkImg(key);
   if (!im) { drawCastChar(g, key, cx, feetY, widthPx, {}); return; } // static portrait glide
   const meta = walkMeta(key, im);
