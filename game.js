@@ -688,6 +688,54 @@ const SEASON_WATER = {
   fall: { base: "#2f7fd6", deep: "#1f57b0", wave: "#9cc8f0", mid: "#6fa8e0" },
   winter: { base: "#7fa8c8", deep: "#5d87a8", wave: "#d4e6f2", mid: "#a8c8de" },
 };
+// Seasonal tree palettes (Pass 3 cosmetics): wood (W) and orchard (O).
+// Summer keeps the current palette exactly; the other seasons re-tint
+// canopy, floor, trunk and fruit. Winter trees are bare — no canopy
+// blobs, branches + snow instead (see the W / O branches below).
+// canopyCycle (fall only): the wood's blobs and the orchard's trees
+// cycle gold / orange / red, so a fall wood reads as mixed trees.
+const SEASON_TREE = {
+  summer: {
+    floor: "#1f6426", floorDark: "#17541f", floorLight: "#2f9133",
+    canopy: ["#123d16", "#1f6426", "#2f9133", "#4cb84a", "#86e06e"],
+    orchardCanopy: ["#123d16", "#1f6426", "#2f9133", "#4cb84a", "#86e06e"],
+    trunk: "#6f4a26", trunkDark: "#573a1e", barkLight: "#8a6a45",
+    shade: "rgba(13,34,10,0.35)", band: "#2a7a30",
+    fruit: "#4a3a8e", fruitGlint: "#8a76e8",
+    blossom: ["#ffffff", "#f7c8d8", "#f2ead8"],
+  },
+  spring: {
+    floor: "#2a7a30", floorDark: "#1f6426", floorLight: "#4fc455",
+    canopy: ["#1a4d1e", "#2a7a30", "#4cb84a", "#7ed957", "#b5ec8a"],
+    orchardCanopy: ["#2a6b2a", "#4a9a3a", "#6ecf52", "#a2e184", "#d2f7b0"],
+    trunk: "#6f4a26", trunkDark: "#573a1e", barkLight: "#8a6a45",
+    shade: "rgba(13,34,10,0.3)", band: "#3a9a44",
+    fruit: "#4a3a8e", fruitGlint: "#8a76e8",
+    blossom: ["#ffffff", "#f7c8d8", "#f2ead8"],
+  },
+  fall: {
+    floor: "#5c4a22", floorDark: "#4a3a1a", floorLight: "#8a6a2a",
+    canopy: ["#5c2a10", "#8a4a1a", "#c97b2f", "#e8a832", "#f4d06a"],
+    orchardCanopy: ["#5c2a10", "#8a4a1a", "#c97b2f", "#e8a832", "#f4d06a"],
+    canopyCycle: [
+      ["#5c2a10", "#8a4a1a", "#c97b2f", "#e8a832", "#f4d06a"],
+      ["#4a1e0c", "#7a3416", "#b85a24", "#d97b2f", "#eda65a"],
+      ["#3d1408", "#6b2410", "#a83a1e", "#c9542e", "#e87a4a"],
+    ],
+    trunk: "#6f4a26", trunkDark: "#573a1e", barkLight: "#7a5a3a",
+    shade: "rgba(30,20,8,0.35)", band: "#8a6a2a",
+    fruit: "#b83a2a", fruitGlint: "#e88a6a",
+    blossom: ["#ffffff", "#f7c8d8", "#f2ead8"],
+  },
+  winter: {
+    floor: "#7e9a80", floorDark: "#6a8a6e", floorLight: "#a9bfa6",
+    canopy: null, orchardCanopy: null,
+    trunk: "#7a6a58", trunkDark: "#5f5245", barkLight: "#9a8a7a",
+    shade: "rgba(30,45,40,0.3)", band: "#7e9a80",
+    fruit: null, fruitGlint: null,
+    blossom: ["#ffffff", "#f7c8d8", "#f2ead8"],
+  },
+};
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
   const g = c.getContext("2d");
@@ -770,10 +818,11 @@ function tileCanvas32(ch, x, y, wframe) {
   const nb = [nbCh(x, y - 1), nbCh(x + 1, y), nbCh(x, y + 1), nbCh(x - 1, y),
               nbCh(x + 1, y - 1), nbCh(x + 1, y + 1), nbCh(x - 1, y + 1), nbCh(x - 1, y - 1)].join("");
   const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
-  // Grass, meadow and water are seasonal (Pass 1, Pass 2): the season
-  // rides in the cache key so a season change re-bakes those tiles;
-  // other tiles are season-blind and share one cache entry across seasons.
-  const skey = (ch === "." || ch === "M" || ch === "~") ? seasonKey() : "";
+  // Grass, meadow, water and trees are seasonal (Pass 1, Pass 2,
+  // Pass 3): the season rides in the cache key so a season change
+  // re-bakes those tiles; other tiles are season-blind and share one
+  // cache entry across seasons.
+  const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O") ? seasonKey() : "";
   const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "");
   if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
   return TILE32_CACHE[key];
@@ -793,6 +842,9 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   const SP = (ch === "." || ch === "M") ? (SEASON_GRASS[season] || SEASON_GRASS.summer)[ch] : null;
   // Seasonal water (Pass 2): summer keeps the TILE_COLORS palette exactly.
   const SW = (ch === "~") ? (SEASON_WATER[season] || SEASON_WATER.summer) : null;
+  // Seasonal trees (Pass 3): summer keeps the palette exactly.
+  const ST = (ch === "W" || ch === "O") ? (SEASON_TREE[season] || SEASON_TREE.summer) : null;
+  const SG = SEASON_GRASS[season] || SEASON_GRASS.summer; // orchard floors wear seasonal grass
   const base = SP ? SP[0] : P[0], dark = SP ? SP[1] : P[1], light = SP ? SP[2] : P[2];
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
   // ---- soft terrain edges: shared setup ----
@@ -818,6 +870,8 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   const ncol = (cc) => {
     if ((cc === "." || cc === "M") && SEASON_GRASS[season]) return SEASON_GRASS[season][cc][0];
     if (cc === "~" && SEASON_WATER[season]) return SEASON_WATER[season].base;
+    if (cc === "W" && SEASON_TREE[season]) return SEASON_TREE[season].band;
+    if (cc === "O" && SEASON_GRASS[season]) return SEASON_GRASS[season]["."][0]; // orchard floor is grass
     return (TILE_COLORS[cc] || TILE_COLORS["."])[0];
   };
   const wave = () => depth * (0.55 + erng() * 0.9);
@@ -947,6 +1001,49 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     g.fillStyle = pal[3]; g.beginPath(); g.arc(cx - r * 0.28, cy - r * 0.3, Math.max(2, r * 0.48), 0, 7); g.fill();
     g.fillStyle = pal[4]; g.beginPath(); g.arc(cx - r * 0.38, cy - r * 0.42, Math.max(2, r * 0.2), 0, 7); g.fill();
   }
+  // ---- Pass 3 tree detail (wood `W` / orchard `O` only) ----
+  // All of these draw at fixed offsets with no rng, so they layer
+  // over the existing art without shifting its random values.
+  function bark(x, y, w, h, darkCol, lightCol) { // vertical bark streaks on a trunk rect
+    R(x + 1, y + 2, 2, h - 4, darkCol);
+    R(x + w - 3, y + 4, 1, h - 8, darkCol);
+    R(x + w - 2, y + 2, 1, h - 6, lightCol);
+  }
+  function canopyDepth(cx, cy, r, pal) { // under-shadow + top light on a canopy mass
+    g.fillStyle = "rgba(10,26,8,0.28)";
+    g.beginPath(); g.ellipse(cx, cy + r * 0.55, r * 0.7, r * 0.35, 0, 0, 7); g.fill();
+    g.fillStyle = pal[4]; g.globalAlpha = 0.55;
+    g.beginPath(); g.arc(cx - r * 0.3, cy - r * 0.35, r * 0.32, 0, 7); g.fill();
+    g.globalAlpha = 1;
+  }
+  function dapple(y0, y1, col) { // light drifting through the canopy onto the floor
+    g.fillStyle = col; g.globalAlpha = 0.16;
+    g.beginPath(); g.ellipse(24, y0 + (y1 - y0) * 0.45, 16, 7, 0, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(72, y0 + (y1 - y0) * 0.7, 14, 6, 0, 0, 7); g.fill();
+    g.globalAlpha = 1;
+  }
+  function snowGround(y0, y1, n) { // snow drifts + flecks on the ground half only
+    softPatch("#eef4f8", 0.3, 2, y0, y1);
+    for (let i = 0; i < n; i++) { g.fillStyle = i % 3 ? "#ffffff" : "#e8f0f4"; g.fillRect(rng() * TS, y0 + rng() * (y1 - y0), 2, 2); }
+  }
+  function bareTree(cx, baseY, spread, height, trunkCol, snowCol) {
+    // A bare winter tree: limbs fan up from the trunk top, snow resting on them.
+    const limbs = [[-0.9, -0.62], [-0.55, -0.9], [0, -1], [0.55, -0.88], [0.9, -0.6], [-0.7, -0.42], [0.7, -0.4]];
+    g.strokeStyle = trunkCol; g.lineCap = "round";
+    for (const [fx, fy] of limbs) {
+      const ex = cx + fx * spread, ey = baseY + fy * height;
+      g.lineWidth = 4;
+      g.beginPath(); g.moveTo(cx, baseY);
+      g.quadraticCurveTo(cx + fx * spread * 0.4, baseY + fy * height * 0.55, ex, ey);
+      g.stroke();
+      g.lineWidth = 2; // twig off the limb's far end
+      g.beginPath(); g.moveTo(cx + fx * spread * 0.7, baseY + fy * height * 0.7);
+      g.lineTo(ex + (fx >= 0 ? 6 : -6), ey - 8);
+      g.stroke();
+      g.fillStyle = snowCol; // snow resting on the limb
+      g.beginPath(); g.ellipse(cx + fx * spread * 0.7, baseY + fy * height * 0.7 - 2, 7, 2.5, 0, 0, 7); g.fill();
+    }
+  }
   const LEAF = ["#123d16", "#1f6426", "#2f9133", "#4cb84a", "#86e06e"];
   function softPatch(col, alpha, n, y0, y1) { // large low-contrast ground variation
     g.fillStyle = col; g.globalAlpha = alpha;
@@ -1006,20 +1103,39 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     else if (season === "winter") snowDust();
     scatterProp(0);
   } else if (ch === "W" && cleared) { // a carved clearing: shaded forest floor, no canopy
-    R(0, 0, TS, TS, "#1f6426");
-    softPatch("#17541f", 0.4, 3, 0, TS); softPatch("#2f9133", 0.22, 2, 0, TS);
-    for (let i = 0; i < 7; i++) tuft(rng() * TS, 60 + rng() * 34, 7 + rng() * 4, ["#17541f", "#2f9133"]);
-    g.fillStyle = "rgba(13,34,10,0.35)"; // pooled shade, as at the canopy's hem
+    R(0, 0, TS, TS, ST.floor);
+    softPatch(ST.floorDark, 0.4, 3, 0, TS); softPatch(ST.floorLight, 0.22, 2, 0, TS);
+    for (let i = 0; i < 7; i++) tuft(rng() * TS, 60 + rng() * 34, 7 + rng() * 4, [ST.floorDark, ST.floorLight]);
+    g.fillStyle = ST.shade; // pooled shade, as at the canopy's hem
     g.beginPath(); g.ellipse(48, 52, 44, 10, 0, 0, 7); g.fill();
+    if (season === "spring") flowers(3, ST.blossom);
+    else if (season === "fall") leafFleck(8);
+    else if (season === "winter") snowDust();
   } else if (ch === "W") { // wood: clustered canopy over a shaded floor, spilling over the tile above
-    R(0, 48, TS, 96, "#1f6426");
-    softPatch("#17541f", 0.4, 3, 52, 140); softPatch("#2f9133", 0.22, 2, 52, 140);
-    for (let i = 0; i < 7; i++) tuft(rng() * TS, 108 + rng() * 34, 7 + rng() * 4, ["#17541f", "#2f9133"]);
-    R(44, 112, 9, 32, "#6f4a26"); R(44, 112, 3, 32, "#573a1e"); // trunk
+    // Seasonal trees (Pass 3): summer keeps the palette and layout;
+    // the other seasons re-tint canopy, floor and trunk. Winter trees
+    // are bare — branches + snow, no canopy.
+    R(0, 48, TS, 96, ST.floor);
+    softPatch(ST.floorDark, 0.4, 3, 52, 140); softPatch(ST.floorLight, 0.22, 2, 52, 140);
+    dapple(96, 144, ST.floorLight); // light drifting through the canopy onto the floor
+    for (let i = 0; i < 7; i++) tuft(rng() * TS, 108 + rng() * 34, 7 + rng() * 4, [ST.floorDark, ST.floorLight]);
+    R(44, 112, 9, 32, ST.trunk); R(44, 112, 3, 32, ST.trunkDark); // trunk
+    bark(44, 112, 9, 32, ST.trunkDark, ST.barkLight);
     const blobs = [[30, 46], [64, 38], [48, 60], [20, 72], [76, 68], [44, 28], [62, 86], [28, 90], [84, 44]];
-    for (const b of blobs) canopyBlob(b[0], b[1], 22 + ((rng() * 8) | 0), LEAF);
-    g.fillStyle = "rgba(13,34,10,0.35)"; // shade pooled at the canopy's hem
+    if (season === "winter") {
+      bareTree(48, 112, 38, 88, ST.trunkDark, "#ffffff");
+    } else {
+      for (let bI = 0; bI < blobs.length; bI++) {
+        const b = blobs[bI];
+        canopyBlob(b[0], b[1], 22 + ((rng() * 8) | 0), season === "fall" ? ST.canopyCycle[bI % 3] : ST.canopy);
+      }
+      canopyDepth(48, 58, 36, season === "fall" ? ST.canopyCycle[0] : ST.canopy);
+      if (season === "spring") for (let i = 0; i < 3; i++) flower(28 + rng() * 40, 34 + rng() * 30, ST.blossom[i % 3]);
+      if (season === "fall") for (let i = 0; i < 8; i++) { g.fillStyle = ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]; g.fillRect(rng() * TS, 104 + rng() * 36, 3, 2); }
+    }
+    g.fillStyle = ST.shade; // shade pooled at the canopy's hem
     g.beginPath(); g.ellipse(48, 100, 44, 10, 0, 0, 7); g.fill();
+    if (season === "winter") snowGround(100, 144, 10);
   } else if (ch === "F") { // farmland: clean furrow bands, varied crop rows
     R(0, 0, TS, TS, base);
     for (let y = 6; y < TS; y += 18) {
@@ -1041,27 +1157,50 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
       for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, ["#3cab3e"]);
     }
   } else if (ch === "O" && cleared) { // a carved clearing: orchard grass floor, no trees
-    R(0, 0, TS, TS, TILE_COLORS["."][0]);
-    softPatch(TILE_COLORS["."][1], 0.3, 3, 0, TS); softPatch(TILE_COLORS["."][2], 0.25, 2, 0, TS);
-    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#3cab3e"]);
+    const oTuft = season === "winter" ? [SG["."][1], "#9ab596"] : (season === "fall" ? [SG["."][1], "#a8a04e"] : [SG["."][1], "#3cab3e"]);
+    R(0, 0, TS, TS, SG["."][0]);
+    softPatch(SG["."][1], 0.3, 3, 0, TS); softPatch(SG["."][2], 0.25, 2, 0, TS);
+    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 78, 7 + rng() * 4, oTuft);
+    if (season === "spring") flowers(3, ST.blossom);
+    else if (season === "fall") leafFleck(8);
+    else if (season === "winter") snowDust();
   } else if (ch === "O") { // orchard: two full trees in grass, bottom-anchored
-    R(0, 48, TS, 96, TILE_COLORS["."][0]);
-    softPatch(TILE_COLORS["."][1], 0.3, 3, 48, 144); softPatch(TILE_COLORS["."][2], 0.25, 2, 48, 144);
-    for (let i = 0; i < 12; i++) tuft(rng() * TS, 62 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#3cab3e"]);
-    for (const sx of [27, 69]) {
+    // Seasonal orchard (Pass 3): the floor wears seasonal grass; the
+    // trees blossom in spring, fruit in summer, turn gold-red in fall
+    // with red apples, and stand bare in winter.
+    const oTuft = season === "winter" ? [SG["."][1], "#9ab596"] : (season === "fall" ? [SG["."][1], "#a8a04e"] : [SG["."][1], "#3cab3e"]);
+    R(0, 48, TS, 96, SG["."][0]);
+    softPatch(SG["."][1], 0.3, 3, 48, 144); softPatch(SG["."][2], 0.25, 2, 48, 144);
+    dapple(96, 144, SG["."][2]);
+    for (let i = 0; i < 12; i++) tuft(rng() * TS, 62 + rng() * 78, 7 + rng() * 4, oTuft);
+    for (let tI = 0; tI < 2; tI++) {
+      const sx = [27, 69][tI];
       const x = sx + (variant % 2 ? 3 : -2);
       g.fillStyle = "rgba(30,45,25,0.3)";
       g.beginPath(); g.ellipse(x, 136, 17, 5, 0, 0, 7); g.fill(); // ground shadow
-      R(x - 4, 92, 9, 44, "#6f4a26"); R(x - 4, 92, 3, 44, "#573a1e"); // trunk
-      canopyBlob(x, 60, 28, LEAF);
-      canopyBlob(x - 17, 73, 18, LEAF);
-      canopyBlob(x + 17, 73, 18, LEAF);
-      canopyBlob(x, 82, 20, LEAF);
-      for (let i = 0; i < 5; i++) { // fruit, with a glint
-        const fx = x - 16 + rng() * 32, fy = 52 + rng() * 34;
-        R(fx, fy, 5, 5, "#4a3a8e"); R(fx, fy, 2, 2, "#8a76e8");
+      R(x - 4, 92, 9, 44, ST.trunk); R(x - 4, 92, 3, 44, ST.trunkDark); // trunk
+      bark(x - 4, 92, 9, 44, ST.trunkDark, ST.barkLight);
+      if (season === "winter") {
+        bareTree(x, 92, 26, 68, ST.trunkDark, "#ffffff");
+      } else {
+        const pal = season === "fall" ? ST.canopyCycle[(variant + tI) % 3] : ST.orchardCanopy;
+        canopyBlob(x, 60, 28, pal);
+        canopyBlob(x - 17, 73, 18, pal);
+        canopyBlob(x + 17, 73, 18, pal);
+        canopyBlob(x, 82, 20, pal);
+        canopyDepth(x, 68, 26, pal);
+        if (season === "spring") {
+          for (let i = 0; i < 5; i++) flower(x - 18 + rng() * 36, 46 + rng() * 40, ST.blossom[i % 3]);
+        } else {
+          for (let i = 0; i < 5; i++) { // fruit, with a glint
+            const fx = x - 16 + rng() * 32, fy = 52 + rng() * 34;
+            R(fx, fy, 5, 5, ST.fruit); R(fx, fy, 2, 2, ST.fruitGlint);
+          }
+        }
       }
     }
+    if (season === "fall") for (let i = 0; i < 8; i++) { g.fillStyle = ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]; g.fillRect(rng() * TS, 104 + rng() * 36, 3, 2); }
+    if (season === "winter") snowGround(100, 144, 10);
   } else if (ch === "S") { // scrub: twiggy bush clusters over dry grass
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 3, 0, TS);

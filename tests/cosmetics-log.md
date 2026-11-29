@@ -99,3 +99,67 @@ green, fall banks gold). No console errors.
 
 **Files touched:** `game.js` only (atlas region). Render harness lives
 in `/tmp` (not committed). Nothing else touched.
+
+## Pass 3 — Trees and woods: wood (`W`) + orchard (`O`) — Nov 29, 2026
+
+**What changed** (`game.js`, atlas region only):
+- New `SEASON_TREE` table: per-season {floor, floorDark, floorLight,
+  canopy, orchardCanopy, trunk, trunkDark, barkLight, shade, band,
+  fruit, fruitGlint, blossom} (+ `canopyCycle` in fall: gold / orange
+  / red palettes). Summer keeps the current palette and layout
+  exactly (`#1f6426` floor, `LEAF` canopy, `#6f4a26` trunk,
+  `#4a3a8e` fruit); the other seasons re-tint. Winter trees are
+  bare — `canopy` is null and the branches draw bare limbs + snow
+  instead (see below).
+- `tileCanvas32` carries the season in the cache key for `W`/`O`
+  too (same pattern as Pass 1/2); `makeTile32` reads it as `ST`
+  (plus `SG`, the seasonal grass triad, for orchard floors).
+  `ncol()` is season-aware for `W` (the table's `band` colour) and
+  `O` (seasonal grass base, since orchard floors are grass), so a
+  grass tile beside winter woods wears frosted green in its edge
+  band. No per-frame cost (atlas is pre-rendered).
+- New detail layers, all drawn at fixed offsets with no rng, so they
+  layer over the existing art without shifting its random values:
+  `bark()` (vertical streaks on trunks), `canopyDepth()`
+  (under-shadow + top light on a canopy mass), `dapple()` (light
+  drifting through the canopy onto the floor), `snowGround()` (snow
+  drifts + flecks on the ground half only), `bareTree()` (winter
+  limbs fanning from the trunk top, snow resting on them).
+- Wood (`W`): floor/tufts/trunk re-tinted per season; canopy blobs
+  cycle gold/orange/red in fall; spring adds blossom dots in the
+  canopy; fall drops leaves on the ground band; winter draws bare
+  branches + snow and skips the canopy blobs. The shade ellipse at
+  the canopy's hem and the 144px overhang geometry are unchanged.
+- Orchard (`O`): the floor now wears seasonal grass (previously it
+  used `TILE_COLORS["."]` — summer green in every season); trees
+  blossom in spring (white/pink clusters), fruit in summer (the
+  existing blue-purple fruit, unchanged positions — the fruit loop's
+  rng consumption is identical), turn gold-red in fall with red
+  apples, and stand bare in winter. Trunks gain bark; canopies gain
+  the depth treatment.
+- Clearings (`isCleared`): the wood clearing wears the seasonal
+  floor triad and the orchard clearing the seasonal grass triad
+  (previously both were summer-locked), with spring flowers, fall
+  leaves, or winter snow dusting appended. They stay flat forest
+  floor — no canopy, no trees.
+- Summer gains the new detail layers (bark, canopy depth, dappled
+  light) on the same layout and palette — richer, not re-drawn.
+  Note for a later pass: the commercial tile's lone variant-3 tree
+  (`canopyBlob(80, 14, 12, LEAF)` in the `C` branch) is still
+  summer-green in every season; it is outside this pass's `W`/`O`
+  scope — pass 20 (cohesion) is the place to catch it.
+
+**Verification:** `node --check` passes. Rendered the real atlas
+functions (extracted from game.js) in all four seasons —
+`/tmp/tree-seasons.png` (harness `/tmp/render_trees.py`,
+`/tmp/shot_trees.js`): single tiles, a 6×4 wood block, an 8×2
+orchard row, both clearings, and 96×144 atlas detail for all four
+variants. The four seasons are clearly distinct (summer deep green
+with fruit, fall mixed gold/orange/red with red apples and fallen
+leaves, winter bare brown limbs with snow on frosted ground, spring
+fresh light green with blossom), canopies have visible depth,
+trunks show bark, and the tiles still tile and overhang correctly
+(the wood block reads as one continuous wood). No console errors.
+
+**Files touched:** `game.js` only (atlas region, ~168-line diff).
+Render harness lives in `/tmp` (not committed). Nothing else touched.
