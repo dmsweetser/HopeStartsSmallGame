@@ -2209,7 +2209,7 @@ function drawWorld() {
       tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 222 * S * RES, 0, 7); tg.fill();
       tg.globalCompositeOperation = "source-over";
     }
-    ctx.setTransform(1, 0, 0, 1);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(tintCanvas, 0, 0);
     resetTransform();
   }

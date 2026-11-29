@@ -13,11 +13,22 @@ Severity key: BLOCKER (progression impossible / crash), MAJOR (feature broken or
 - Fix: `<link rel="icon" type="image/png" href="assets/sprites/items/blueberries.png">` in index.html (existing game art, no new asset).
 - Re-verification: probe re-run after the fix — favicon 404 gone; the only remaining console error is the external GoatCounter script, unreachable from this sandbox (see Notes).
 
+### D-002 — Night tint throws every frame: no darkness, no HUD, no dialogue boxes after dark — MAJOR — FIXED
+- Where: game.js, drawWorld's night-tint blit: `ctx.setTransform(1, 0, 0, 1);` — four arguments. The 6-number overload needs six; the call fell through to the DOMMatrixInit overload and threw `TypeError: Failed to execute 'setTransform' ... not of type 'DOMMatrixInit'` (stack captured by tests/probe2.js: drawWorld → draw → frame).
+- Repro: any frame where darkness() > 0.02 (before 08:00 / after ~17:30 game time). t02 session 1 logged 57 pageerrors from the midnight rollover onward.
+- Impact: the exception aborts drawWorld mid-frame and skips the rest of that frame's draw — the night tint never blits (nights render at full daylight brightness), drawHUD never runs (no HUD at night), and dialogue/choice/shop/pause overlays scheduled after drawWorld in draw() never render that frame. The game keeps running (rAF is queued first), so it reads as "night is just bright and the UI vanishes," not a crash.
+- Fix: `ctx.setTransform(1, 0, 0, 1, 0, 0);` — one line.
+- Re-verification: probe2 re-run — 0 pageerrors across midnight rollover, night walk, dawn (was: error every night frame). probe3 screenshot at 23:03 (tests/shots/t02-night-fixed.png) shows the tint applied AND the HUD (berries / Alvin Lv / objective / Day 1 23:03) rendering at night. Full t02 re-run green (see below).
+
 ### Q-001 — QUESTION: stand rides exist in text but not in the game — left alone
 - `TEXT.tend.standRide` = "Catch a ride (to a visited stand)" exists in text.js, and the approved anti-boredom plan (Daniel, Nov 29) included "stocked stands offer rides back". No ride option appears in any menu: grep finds no ride implementation in game.js (shop rows are rest/items/leave; the barn menu has rest/sleep/wine/seedlings/scarecrow/shop/leave). `G.stands[].visited` is tracked and saved, which is exactly the state a ride feature would consume.
 - Why not fixed here: implementing a whole travel feature is a design/build decision, not a defect repair. Flagged for Daniel's call.
 
 ## Section results
+
+### t02 — overworld + battles: 50 PASS / 0 FAIL (final re-run; first run 49/2)
+- Run 1 failures: (1) D-002's pageerror spam in the overworld session (fixed, see D-002); (2) a flaky test assertion — "failed CALM costs a turn" assumed a 30%-temper CALM would fail on cue, and it legitimately succeeded. Test rewritten to observe a failure across bounded fresh attempts; run 2 passes it, and run 2's overworld session is error-free after the D-002 fix.
+- Covered green: 4-direction walking + facing, camera follow, collision (water / trees / house), clock rate + midnight rollover, forage pickup + daily depletion, walk-in random encounter + RUN escape, FIGHT/Bark win + XP, CALM win, CALM failure costing a turn, BAG compost (−6 foe HP) and blueberries (+10 HP, item granted as an assist — see the dead-branch note below), flag → wake at rest point at full HP with exactly 10% berries spilled, all six LEAD commands (Frank heal, Constance calm, Jeremiah Berry Toss −3 berries, Zoey guaranteed escape, Lily relent/skip, Oma pie full heal + once-per-battle), honest leveling to 5, Bound learned at L5 (Guard/Dig still locked), max HP 33 at L5.
 
 ### t01 — boot / title / cutscene / select: 48 PASS / 8 FAIL raw — all 8 failures are the same environment artifact
 - All functional checks passed: world placement (12 sites, 84 wild, 4 stands, forage ≥100), title + book links, cutscene all 7 steps rendered and skippable with B and Esc, all six leads start with correct kit (watering can, 8 berries, Alvin 22/22 HP), autosave written per lead, select cycling/wrapping.
