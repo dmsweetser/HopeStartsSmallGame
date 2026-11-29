@@ -3509,6 +3509,72 @@ const GREEN_MAP = [
    keeps its own solid set, stairs included, since its stairs are
    flavour and lead nowhere. */
 const IN_SOLID = new Set(['H', 'a', 'r', 'k', 'h', 'e', 'm', 'f', 'j']);
+
+/* ============================ THE ROAD (journey Stage 2) ============================
+   Three regions between Deerbrook and Berryhill, each 26x18 like the
+   farm. '~' is water (the canal, the Alder River) — solid, drawn by
+   drawRegionTile. The road spine runs along row 9/10, west to east. */
+const TOWPATH_MAP = [
+'TTTTTTTTTTTTTTTTffffffTTTT',
+'ggggggggggggggggssssssgggg',
+'~~~~~~~~~~~~~~~~~~pp~~~~~~',
+'~~~~~~~~~~~~~~~~~~pp~~~~~~',
+'pppppppppppppppppppppppppp',
+'gggggggsgggggggggggggggggg',
+'gggggggggggggggggggggggggg',
+'ggWWiWWggggggggggggggggggg',
+'ggWEDEWggggggggggggggggggg',
+'gggPPPgggggggggggggggggggg',
+'pppppppppppppppppppppppppp',
+'gggggggggggggggggggggggggg',
+'ggggUUggggggggggggBBgggggg',
+'gggggggggggggggggggggggggg',
+'ggogggggggggggggggggggOggg',
+'ggggggggggKKgggggggggggggg',
+'gggggggggggggggggggggggggg',
+'ffffffffffffffffffffffffff',
+];
+const FLATS_MAP = [
+'TTTTTTTTTTTTTTTTTTTTTTTTTT',
+'gggggggggggggggsssgggggggg',
+'WWWWWWWWWWWWWWWWWWWWgWWWWW',
+'WWiWWWWiWWWWiWWWWiWWgWWiWW',
+'EEEEEEEEEEEEEEEEEEEEgEEEEE',
+'jjjjjjjjjjjjjjjjjjjjjjjjjj',
+'jjjjjjjjjjjjjjjjjjjjjjjjjj',
+'jjjjjjjjjjjjjjjjjjjjjjjjjj',
+'gggggggggggggggggggggggggg',
+'pppppppppppppppppppppppppp',
+'pppppppppppppppppppppppppp',
+'gggggggggggggggggggggggggg',
+'ggggggggggggggggggWWWWWWgg',
+'ggggggggggggggggggWiWWiWgg',
+'ggggggggggggggggggWEWDEWgg',
+'ggggggggggggggggggPPPPPggg',
+'gggUUgggggggggggggggggUUgg',
+'ffffffffffffffffffffffffff',
+];
+const CROSSING_MAP = [
+'TTTTTTTTTTTT~~~TTTTTTTTTTT',
+'gggggggggggg~~~ggggggggggg',
+'gggggggggggg~~~ggggggggggg',
+'gggggggggggg~~~ggggUUggggg',
+'gggggggggggg~~~ggggggggggg',
+'gggggggggggg~~~ggggggggggg',
+'gggggggggggg~~~ggggggggggg',
+'gggggggggggg~~~ggsgggggggg',
+'pppppppppppppppppppppppppp',
+'pppppppppppppppppppppppppp',
+'gggggggggggg~~~ggggggggggg',
+'gggggggggggg~~~ggggggggggg',
+'gggWWiWWgggg~~~ggggggggggg',
+'gggWEDEWgggg~~~ggggggggggg',
+'ggggPPPggggg~~~ggggggggggg',
+'gggggggggggg~~~gggffgfffgg',
+'gggggggggggg~~~gggfssssfgg',
+'ffffffffffff~~~fffffffffff',
+];
+const REGION_SOLID = new Set([...SOLID, '~']);
 const AREAS = {
   yard: { rows: MAP, w: MAP_W, h: MAP_H, name: TEXT.areas.deerbrook },
   house: { rows: HOUSE_MAP, w: 20, h: 13, name: TEXT.areas.theHouse, solid: HOUSE_SOLID },
@@ -3516,7 +3582,11 @@ const AREAS = {
   barnIn: { rows: BARNIN_MAP, w: 16, h: 11, name: TEXT.areas.theBarnUpstairs, solid: IN_SOLID },
   oma: { rows: OMA_MAP, w: 12, h: 8, name: TEXT.areas.theDownstairs, solid: IN_SOLID },
   green: { rows: GREEN_MAP, w: 12, h: 9, name: TEXT.areas.theGreenhouse, solid: IN_SOLID },
+  towpath: { rows: TOWPATH_MAP, w: 26, h: 18, name: TEXT.areas.towpath, solid: REGION_SOLID },
+  flats: { rows: FLATS_MAP, w: 26, h: 18, name: TEXT.areas.flats, solid: REGION_SOLID },
+  crossing: { rows: CROSSING_MAP, w: 26, h: 18, name: TEXT.areas.crossing, solid: REGION_SOLID },
 };
+const REGION_AREAS = ['towpath', 'flats', 'crossing'];
 let AW = MAP_W, AH = MAP_H;
 /* ============================ THE JOURNEY (Nov 28, 2026) ============================
    The Gathering: the family walks the old road from Deerbrook to
@@ -3552,11 +3622,151 @@ function leadName() { const j = journeyOf(); return j ? j.lead.toUpperCase() : '
 function newJourney(lead) {
   const rescues = {};
   for (const r of JOURNEY_ROSTER) rescues[r.name] = 'out';
-  return { lead, rescues, wagon: [], tutorialWon: false, arrived: false, days: 1, berries: 0, bosses: {}, shortcuts: {}, alvin: { level: 1, xp: 0, moves: ['BARK', 'GUARD'], hp: null } };
+  return { lead, rescues, wagon: [], tutorialWon: false, arrived: false, days: 1, berries: 0, bosses: {}, shortcuts: {}, lastRest: null, wild: {}, alvin: { level: 1, xp: 0, moves: ['BARK', 'GUARD'], hp: null } };
 }
 function stillOut() { const j = journeyOf(); if (!j) return 0; return JOURNEY_ROSTER.filter(r => j.rescues[r.name] === 'out').length; }
+/* ---- Alvin's growth (spec §5): levels 1-12, moves learned on the road ---- */
+const MOVE_LEARN = { 3: 'DIG IN', 5: 'FETCH', 7: 'HERD', 9: 'SHAKE OFF', 11: 'STAND FAST' };
+function alvinMaxHp(level) { return 26 + level * 4; }
+function learnedMoves(level) { const ms = ['BARK', 'GUARD']; for (const lv of Object.keys(MOVE_LEARN)) if (level >= +lv) ms.push(MOVE_LEARN[lv]); return ms; }
+function gainXp(n) {
+  const j = journeyOf(); if (!j) return [];
+  const a = j.alvin, lines = [];
+  a.xp += n;
+  while (a.level < 12 && a.xp >= a.level * 40) {
+    a.xp -= a.level * 40; a.level++;
+    lines.push(F(TEXT.journey.xpLine, { n: a.level }));
+    const learned = MOVE_LEARN[a.level];
+    if (learned) { lines.push(F(TEXT.journey.learnLine, { move: learned })); if (a.moves.length < 4) a.moves.push(learned); }
+    a.hp = alvinMaxHp(a.level); // a level restores him
+  }
+  return lines;
+}
+/* ---- rescues, rest stops, wild trouble (Stage 2 regions) ---- */
+const RESCUE_SPOTS = {
+  PATIENCE: { area: 'towpath', x: 7, y: 5, boss: 'choke' },
+  LAMPLIGHT: { area: 'towpath', x: 19, y: 1 },
+  MERCY: { area: 'flats', x: 16, y: 1, boss: 'thirst' },
+  ADMIRAL: { area: 'crossing', x: 17, y: 7 },
+  DUKE: { area: 'crossing', x: 20, y: 16, boss: 'frostBoss' },
+};
+const BOSS_CFG = {
+  choke: { foe: 'WEEDS', kind: 'choke', pressure: 40, msg: () => TEXT.journey.chokeIntro },
+  thirst: { foe: 'THIRST', kind: 'thirst', pressure: 40, msg: () => TEXT.journey.thirstIntro },
+  frostBoss: { foe: 'FROST', kind: 'frostBoss', pressure: 42, msg: () => TEXT.journey.frostIntro },
+};
+const REST_SPOTS = { towpath: { x: 4, y: 9 }, flats: { x: 21, y: 15 }, crossing: { x: 5, y: 14 } };
+const WILD_SPOTS = [
+  { area: 'towpath', x: 12, y: 6, foe: 'WEEDS', kind: 'wild', pressure: 18 },
+  { area: 'towpath', x: 20, y: 13, foe: 'WEEDS', kind: 'wild', pressure: 18 },
+  { area: 'flats', x: 8, y: 6, foe: 'APHIDS', kind: 'wild', pressure: 16 },
+  { area: 'flats', x: 8, y: 12, foe: 'APHIDS', kind: 'wild', pressure: 16 },
+  { area: 'crossing', x: 6, y: 5, foe: 'WEEDS', kind: 'wild', pressure: 20 },
+  { area: 'crossing', x: 20, y: 4, foe: 'DEER', kind: 'wild', pressure: 20 },
+];
+function completeRescue(name) {
+  const j = journeyOf(); if (!j || j.rescues[name] !== 'out') return;
+  j.rescues[name] = 'wagon'; j.wagon.push(name);
+  let p = G.save.plants.find(q => q.name === name);
+  if (!p) { const r = JOURNEY_ROSTER.find(q => q.name === name); p = freshPlant(name, { variety: (r && r.variety) || 'CHANDLER', location: 'WAGON', stage: 5 }); G.save.plants.push(p); }
+  p.location = 'WAGON';
+  saveGame();
+}
+function rescueScene(name) {
+  const j = journeyOf(); if (!j) return;
+  const sp = RESCUE_SPOTS[name];
+  const lines = [TEXT.journey[name.toLowerCase() + '1'], TEXT.journey[name.toLowerCase() + '2']];
+  if (sp && sp.boss) {
+    const bc = BOSS_CFG[sp.boss];
+    say(lines, () => startJourneyTrial({ foe: bc.foe, kind: bc.kind, pressure: bc.pressure, msg: bc.msg(), rescueName: name, boss: sp.boss, xpAward: 50 }));
+  } else {
+    say(lines, () => { completeRescue(name); say(F(TEXT.journey.rescuedLine, { name: name, n: stillOut() })); });
+  }
+}
+function startJourneyTrial(cfg) {
+  const j = journeyOf(); if (!j) return;
+  const a = j.alvin;
+  if (a.hp == null) a.hp = alvinMaxHp(a.level);
+  startTrial(Object.assign({ journey: true, vigor: Math.max(1, a.hp), moveNames: a.moves.slice(), pot: 3, xpAward: 10 }, cfg));
+}
+function journeyRest() {
+  const j = journeyOf(); if (!j) return;
+  j.lastRest = { area: area, x: player.tx, y: player.ty };
+  j.days++;
+  j.alvin.hp = alvinMaxHp(j.alvin.level);
+  j.wild = {}; // a new day: the road's small troubles reset
+  const gained = Math.min(6, j.wagon.length);
+  j.berries = Math.min(12, j.berries + gained);
+  saveGame();
+  const lines = [TEXT.journey.restedLine, F(TEXT.journey.dayLine, { n: j.days })];
+  if (gained > 0) lines.push(F(TEXT.journey.berriesLine, { n: j.berries }));
+  if (j.lead === 'oma' && REGION_AREAS.includes(area) && !j.shortcuts[area]) { j.shortcuts[area] = true; lines.push(TEXT.journey.shortcutFound); }
+  say(lines, () => offerMoveSwap());
+}
+function offerMoveSwap() {
+  const j = journeyOf(); if (!j) return;
+  const extras = learnedMoves(j.alvin.level).filter(m => !j.alvin.moves.includes(m));
+  if (!extras.length) return;
+  const opts = extras.concat(['NOT YET']);
+  say(TEXT.journey.swapAsk, pick => {
+    if (pick >= extras.length) return;
+    const incoming = extras[pick];
+    say(TEXT.journey.swapOut, out => {
+      if (out >= j.alvin.moves.length) return;
+      j.alvin.moves[out] = incoming; saveGame();
+      say(F(TEXT.journey.swapDone, { move: incoming }));
+    }, j.alvin.moves.concat(['NOT YET']));
+  }, opts);
+}
+function wakeAtRest() {
+  const j = journeyOf(); if (!j) return;
+  const r = j.lastRest || { area: 'yard', x: 11, y: 6 };
+  j.alvin.hp = alvinMaxHp(j.alvin.level);
+  setArea(r.area, r.x, r.y);
+  saveGame();
+  say(TEXT.journey.wakeLine);
+}
+function journeyExitsFor(a) {
+  if (a === 'towpath') return [{ x: 0, y: 10, to: 'yard', tx: 11, ty: 16 }, { x: 25, y: 10, to: 'flats', tx: 1, ty: 9 }];
+  if (a === 'flats') return [{ x: 0, y: 9, to: 'towpath', tx: 24, ty: 10 }, { x: 25, y: 9, to: 'crossing', tx: 1, ty: 9 }];
+  if (a === 'crossing') return [{ x: 0, y: 9, to: 'flats', tx: 24, ty: 9 }, { x: 25, y: 9, to: 'barnOut', tx: 2, ty: 1 }];
+  return [];
+}
+function hudDay() { const j = journeyOf(); return j ? j.days : G.save.day; }
+function journeyStepChecks() {
+  const j = journeyOf(); if (!j || mode !== 'overworld') return;
+  j.wild = j.wild || {};
+  for (const w of WILD_SPOTS) {
+    if (w.area !== area || w.x !== player.tx || w.y !== player.ty) continue;
+    const key = w.area + ':' + w.x + ':' + w.y;
+    if (j.wild[key]) return;
+    j.wild[key] = true;
+    say(w.foe === 'APHIDS' ? TEXT.journey.wildAphids : TEXT.journey.wildWeeds, () => startJourneyTrial({ foe: w.foe, kind: 'wild', pressure: w.pressure, xpAward: 15 }));
+    return;
+  }
+}
+function regionInteract(f) {
+  const j = journeyOf(); if (!j) return;
+  // a rescue spot is a walkable soil tile: a player who steps right
+  // onto the plant and presses A means the plant, whichever way they
+  // face — check underfoot as well as the facing tile (likewise the
+  // rest porch: standing on it and pressing A is resting)
+  for (const t of [{ x: player.tx, y: player.ty }, f]) {
+    const rs = REST_SPOTS[area];
+    if (rs && t.x === rs.x && t.y === rs.y) {
+      return say(TEXT.journey.restChoice, w => { if (w === 0) journeyRest(); }, [TEXT.journey.restYes, TEXT.journey.notYet]);
+    }
+    for (const name of Object.keys(RESCUE_SPOTS)) {
+      const sp = RESCUE_SPOTS[name];
+      if (sp.area === area && sp.x === t.x && sp.y === t.y && j.rescues[name] === 'out') return rescueScene(name);
+    }
+  }
+}
 function regionName() {
   if (area === 'yard' || area === 'house') return TEXT.areas.deerbrook;
+  if (area === 'towpath') return TEXT.areas.towpath;
+  if (area === 'flats') return TEXT.areas.flats;
+  if (area === 'crossing') return TEXT.areas.crossing;
   return TEXT.areas.berryhill;
 }
 let npcList = []; // runtime NPCs in the current area: {id,tx,ty,dir,set,name}
@@ -3564,6 +3774,8 @@ function curArea() { return AREAS[area]; }
 function mapChar(x, y) { const a = curArea(); if (x < 0 || y < 0 || x >= a.w || y >= a.h) return 'f'; return a.rows[y][x]; }
 function isSolid(x, y) {
   const a = curArea();
+  // on the gathering, the yard gate swings open (it is an exit tile)
+  if (area === 'yard' && G.save && G.save.journey && mapChar(x, y) === 'G') return false;
   if ((a.solid || SOLID).has(mapChar(x, y))) return true;
   // Two interiors DRAW props onto floor tiles; a drawing Frank can
   // walk through is a lie (Daniel, Nov 26, 2026: he walked under the
@@ -3595,7 +3807,27 @@ function onEnterArea(name) {
     say(TEXT.berry.thePlaceOutsideBerryhill);
   }
 }
-function exitsFor(a) { return EXITS[a] ? EXITS[a]() : []; }
+function exitsFor(a) {
+  const j = (typeof G !== 'undefined' && G && G.save) ? G.save.journey : null;
+  if (j) {
+    // the road, walked: yard gate -> towpath -> flats -> crossing -> the farm
+    if (a === 'yard') return [{ x: 11, y: 17, to: 'towpath', tx: 1, ty: 10 }, { x: 12, y: 17, to: 'towpath', tx: 1, ty: 10 }];
+    if (a === 'towpath' || a === 'flats' || a === 'crossing') {
+      const ex = journeyExitsFor(a);
+      if (j.lead === 'oma' && j.shortcuts[a] && REST_SPOTS[a]) {
+        const dest = { towpath: ['flats', 1, 9], flats: ['crossing', 1, 9], crossing: ['barnOut', 2, 1] }[a];
+        if (dest) ex.push({ x: REST_SPOTS[a].x, y: REST_SPOTS[a].y, to: dest[0], tx: dest[1], ty: dest[2] });
+      }
+      return ex;
+    }
+    if (a === 'barnOut') {
+      const ex = [{ x: 2, y: 0, to: 'crossing', tx: 24, ty: 9 }];
+      if (G.save.world.ch >= 3 && (G.save.world.flags.buildStep || 0) >= 3) ex.push({ x: 20, y: 11, to: 'green', tx: 6, ty: 7 });
+      return ex;
+    }
+  }
+  return EXITS[a] ? EXITS[a]() : [];
+}
 const EXITS = { // area -> () => [{x,y,to,tx,ty}] (state-dependent)
   house: () => [{ x: 10, y: 12, to: 'yard', tx: 10, ty: 5 }],
   barnOut: () => {
@@ -3803,6 +4035,7 @@ function npcTalk(npc) {
 }
 
 function areaInteract(f) {
+  if (REGION_AREAS.includes(area)) return regionInteract(f);
   if (area === 'house') return houseInteract(f);
   if (area === 'barnOut') return barnInteract(f);
   if (area === 'barnIn') return barnInInteract(f);
@@ -5134,7 +5367,7 @@ function renderArea() {
   drawAreaProps();
   ctx.fillStyle = 'rgba(20,26,20,0.8)'; ctx.fillRect(2, 2, 34, 9);
   ctx.fillStyle = '#ffd94a'; ctx.fillRect(2, 10, 34, 1);
-  drawText(F(TEXT.hud.dayDay, { day: G.save.day }), 4, 4, '#ffffff', 1);
+  drawText(F(TEXT.hud.dayDay, { day: hudDay() }), 4, 4, '#ffffff', 1);
 }
 /* field bushes and goats for the Berryhill overlay (art overhaul,
    Nov 27, 2026): little shaded sprites where flat rects used to be */
@@ -5337,12 +5570,47 @@ function renderBerry() {
   ents.sort((a, b) => a.y - b.y).forEach(e => e.draw());
   ctx.fillStyle = 'rgba(20,26,20,0.8)'; ctx.fillRect(2, 2, 34, 9);
   ctx.fillStyle = '#ffd94a'; ctx.fillRect(2, 10, 34, 1);
-  drawText(F(TEXT.hud.dayDay, { day: G.save.day }), 4, 4, '#ffffff', 1);
+  drawText(F(TEXT.hud.dayDay, { day: hudDay() }), 4, 4, '#ffffff', 1);
 }
 function drawAreaTile(ch, sx, sy, tx, ty) {
+  if (REGION_AREAS.includes(area)) return drawRegionTile(ch, sx, sy, tx, ty);
   if (area === 'house' || area === 'barnIn' || area === 'oma') return drawHouseTile(ch, sx, sy, tx, ty);
   if (area === 'green') return drawGreenTile(ch, sx, sy, tx, ty);
   ctx.fillStyle = '#2a2f26'; ctx.fillRect(sx, sy, TILE, TILE);
+}
+function drawRegionTile(ch, sx, sy, tx, ty) {
+  // the road's ground: the yard's own grass, hashed for variety
+  const h = (tx * 31 + ty * 17) % 9;
+  let base = TILES.grass;
+  if (h === 0) base = TILES.tuft; else if (h === 4) base = TILES.grass3; else if (h === 6) base = TILES.grass4; else if (h === 7) base = TILES.grass2;
+  ctx.drawImage(base, sx, sy);
+  if (ch === '~') { // water: canal-still or river-quick, hashed flecks
+    ctx.fillStyle = '#3a6ea8'; ctx.fillRect(sx, sy, TILE, TILE);
+    ctx.fillStyle = '#4d84c0'; ctx.fillRect(sx, sy + 3, TILE, 2); ctx.fillRect(sx, sy + 10, TILE, 2);
+    ctx.fillStyle = '#9fc6ea'; const fx = (tx * 13 + ty * 7) % 11; ctx.fillRect(sx + fx, sy + 6, 4, 1); ctx.fillRect(sx + (fx + 5) % 12, sy + 13, 3, 1);
+    return;
+  }
+  if (ch === 'T') { // a roadside tree: trunk in the tile pass, a plain canopy
+    ctx.fillStyle = '#6e5836'; ctx.fillRect(sx + 7, sy + 9, 3, 7);
+    ctx.fillStyle = '#2c6e24'; ctx.fillRect(sx - 2, sy - 6, 20, 13);
+    ctx.fillStyle = '#3f9433'; ctx.fillRect(sx, sy - 4, 16, 9);
+    ctx.fillStyle = '#57b84a'; ctx.fillRect(sx + 3, sy - 3, 6, 3);
+    return;
+  }
+  const t = TILES[TILEMAP[ch]];
+  if (t && TILEMAP[ch] !== 'grass') ctx.drawImage(t, sx, sy);
+  if (ch === 'o') ctx.drawImage(TILES.flower, sx, sy);
+  // Zoey's perk (spec §5): a hidden plant sparkles faintly when near
+  const jz = journeyOf();
+  if (jz && jz.lead === 'zoey' && Math.abs(player.tx - tx) + Math.abs(player.ty - ty) <= 5) {
+    for (const r of JOURNEY_ROSTER) {
+      if (!r.offPath || jz.rescues[r.name] !== 'out') continue;
+      const sp = RESCUE_SPOTS[r.name];
+      if (sp && sp.area === area && sp.x === tx && sp.y === ty && Math.floor(perfNow * 2) % 2 === 0) {
+        ctx.fillStyle = '#ffd94a'; ctx.fillRect(sx + 7, sy + 2, 1, 3); ctx.fillRect(sx + 6, sy + 3, 3, 1);
+      }
+    }
+  }
 }
 function drawGreenTile(ch, sx, sy, tx, ty) {
   // gravel-and-earth floor: furrowed soil tones with pebble flecks
@@ -5635,6 +5903,9 @@ function layoutNPCs() {
    minus whoever leads the walk. (Rest-stop placements along the road
    arrive with their regions.) */
 function journeyNPCs(a) {
+  if (a === 'towpath') return [{ id: 'lockkeeper', tx: 6, ty: 9, dir: 'down', set: 'friend', name: 'THE LOCK-KEEPER' }];
+  if (a === 'flats') return [{ id: 'neighbour', tx: 10, ty: 8, dir: 'down', set: 'mom', name: 'A NEIGHBOUR' }];
+  if (a === 'crossing') return [{ id: 'ferryman', tx: 6, ty: 15, dir: 'up', set: 'friend', name: 'THE FERRYMAN' }];
   if (a !== 'yard') return [];
   const lead = leadId(), list = [];
   if (lead !== 'frank') list.push({ id: 'frank', tx: 7, ty: 11, dir: 'right', set: 'frank', name: 'FRANK' });
@@ -6406,6 +6677,7 @@ const MORNING_FORE = TEXT.dawn.alvinStaredAtThe;
 const CONSTANCE_LINES = TEXT.talk.constanceSixPotsAnd;
 function objective() {
   const s = G.save, w = s.world;
+  if (s.journey) return F(TEXT.journey.objective, { n: stillOut() });
   if (w.flags.alvinDown) return TEXT.objectives.alvinIsDownstairsKeeping;
   if (w.ch === 2) return TEXT.objectives.tendTheSixThe[w.step] || TEXT.objectives.tendTheShelf;
   if (w.ch === 3) return TEXT.objectives.goAndLookQuietly[w.step] || TEXT.objectives.settleIn;
@@ -6446,7 +6718,7 @@ function stepEntity(e, dx, dy, dt) {
     } else if (dx || dy) e.dir = faceName(dx, dy);
   }
   if (e.moving) {
-    e.mt += dt / STEP_T;
+    e.mt += dt / (e === player ? playerStepT() : STEP_T);
     const t = Math.min(1, e.mt);
     e.px = (e.tx + e.mx * t) * TILE; e.py = (e.ty + e.my * t) * TILE;
     if (t >= 1) { e.tx += e.mx; e.ty += e.my; e.moving = false; e.px = e.tx * TILE; e.py = e.ty * TILE; return true; }
@@ -6474,6 +6746,14 @@ function displaceAlvin(fdx, fdy) {
   // boxed in: swap with Frank — he is leaving that tile this very step
   alvin.tx = player.tx; alvin.ty = player.ty; alvin.dir = faceName(-fdx, -fdy);
   syncPixels(alvin);
+}
+function playerStepT() {
+  const j = journeyOf(); if (!j) return STEP_T;
+  let t = STEP_T;
+  if (j.lead === 'jeremiah') t *= 0.8; // the quickest feet in the family (spec §5)
+  // the wagon drags in soft ground — Frank's perk is that it never slows HIM
+  if (j.lead !== 'frank' && REGION_AREAS.includes(area) && mapChar(player.tx, player.ty) === 's') t *= 1.35;
+  return t;
 }
 function stepPlayer(dx, dy, dt) {
   if (!player.moving && !alvin.moving && (dx || dy) &&
@@ -6505,6 +6785,7 @@ function overworldUpdate(dt) {
     if (ex && DELIBERATE_EXITS.has(area)) { toast((mapChar(player.tx, player.ty) === 'x' ? TEXT.toasts.theStairsPressA : TEXT.toasts.theDoorPressA)); }
     else if (ex) { setArea(ex.to, ex.tx, ex.ty); return; }
     player.stepAlt = !player.stepAlt;
+    if (journeyOf()) journeyStepChecks();
     if (dx0 && dy0) diagX = !diagX;
     alvinTarget = { x: player.tx - lastStep.dx, y: player.ty - lastStep.dy }; // tile the player just left
   }
@@ -6592,6 +6873,13 @@ function interact() {
   const pi = potIndexAt(f.x, f.y);
   if (pi >= 0) { const bp = sixPlants().find(p => p.location === 'BENCH' && p.slot === pi); if (bp) return potInteract(bp); return say(TEXT.yard.theBenchIsEmpty); }
   if (f.x === 11 && f.y === 3) { // house door
+    const jnDoor = journeyOf();
+    if (jnDoor) {
+      return say(TEXT.journey.restChoice, which => {
+        if (which === 0) journeyRest();
+        else if (which === 1) setArea('house', 10, 11);
+      }, [TEXT.journey.restYes, TEXT.journey.goInside, TEXT.journey.notYet]);
+    }
     if (s.world.ch === 3 && s.world.step === 4) {
       return say(TEXT.yard.theDoorTheTruck, which => {
         if (which === 0) restDay();
@@ -6619,7 +6907,7 @@ function interact() {
   }
   if (s.deerPresent && !s.deerBeaten && f.x === DEER_POS.x && f.y === DEER_POS.y) {
     const jnT = journeyOf();
-    if (jnT && !jnT.tutorialWon) return say(TEXT.yard.wildDeerAppeared, () => startTrial({ pot: 3, vigor: 30, journey: true }));
+    if (jnT && !jnT.tutorialWon) return say(TEXT.yard.wildDeerAppeared, () => startTrial({ pot: 3, vigor: 30, journey: true, moveNames: ['BARK', 'GUARD'] }));
     if (strongestPot() < 0) return say(TEXT.yard.alvinIsReadyTo);
     return say(TEXT.yard.wildDeerAppeared, () => startTrial());
   }
@@ -7325,6 +7613,8 @@ function startTrial(cfg) {
     foeArmor: foe === 'WEEDS', graze: !!cfg.graze, grazeStreak: 0, grazeLands: 0,
     lastMove: null, sameMove: 0, wave: cfg.wave || 1, waves: cfg.waves || null, cfgRef: cfg,
     journey: !!cfg.journey,
+    moveNames: cfg.moveNames || null, rescueName: cfg.rescueName || null, xpAward: cfg.xpAward || 0, boss: cfg.boss || null,
+    frozenMoves: [], sigUsed: false, cheer: 0, counter: 0, noRegrow: false, crustBroken: false, firstHit: true, brave: false, pep: false,
     watch: cfg.watch || null,
   };
   mode = 'trial';
@@ -7343,7 +7633,7 @@ function trialUpdate(dt) {
   }
   if (t.phase === 'menu' || t.phase === 'moves' || t.phase === 'plants' || t.phase === 'bag') {
     if (Input.bHit && t.phase !== 'menu') { t.phase = 'menu'; t.sel = 0; return; }
-    const n = (t.phase === 'menu' || t.phase === 'moves') ? 4 : 1; // PLANTS is a peek, BAG has one item
+    const n = t.phase === 'menu' ? 4 : (t.phase === 'moves' ? (t.moveNames || MOVES).length : 1); // PLANTS is a peek, BAG has one item
     if (Input.dir.y < 0 || Input.dir.x < 0) { /* handled on hit below */ }
     if (menuNavHit('up')) t.sel = (t.sel || 0) - (t.phase === 'menu' || t.phase === 'moves' ? 2 : 1);
     if (menuNavHit('down')) t.sel = (t.sel || 0) + (t.phase === 'menu' || t.phase === 'moves' ? 2 : 1);
@@ -7363,10 +7653,86 @@ function menuNavHit(which) {
   if (which === 'right') hit = d.x > 0 && navPrev.x <= 0;
   return hit;
 }
+/* The journey's move table (spec §5): Alvin's seven moves, four
+   carried. The chapter trials keep the original four-move dispatch. */
+function journeyMove(mv) {
+  const t = trial;
+  if (mv === t.lastMove) t.sameMove++; else { t.lastMove = mv; t.sameMove = 1; }
+  t.turn++;
+  const bonus = Math.floor(((journeyOf() || { alvin: { level: 1 } }).alvin.level - 1) / 3) + (t.cheer > 0 ? 3 : 0);
+  if (t.cheer > 0) t.cheer--;
+  const foeName = (t.foe === 'DEER' ? TEXT.trials.theDeer : (t.foe === 'FROST' ? TEXT.trials.theCold : (t.foe === 'WEEDS' ? TEXT.trials.theWeeds : TEXT.trials.theBarber)));
+  const hit = (dmg, bark) => {
+    t.anim = bark ? 'bark' : 'lunge';
+    t.pressure = Math.max(0, t.pressure - dmg);
+    if (t.pressure <= 0) { trialSetMsg(F(bark ? TEXT.trials.alvinBarksHisBrave : TEXT.trials.alvinLungesFoenameBreaks, { foeName: foeName })); t.over = true; t.result = 'win'; saveGame(); return true; }
+    return false;
+  };
+  if (mv === 'BARK') {
+    if (hit(8 + bonus, true)) return;
+    if (Math.random() < 0.3) { trialSetMsg(F(TEXT.trials.alvinUsedBarkFoename, { foeName: foeName })); saveGame(); return; }
+    trialSetMsg(F(TEXT.trials.alvinUsedBarkFoename_2, { foeName: foeName }));
+  }
+  else if (mv === 'GUARD') { t.shield = true; trialSetMsg(TEXT.trials.alvinPlantsHisPaws); }
+  else if (mv === 'DIG IN') {
+    t.armor = true;
+    if (t.kind === 'choke') {
+      t.pressure = Math.max(0, t.pressure - 4);
+      if (t.sameMove >= 2 && !t.noRegrow) { t.noRegrow = true; trialSetMsg(TEXT.journey.rootsBroken); if (t.pressure <= 0) { t.over = true; t.result = 'win'; saveGame(); return; } }
+      else { trialSetMsg(TEXT.trials.alvinTearsAtThe); if (t.pressure <= 0) { t.over = true; t.result = 'win'; saveGame(); return; } }
+    }
+    else if (t.foe === 'WEEDS') { t.pressure = Math.max(0, t.pressure - 4); trialSetMsg(TEXT.trials.alvinDigsInAmong); if (t.pressure <= 0) { t.over = true; t.result = 'win'; saveGame(); return; } }
+    else trialSetMsg(TEXT.trials.alvinDigsInNothing);
+  }
+  else if (mv === 'FETCH') {
+    if (t.kind === 'thirst' && !t.crustBroken) {
+      t.crustBroken = true; t.pressure = Math.max(0, t.pressure - 6);
+      trialSetMsg(TEXT.journey.fetchThirst);
+      if (t.pressure <= 0) { t.over = true; t.result = 'win'; saveGame(); return; }
+      t.foeTurn = true; return;
+    }
+    if (hit(6 + bonus)) return;
+    trialSetMsg(TEXT.trials.alvinLungesFoenameStaggers ? F(TEXT.trials.alvinLungesFoenameStaggers, { foeName: foeName }) : 'ALVIN FETCHES IT BACK BEFORE THE FOE CAN MOVE!');
+    saveGame(); return; // too quick: the foe loses its turn
+  }
+  else if (mv === 'HERD') {
+    const heavy = (t.foe === 'DEER' || t.foe === 'STAG') ? 12 : 5;
+    if (hit(heavy + bonus)) return;
+    trialSetMsg(F(TEXT.trials.alvinLungesFoenameStaggers, { foeName: foeName }));
+  }
+  else if (mv === 'SHAKE OFF') {
+    t.frozenMoves = [];
+    t.vigor = Math.min(t.maxVigor, t.vigor + 6);
+    trialSetMsg(TEXT.trials.alvinPlantsHisPaws);
+  }
+  else if (mv === 'STAND FAST') { t.shield = true; t.armor = true; t.counter = 4; trialSetMsg(TEXT.trials.alvinPlantsHisPaws); }
+  else { if (hit(6 + bonus)) return; trialSetMsg(F(TEXT.trials.alvinLungesFoenameStaggers, { foeName: foeName })); }
+  t.foeTurn = true;
+}
+/* The LEAD command (spec §5): one signature per battle. */
+function useSignature() {
+  const t = trial, j = journeyOf(); if (!j) return;
+  if (t.sigUsed) { trialSetMsg(TEXT.journey.sigUsed); return; }
+  const lead = j.lead;
+  if (lead === 'zoey') {
+    if (t.boss) { trialSetMsg(TEXT.journey.sootheBoss); t.foeTurn = true; t.sigUsed = true; return; }
+    t.sigUsed = true;
+    if (Math.random() < 0.6) { trialSetMsg(TEXT.journey.sootheWin); t.over = true; t.result = 'soothed'; saveGame(); return; }
+    trialSetMsg(TEXT.journey.sootheFail); t.foeTurn = true; return;
+  }
+  t.sigUsed = true;
+  if (lead === 'frank') { t.cheer = 3; trialSetMsg(TEXT.journey.cheerLine); }
+  else if (lead === 'constance') { t.vigor = Math.min(t.maxVigor, t.vigor + 14); trialSetMsg(TEXT.journey.lunchLine); }
+  else if (lead === 'jeremiah') { t.pep = true; trialSetMsg(TEXT.journey.pepLine); }
+  else if (lead === 'lily') { t.brave = true; trialSetMsg(TEXT.journey.braveLine); }
+  else if (lead === 'oma') { t.vigor = t.maxVigor; trialSetMsg(TEXT.journey.prayerLine); }
+  t.foeTurn = true;
+}
 function trialChoose() {
   const t = trial, s = G.save;
   if (t.phase === 'menu') {
     if (t.sel === 0) { t.phase = 'moves'; t.sel = 0; }
+    else if (t.sel === 1 && t.journey) { useSignature(); return; }
     else if (t.sel === 1) { t.phase = 'plants'; t.sel = 0; }
     else if (t.sel === 2) { t.phase = 'bag'; t.sel = 0; }
     else { trialSetMsg((t.foe === 'DEER' ? TEXT.trials.youBackAwaySlowly : TEXT.trials.alvinBacksOffSlowly)); t.over = true; t.result = 'flee'; }
@@ -7374,6 +7740,18 @@ function trialChoose() {
   }
   if (t.phase === 'plants') { t.phase = 'menu'; t.sel = 0; return; } // a peek costs no turn
   if (t.phase === 'bag') {
+    if (t.journey) {
+      const j = journeyOf();
+      if (j && j.berries > 0) {
+        j.berries--;
+        const heal = leadId() === 'constance' ? 18 : 12; // her berries heal half again (spec §5)
+        t.vigor = Math.min(t.maxVigor, t.vigor + heal);
+        if (t.kind === 'thirst' && !t.crustBroken) { t.crustBroken = true; t.pressure = Math.max(0, t.pressure - 6); trialSetMsg(TEXT.journey.berryThirst); }
+        else trialSetMsg(F(TEXT.journey.berryAte, { lead: leadName() }));
+        t.foeTurn = true; saveGame();
+      } else trialSetMsg(TEXT.journey.noBerries);
+      return;
+    }
     if (s.tea > 0) {
       s.tea--; t.vigor = Math.min(t.maxVigor, t.vigor + 10);
       trialSetMsg(TEXT.trials.usedCompostTeaAlvin); t.foeTurn = true;
@@ -7381,7 +7759,9 @@ function trialChoose() {
     return;
   }
   // moves — all Alvin's; the numbers bend a little by foe (spec 2.5)
-  const mv = MOVES[t.sel];
+  const mv = (t.moveNames || MOVES)[t.sel];
+  if (t.journey && t.frozenMoves.includes(mv)) { trialSetMsg(TEXT.journey.frozenLine); return; }
+  if (t.journey) return journeyMove(mv);
   if (mv === t.lastMove) t.sameMove++; else { t.lastMove = mv; t.sameMove = 1; }
   t.turn++;
   const pdmg = base => {
@@ -7418,16 +7798,37 @@ function trialChoose() {
 }
 function foeAct() {
   const t = trial;
+  if (t.kind === 'thirst') return thirstAct();
+  if (t.kind === 'frostBoss') return frostBossAct();
   if (t.foe === 'FROST') return frostAct();
   if (t.foe === 'WEEDS') return weedsAct();
   if (t.foe === 'BARBER') return barberAct();
   return deerAct();
 }
+function thirstAct() {
+  const t = trial; t.foeTurns++;
+  if (!t.crustBroken) return foeHit(3, 'THE DRY', TEXT.journey.thirstDrain);
+  foeHit(5, TEXT.trials.choke);
+}
+function frostBossAct() {
+  const t = trial;
+  frostAct();
+  // the Late Frost freezes Alvin's moves shut, one by one (spec §6)
+  if (trial && trial.foeTurns % 3 === 0 && trial.moveNames && trial.frozenMoves.length < Math.min(2, trial.moveNames.length - 1)) {
+    const open = trial.moveNames.filter(m => !trial.frozenMoves.includes(m) && m !== 'SHAKE OFF');
+    if (open.length > 1) { trial.frozenMoves.push(open[Math.floor(Math.random() * open.length)]); }
+  }
+}
 function foeHit(dmg, name, flavor) {
   const t = trial;
   if (t.armor) dmg = Math.max(1, dmg - 2);
+  if (t.brave) dmg = Math.max(1, dmg - 2);
   if (t.shield) { dmg = Math.floor(dmg / 2); t.shield = false; }
+  if (t.pep) dmg = Math.max(1, Math.floor(dmg / 2));
+  if (t.journey && t.firstHit && leadId() === 'lily') { dmg = Math.floor(dmg / 2); }
+  t.firstHit = false;
   t.vigor = Math.max(0, t.vigor - dmg);
+  if (t.counter && t.vigor > 0) { t.pressure = Math.max(0, t.pressure - t.counter); t.counter = 0; if (t.pressure <= 0) { t.over = true; t.result = 'win'; } }
   trialSetMsg((flavor ? flavor.replace("%D", dmg) : F(TEXT.trials.foeUsedNameIt, { foe: t.foe, name: name, dmg: dmg })));
   if (t.vigor <= 0) { t.over = true; t.result = 'lose'; }
   t.foeTurn = false;
@@ -7448,7 +7849,7 @@ function frostAct() {
 }
 function weedsAct() {
   const t = trial; t.foeTurns++;
-  if (Math.random() < 0.45) { t.pressure += 4; trialSetMsg(TEXT.trials.theWeedsCreepA); t.foeTurn = false; return; }
+  if (!t.noRegrow && Math.random() < 0.45) { t.pressure += 4; trialSetMsg(TEXT.trials.theWeedsCreepA); t.foeTurn = false; return; }
   foeHit(t.kind === 'weedsWar' ? 7 : 5, TEXT.trials.choke);
 }
 function barberAct() {
@@ -7474,8 +7875,13 @@ function deerAct() {
   else { dmg = 2; name = TEXT.trials.stare; }
   t.grazeStreak = 0;
   if (t.armor) dmg = Math.max(1, dmg - 2);
+  if (t.brave) dmg = Math.max(1, dmg - 2);
   if (t.shield) { dmg = Math.floor(dmg / 2); t.shield = false; }
+  if (t.pep) dmg = Math.max(1, Math.floor(dmg / 2));
+  if (t.journey && t.firstHit && leadId() === 'lily') dmg = Math.floor(dmg / 2);
+  t.firstHit = false;
   t.vigor = Math.max(0, t.vigor - dmg);
+  if (t.counter && t.vigor > 0) { t.pressure = Math.max(0, t.pressure - t.counter); t.counter = 0; if (t.pressure <= 0) { t.over = true; t.result = 'win'; } }
   if (name === TEXT.trials.stare) trialSetMsg(F(TEXT.trials.deerUsedStareIt, { dmg: dmg }));
   else trialSetMsg(F(TEXT.trials.deerUsedNameIt, { name: name, dmg: dmg }));
   if (t.vigor <= 0) { t.over = true; t.result = 'lose'; }
@@ -7486,7 +7892,7 @@ function endTrial() {
   if (t.kind === 'deer') {
     if (t.result === 'win') {
       s.deerBeaten = true; s.deerPresent = false;
-      if (t.journey && s.journey) s.journey.tutorialWon = true;
+      if (t.journey && s.journey) { s.journey.tutorialWon = true; gainXp(20); } // the doe teaches: quiet XP (Stage 5 may surface the line)
       saveGame();
       say([].concat(TEXT.trials.theYardIsSafe, TEXT.faith.tenantYard), () => { checkChapter(); });
     } else if (t.result === 'lose') {
@@ -7506,11 +7912,31 @@ function endTrial() {
   }
   const oc = TRIAL_OUTCOMES[t.kind];
   if (oc) {
-    if (t.result === 'win') oc.win(t);
+    if (t.result === 'win' || t.result === 'soothed') oc.win(t);
     else oc.lose(t, t.result === 'flee');
   }
 }
 
+function journeyTrialWin(t) {
+  const j = journeyOf(); if (!j) return;
+  j.alvin.hp = Math.max(1, t.vigor);
+  if (t.boss) j.bosses[t.boss] = true;
+  const lines = gainXp(t.xpAward || 10);
+  if (t.rescueName) {
+    const name = t.rescueName;
+    completeRescue(name);
+    say(F(TEXT.journey.rescuedLine, { name: name, n: stillOut() }), () => { if (lines.length) say(lines); });
+  } else if (lines.length) say(lines);
+  saveGame();
+}
+function journeyTrialLose(t, fled) {
+  if (fled) return; // backed away: nothing lost but the walk
+  wakeAtRest();
+}
+TRIAL_OUTCOMES.wild = { win: journeyTrialWin, lose: journeyTrialLose };
+TRIAL_OUTCOMES.choke = { win: journeyTrialWin, lose: journeyTrialLose };
+TRIAL_OUTCOMES.thirst = { win: journeyTrialWin, lose: journeyTrialLose };
+TRIAL_OUTCOMES.frostBoss = { win: journeyTrialWin, lose: journeyTrialLose };
 function trialPlantsList() { return trial && trial.plantsList ? trial.plantsList : sixPlants(); }
 function trialSnapshot() {
   if (!trial) return null;
@@ -7591,6 +8017,10 @@ function renderCharSelect() {
 }
 function startJourneyGame(lead) {
   G.save = newSave(); G.save.journey = newJourney(lead);
+  // the premise made literal: the other five of the founding six are
+  // out in the valley, not on the bench — their register place is OUT
+  // until the wagon brings them home
+  for (const p of G.save.plants) if (p.firstSix && p.name !== 'HOPE') p.location = 'OUT';
   titleSel = 0; area = 'yard'; AW = MAP_W; AH = MAP_H; npcList = [];
   player.tx = 11; player.ty = 6; player.dir = 'down'; syncPixels(player);
   alvin.tx = 10; alvin.ty = 7; syncPixels(alvin);
@@ -7941,7 +8371,7 @@ function renderOverworld() {
   // tutorial steps are taught through dialogue.)
   ctx.fillStyle = 'rgba(20,26,20,0.8)'; ctx.fillRect(2, 2, 34, 9);
   ctx.fillStyle = '#ffd94a'; ctx.fillRect(2, 10, 34, 1); // gold trim, matching the panels
-  drawText(F(TEXT.hud.dayDay, { day: G.save.day }), 4, 4, '#ffffff', 1);
+  drawText(F(TEXT.hud.dayDay, { day: hudDay() }), 4, 4, '#ffffff', 1);
   // compost floaters from pulled weeds: rise, hold, fade inside a second
   floaters = floaters.filter(f => perfNow - f.t0 < 1.1);
   for (const f of floaters) {
@@ -8003,6 +8433,16 @@ function renderTrial() {
     ctx.fillStyle = '#2f5a24'; ctx.fillRect(90 + flinch, 44, 56, 4); // the root mat in shade
     for (let i = 0; i < 7; i++) { const wx = 94 + i * 8 + flinch, wh = 10 + (i * 7) % 12; ctx.fillStyle = i % 2 ? '#4cab36' : '#67c24e'; ctx.fillRect(wx, 34 - wh + (i % 2) * 2, 3, wh); }
     ctx.fillStyle = '#6a4a26'; ctx.fillRect(96 + flinch, 44, 44, 2); ctx.fillRect(104 + flinch, 47, 30, 1);
+  } else if (t.foe === 'THIRST') { // a cracked mound of dry, breathing dust
+    ctx.fillStyle = '#a8845c'; ctx.fillRect(90 + flinch, 34, 56, 14);
+    ctx.fillStyle = '#8a6a42'; ctx.fillRect(90 + flinch, 44, 56, 4);
+    ctx.fillStyle = '#6e5836'; ctx.fillRect(98 + flinch, 36, 12, 1); ctx.fillRect(116 + flinch, 40, 14, 1); ctx.fillRect(104 + flinch, 43, 10, 1);
+    ctx.fillStyle = '#c9a86a'; for (let i = 0; i < 4; i++) ctx.fillRect(96 + ((i * 17 + Math.floor(perfNow * 5)) % 44) + flinch, 30 - (i % 2) * 3, 2, 2);
+  } else if (t.foe === 'APHIDS') { // a green cloud, all wings and appetite
+    ctx.fillStyle = '#67c24e';
+    for (let i = 0; i < 16; i++) { const ax2 = 94 + ((i * 23 + Math.floor(perfNow * 7)) % 50), ay2 = 20 + ((i * 11 + Math.floor(perfNow * 3)) % 22); ctx.fillRect(ax2 + flinch, ay2, 2, 2); }
+    ctx.fillStyle = '#3f9433';
+    for (let i = 0; i < 8; i++) { const ax2 = 98 + ((i * 29) % 44), ay2 = 24 + ((i * 13) % 18); ctx.fillRect(ax2 + flinch, ay2, 2, 1); }
   } else if (t.foe === 'BARBER') { // never quite seen: a neat shadow, and shears
     const sh = Math.floor(perfNow * 0.8) % 3;
     ctx.fillStyle = '#20242a'; ctx.fillRect(108 + flinch + sh, 22, 18, 24); ctx.fillRect(112 + flinch + sh, 14, 10, 9);
@@ -8059,7 +8499,7 @@ function renderTrial() {
   if (t.phase === 'menu' || t.phase === 'moves') {
     const lines = wrapText((t.phase === 'menu' ? TEXT.trials.whatWillAlvinDo : TEXT.trials.chooseAMove), 20);
     lines.slice(0, 3).forEach((l, i) => drawText(l, 7, 108 + i * 8, '#20242a', 1));
-    const items = (t.phase === 'menu' ? TEXT.trials.defend : MOVES);
+    const items = (t.phase === 'menu' ? (t.journey ? [TEXT.trials.defend[0], TEXT.journey.leadLabel, TEXT.trials.defend[2], TEXT.trials.defend[3]] : TEXT.trials.defend) : (t.moveNames || MOVES));
     items.forEach((m, i) => {
       const x = 96 + (i % 2) * 32, y = 110 + Math.floor(i / 2) * 12;
       if (i === (t.sel || 0)) drawText('▶', x - 6, y, '#b03030', 1);
@@ -8076,7 +8516,8 @@ function renderTrial() {
     } else {
       drawText('BAG:', 7, 108, '#20242a', 1);
       if ((t.sel || 0) === 0) drawText('▶', 7, 118, '#b03030', 1);
-      drawText(F(TEXT.trials.compostTeaTea10, { tea: G.save.tea }), 13, 118, '#20242a', 1);
+      if (t.journey) drawText(F(TEXT.journey.berriesBag, { n: (journeyOf() || { berries: 0 }).berries, hp: leadId() === 'constance' ? 18 : 12 }), 13, 118, '#20242a', 1);
+      else drawText(F(TEXT.trials.compostTeaTea10, { tea: G.save.tea }), 13, 118, '#20242a', 1);
       drawText(TEXT.screens.bBack, 13, 128, '#5a6270', 1);
     }
   } else {
@@ -9353,7 +9794,7 @@ window.__hss = {
   },
   openRegister() { openRegister(); },
   skipIntro() { dlg = null; if (G.save.tutorial === 0) G.save.tutorial = 1; if (mode === 'dialogue') mode = 'overworld'; saveGame(); },
-    journeyState() { const j = journeyOf(); return j ? { lead: j.lead, wagon: j.wagon.slice(), stillOut: stillOut(), tutorialWon: j.tutorialWon, arrived: j.arrived, regView, charsSel } : null; },
+    journeyState() { const j = journeyOf(); return j ? { lead: j.lead, wagon: j.wagon.slice(), stillOut: stillOut(), tutorialWon: j.tutorialWon, arrived: j.arrived, regView, charsSel, bosses: Object.assign({}, j.bosses), berries: j.berries, days: j.days, rescues: Object.assign({}, j.rescues), alvin: { level: j.alvin.level, xp: j.alvin.xp, hp: j.alvin.hp, moves: j.alvin.moves.slice() } } : null; },
     startChapterGame() { startNewGame(); },
     oldSaveNote() { return oldSavePresent() && !hasSaveFile(); },
     titleLabels() { return titleLabels(); },

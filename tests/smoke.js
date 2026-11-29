@@ -3504,7 +3504,7 @@ function findChromium() {
     s = await S();
     if (!s.trial || s.mode !== 'trial') break;
     if (s.trial.phase === 'menu') await tap('z');
-    else if (s.trial.phase === 'moves') { await tap('ArrowDown'); await tap('ArrowRight'); await tap('z'); } // BARK
+    else if (s.trial.phase === 'moves') { await tap('z'); } // BARK — first in Alvin's satchel on the road
     else if (s.trial.phase === 'bag') { await tap('z'); }
     else if (s.trial.phase === 'plants') { await tap('z'); }
     else await page.waitForTimeout(300);
@@ -3548,6 +3548,160 @@ function findChromium() {
   await dismissDialogue(10);
   j = await page.evaluate(() => window.__hss.journeyState());
   check('journey: FRANK can lead too', !!j && j.lead === 'frank' && j.stillOut === 12, JSON.stringify(j));
+
+
+  // ================= THE JOURNEY — STAGE 2 (Nov 28, 2026) =================
+  // Continues the FRANK journey from Stage 1: the road east through
+  // R1–R3 — wild fights, five rescues, three bosses, a rest stop.
+  async function fightJourney(cycle) {
+    let lastP = -1, stall = 0, ci = 0;
+    for (let turn = 0; turn < 220; turn++) {
+      s = await S();
+      if (!s.trial || s.mode !== 'trial') break;
+      const t = s.trial;
+      if (t.phase === 'menu') {
+        const jn = await page.evaluate(() => window.__hss.journeyState());
+        if (t.vigor <= 10 && jn && jn.berries > 0) { await tap('ArrowDown'); await tap('z'); } // BAG a berry
+        else await tap('z'); // FIGHT
+      } else if (t.phase === 'moves') {
+        if (t.pressure === lastP) stall++; else { stall = 0; lastP = t.pressure; }
+        if (stall > 14) { ci = (ci + 1) % cycle.length; stall = 0; }
+        let idx = cycle[ci % cycle.length];
+        if (t.vigor <= 8 && idx !== 1) idx = 1; // GUARD only in desperation (index 1 in his satchel)
+        if (idx >= 2) await tap('ArrowDown');
+        if (idx % 2 === 1) await tap('ArrowRight');
+        await tap('z');
+      } else if (t.phase === 'bag') { await tap('z'); }
+      else if (t.phase === 'plants') { await tap('x'); }
+      else await page.waitForTimeout(300);
+    }
+    await page.waitForTimeout(600);
+    await dismissDialogue(24);
+  }
+  const areaJ = () => page.evaluate(() => G.save.world.area);
+  async function awaitTrial() { // advance whatever dialogue bars the trial, patiently
+    for (let i = 0; i < 14; i++) {
+      s = await S();
+      if (s.mode === 'trial') return true;
+      if (s.mode === 'dialogue') await tap('z');
+      await page.waitForTimeout(320);
+    }
+    return (await S()).mode === 'trial';
+  }
+  // HOPE + the tutorial, quickly (the Stage 1 idiom), then east
+  await page.evaluate(() => window.__hss.warp(12, 12));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(150);
+  await tap('z'); await page.waitForTimeout(300); await dismissDialogue(10);
+  await page.evaluate(() => window.__hss.warp(18, 10));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(150);
+  await tap('z'); await page.waitForTimeout(300); await tap('z'); await page.waitForTimeout(500);
+  await fightJourney([0]);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: tutorial won on the road east', !!j && j.tutorialWon === true && j.wagon.join() === 'HOPE', JSON.stringify(j));
+  // the yard gate, walked: the road begins
+  await page.evaluate(() => window.__hss.warp(11, 15));
+  await holdKey('ArrowDown', 900); await page.waitForTimeout(300);
+  check('journey s2: the gate walks to the towpath', (await areaJ()) === 'towpath', await areaJ());
+  await page.screenshot({ path: path.join(SHOTS, 'journey-towpath.png') });
+  // a wild weed-mat on the towpath (step-on trigger at (12,6))
+  await page.evaluate(() => window.__hss.warp(12, 7));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(400);
+  await awaitTrial(); // the wild dialogue into the trial
+  s = await S();
+  check('journey s2: a wild trial ambushes on the towpath', s.mode === 'trial' && !!s.trial && s.trial.foe === 'WEEDS', 'mode=' + s.mode);
+  await fightJourney([0]);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: the wild fight pays XP', !!j && j.alvin.xp >= 35, JSON.stringify(j && j.alvin));
+  // LAMPLIGHT, a plain rescue in the lock-keeper's garden
+  await page.evaluate(() => window.__hss.gotoArea('towpath', 19, 3));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(200);
+  await tap('z'); await page.waitForTimeout(300); await dismissDialogue(10);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: LAMPLIGHT rides in the wagon', !!j && j.wagon.includes('LAMPLIGHT') && j.stillOut === 10, JSON.stringify(j && j.wagon));
+  // PATIENCE, behind the Choke
+  await page.evaluate(() => window.__hss.warp(7, 7));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(150);
+  await tap('z'); await page.waitForTimeout(300); await dismissDialogue(6);
+  await awaitTrial();
+  s = await S();
+  check('journey s2: the Choke bars PATIENCE', s.mode === 'trial' && !!s.trial && s.trial.kind === 'choke' && s.trial.foe === 'WEEDS', 'mode=' + s.mode + ' kind=' + (s.trial && s.trial.kind));
+  await fightJourney([0]);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: PATIENCE rescued, the Choke beaten', !!j && j.wagon.includes('PATIENCE') && j.bosses.choke === true, JSON.stringify(j));
+  // the lock-keeper's porch: rest (day count, berries, full HP)
+  await page.evaluate(() => window.__hss.warp(4, 11));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(150);
+  await tap('z'); await page.waitForTimeout(400); await dismissDialogue(4); // the rest lines
+  await tap('z'); await page.waitForTimeout(500); await dismissDialogue(10); // choose REST, then the morning lines
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: resting advances the day and fills the basket', !!j && j.days === 2 && j.berries === 3 && j.alvin.hp === 26 + j.alvin.level * 4, JSON.stringify(j));
+  check('journey s2: Alvin has grown (tutorial + wild + boss XP)', !!j && j.alvin.level === 2, JSON.stringify(j && j.alvin));
+  // east to the Flats, on foot
+  await page.evaluate(() => window.__hss.warp(23, 10));
+  await holdKey('ArrowRight', 900); await page.waitForTimeout(300);
+  check('journey s2: the towpath walks east to the flats', (await areaJ()) === 'flats', await areaJ());
+  await page.screenshot({ path: path.join(SHOTS, 'journey-flats.png') });
+  // MERCY, behind the Thirst (the alley at x20, then west along the backs)
+  await page.evaluate(() => window.__hss.gotoArea('flats', 20, 5));
+  await holdKey('ArrowUp', 750); await page.waitForTimeout(200);
+  await holdKey('ArrowLeft', 560); await page.waitForTimeout(200);
+  await tap('z'); await page.waitForTimeout(300); await dismissDialogue(6);
+  await awaitTrial();
+  s = await S();
+  check('journey s2: the Thirst bars MERCY', s.mode === 'trial' && !!s.trial && s.trial.kind === 'thirst', 'mode=' + s.mode + ' kind=' + (s.trial && s.trial.kind));
+  await fightJourney([0]);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: MERCY rescued, the Thirst beaten', !!j && j.wagon.includes('MERCY') && j.bosses.thirst === true, JSON.stringify(j));
+  // east to the River Crossing, on foot
+  await page.evaluate(() => window.__hss.warp(23, 9));
+  await holdKey('ArrowRight', 900); await page.waitForTimeout(300);
+  check('journey s2: the flats walk east to the crossing', (await areaJ()) === 'crossing', await areaJ());
+  await page.screenshot({ path: path.join(SHOTS, 'journey-crossing.png') });
+  // ADMIRAL, a plain rescue on the far bank
+  await page.evaluate(() => window.__hss.gotoArea('crossing', 17, 9));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(200);
+  await tap('z'); await page.waitForTimeout(300); await dismissDialogue(10);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: ADMIRAL rides in the wagon', !!j && j.wagon.includes('ADMIRAL') && j.stillOut === 7, JSON.stringify(j && j.wagon));
+  // DUKE, in the frost hollow, behind the Late Frost
+  await page.evaluate(() => window.__hss.warp(20, 14));
+  await holdKey('ArrowDown', 300); await page.waitForTimeout(150);
+  await tap('z'); await page.waitForTimeout(300); await dismissDialogue(6);
+  await awaitTrial();
+  s = await S();
+  check('journey s2: the Late Frost bars DUKE', s.mode === 'trial' && !!s.trial && s.trial.kind === 'frostBoss' && s.trial.foe === 'FROST', 'mode=' + s.mode + ' kind=' + (s.trial && s.trial.kind));
+  await fightJourney([0, 0, 1]); // vary the moves — the Frost punishes a repeated one
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey s2: DUKE rescued, the Frost beaten', !!j && j.wagon.includes('DUKE') && j.bosses.frostBoss === true && j.stillOut === 6, JSON.stringify(j));
+  // the Choke's roots, exercised through the real trial UI (hook-started
+  // rematch, the suite's own precedent): DIG IN twice running tears them
+  await page.evaluate(() => window.__hss.startFoe({ kind: 'choke', foe: 'WEEDS', journey: true, moveNames: ['DIG IN', 'BARK'], vigor: 99, pressure: 40, xpAward: 0 }));
+  await awaitTrial();
+  let digs = 0, rootP = -1, maxAfterRoots = -1;
+  for (let turn = 0; turn < 160; turn++) {
+    s = await S();
+    if (!s.trial || s.mode !== 'trial') break;
+    if (s.trial.phase === 'menu') await tap('z');
+    else if (s.trial.phase === 'moves') {
+      if (digs < 2) { await tap('z'); digs++; } // DIG IN, first in the list
+      else { await tap('ArrowRight'); await tap('z'); } // then BARK
+    }
+    else if (s.trial.phase === 'bag') { await tap('x'); }
+    else await page.waitForTimeout(300);
+    if (digs >= 2 && s.trial) {
+      if (rootP < 0 && s.trial.phase === 'menu') rootP = s.trial.pressure; // both digs resolved
+      else if (rootP >= 0 && s.trial.pressure > maxAfterRoots) maxAfterRoots = s.trial.pressure;
+    }
+  }
+  await page.waitForTimeout(400); await dismissDialogue(6);
+  check('journey s2: DIG IN twice running tears the roots (no regrow after)', rootP >= 0 && rootP <= 36 && maxAfterRoots <= rootP, 'rootP=' + rootP + ' maxAfter=' + maxAfterRoots); // two digs = -8; at most one +4 regrow can land between them
+  // the road's end for now: the farm gate, and back again
+  await page.evaluate(() => window.__hss.gotoArea('crossing', 23, 9));
+  await holdKey('ArrowRight', 900); await page.waitForTimeout(300);
+  check('journey s2: the crossing walks east to the farm', (await areaJ()) === 'barnOut', await areaJ());
+  await page.evaluate(() => window.__hss.warp(2, 1));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(300);
+  check('journey s2: and the farm walks back to the crossing', (await areaJ()) === 'crossing', await areaJ());
 
   await browser.close();
   if (ownServer) server.close();
