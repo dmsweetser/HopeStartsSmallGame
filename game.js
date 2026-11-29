@@ -3071,6 +3071,14 @@ const DEER_SMALL = makeSprite([
 '................................',
 '................................',
 ], { a: '#8d5420', h: '#d6a25e', e: '#191c21', b: '#bd7a38', t: '#eddebb', k: '#191c21', m: '#eddebb', w: '#eddebb' });
+/* Lily leads from her stroller (she is the novel's baby, and Daniel's
+   spec makes her a selectable lead all the same): her walker set is
+   the stroller art itself, two frames a pixel apart for the roll. */
+const LILY_FRAME2 = (() => { const c = document.createElement('canvas'); c.width = LILY_STROLLER.width; c.height = LILY_STROLLER.height; const g = c.getContext('2d'); g.drawImage(LILY_STROLLER, 0, 1); return c; })();
+const LILY_SET = { down: [LILY_STROLLER, LILY_FRAME2], up: [LILY_STROLLER, LILY_FRAME2], side: [LILY_STROLLER, LILY_FRAME2], w: 16, h: 16 };
+const LEAD_SETS = { frank: FRANK_SET, constance: CONSTANCE_SET, jeremiah: JEREMIAH_SET, zoey: ZOEY_SET, lily: LILY_SET, oma: OMA_SET };
+function leadSet() { const id = leadId(); return (id && LEAD_SETS[id]) || FRANK_SET; }
+
 
 /* ============================== POTS (16x16, sit on the bench) ============================== */
 /* ============================== POTS (16x16, sit on the bench) ============================== */
@@ -3510,6 +3518,47 @@ const AREAS = {
   green: { rows: GREEN_MAP, w: 12, h: 9, name: TEXT.areas.theGreenhouse, solid: IN_SOLID },
 };
 let AW = MAP_W, AH = MAP_H;
+/* ============================ THE JOURNEY (Nov 28, 2026) ============================
+   The Gathering: the family walks the old road from Deerbrook to
+   Berryhill, rescuing the twelve named blueberries Frank planted all
+   over the valley. Journey state lives on the save (s.journey); a
+   null journey means a chapter-era save (the test hooks still build
+   those for the tending systems until the endgame re-wires). */
+const JOURNEY_ROSTER = [
+  { name: 'HOPE', variety: 'CHANDLER', region: 0, place: 'THE BENCH AT HOME' },
+  { name: 'PATIENCE', variety: 'CHANDLER', region: 1, place: 'THE CANAL BANK' },
+  { name: 'LAMPLIGHT', variety: 'REKA', region: 1, place: 'THE LOCK-KEEPER\'S GARDEN' },
+  { name: 'MERCY', variety: 'BLUECROP', region: 2, place: 'BEHIND THE STORES' },
+  { name: 'ADMIRAL', variety: 'ECHO', region: 3, place: 'THE FAR BANK' },
+  { name: 'DUKE', variety: 'DUKE', region: 3, place: 'THE FROST HOLLOW', offPath: true },
+  { name: 'GENERAL', variety: 'CHANDLER', region: 4, place: 'THE LONG FIELDS' },
+  { name: 'PATRIOT', variety: 'PATRIOT', region: 4, place: 'THE FENCE LINE' },
+  { name: 'CAPTAIN', variety: 'ECHO', region: 5, place: 'THE CREEK BANK' },
+  { name: 'VESPER', variety: 'LIBERTY', region: 5, place: 'UP THE CREEK BANK', offPath: true },
+  { name: 'PROFESSOR', variety: 'CHANDLER', region: 6, place: 'THE VILLAGE EDGE' },
+  { name: 'AURORA', variety: 'AURORA', region: 6, place: 'THE OLD MILL ROAD' },
+];
+const LEADS = [
+  { id: 'frank', name: 'FRANK', blurb: () => TEXT.journey.blurbFrank },
+  { id: 'constance', name: 'CONSTANCE', blurb: () => TEXT.journey.blurbConstance },
+  { id: 'jeremiah', name: 'JEREMIAH', blurb: () => TEXT.journey.blurbJeremiah },
+  { id: 'zoey', name: 'ZOEY', blurb: () => TEXT.journey.blurbZoey },
+  { id: 'lily', name: 'LILY', blurb: () => TEXT.journey.blurbLily },
+  { id: 'oma', name: 'OMA', blurb: () => TEXT.journey.blurbOma },
+];
+function journeyOf() { return (G && G.save && G.save.journey) || null; }
+function leadId() { const j = journeyOf(); return j ? j.lead : null; }
+function leadName() { const j = journeyOf(); return j ? j.lead.toUpperCase() : 'FRANK'; }
+function newJourney(lead) {
+  const rescues = {};
+  for (const r of JOURNEY_ROSTER) rescues[r.name] = 'out';
+  return { lead, rescues, wagon: [], tutorialWon: false, arrived: false, days: 1, berries: 0, bosses: {}, shortcuts: {}, alvin: { level: 1, xp: 0, moves: ['BARK', 'GUARD'], hp: null } };
+}
+function stillOut() { const j = journeyOf(); if (!j) return 0; return JOURNEY_ROSTER.filter(r => j.rescues[r.name] === 'out').length; }
+function regionName() {
+  if (area === 'yard' || area === 'house') return TEXT.areas.deerbrook;
+  return TEXT.areas.berryhill;
+}
 let npcList = []; // runtime NPCs in the current area: {id,tx,ty,dir,set,name}
 function curArea() { return AREAS[area]; }
 function mapChar(x, y) { const a = curArea(); if (x < 0 || y < 0 || x >= a.w || y >= a.h) return 'f'; return a.rows[y][x]; }
@@ -3648,7 +3697,7 @@ function drawNPCFigure(n, sx, sy, talking) {
     ctx.drawImage(LILY_STROLLER, sx, sy, 16, 16);
     return;
   }
-  const NPC_SPRITE_SETS = { jeremiah: [JEREMIAH_SET, 0.7], zoey: [ZOEY_SET, 1.3], oma: [OMA_SET, 2.2], mom: [MOM_SET, 0.4], pastor: [PASTOR_SET, 1.6], friend: [FRIEND_SET, 1.0], pastorwife: [PASTORWIFE_SET, 2.6] };
+  const NPC_SPRITE_SETS = { frank: [FRANK_SET, 1.1], jeremiah: [JEREMIAH_SET, 0.7], zoey: [ZOEY_SET, 1.3], oma: [OMA_SET, 2.2], mom: [MOM_SET, 0.4], pastor: [PASTOR_SET, 1.6], friend: [FRIEND_SET, 1.0], pastorwife: [PASTORWIFE_SET, 2.6] };
   const npcSet = NPC_SPRITE_SETS[n.set];
   if (npcSet) { charSprite({ px: sx + camX, py: sy + camY, dir: n.dir || 'down', moving: false, blinkOff: npcSet[1], talk: talking }, npcSet[0]); return; }
   const P = NPC_SETS[n.set] || NPC_SETS.jeremiah;
@@ -3763,11 +3812,13 @@ function areaInteract(f) {
 const BERRY_CONSTANCE = TEXT.berry.constance;
 function barnInteract(f) {
   const s = G.save, w = s.world, ch = mapChar(f.x, f.y);
-  if (f.x === constance.tx && f.y === constance.ty) {
+  if (leadId() !== 'constance' && f.x === constance.tx && f.y === constance.ty) {
     constance.dir = ({ up: 'down', down: 'up', left: 'right', right: 'left' })[player.dir];
     return say(BERRY_CONSTANCE[s.day % BERRY_CONSTANCE.length]);
   }
   if (f.x === 13 && f.y === 4) { // the barn door
+    const jnB = journeyOf();
+    if (jnB && !jnB.arrived) return say(TEXT.journey.barnWaits);
     if (w.ch === 7) {
       return say(TEXT.barn.theBarnDoorInside, which => {
         if (which === 0) say(TEXT.barn.whereDoesAlvinWatch, watch => {
@@ -5078,7 +5129,7 @@ function renderArea() {
   const ents = [];
   for (const n of npcList) ents.push({ y: n.ty * TILE, draw: () => drawNPCFigure(n, n.tx * TILE - camX, n.ty * TILE - camY, spkName === n.name) });
   if (!alvinAway()) ents.push({ y: alvin.py, draw: () => charSprite(alvin, ALVIN_SET) });
-  ents.push({ y: player.py, draw: () => charSprite(player, FRANK_SET) });
+  ents.push({ y: player.py, draw: () => charSprite(player, leadSet()) });
   ents.sort((a, b) => a.y - b.y).forEach(e => e.draw());
   drawAreaProps();
   ctx.fillStyle = 'rgba(20,26,20,0.8)'; ctx.fillRect(2, 2, 34, 9);
@@ -5279,10 +5330,10 @@ function renderBerry() {
   player.talk = spkName === 'FRANK';
   const ents = [];
   for (const t of treeEnts) ents.push(t);
-  ents.push({ y: constance.ty * TILE, draw: () => charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET) });
+  if (leadId() !== 'constance') ents.push({ y: constance.ty * TILE, draw: () => charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET) });
   for (const n of npcList) ents.push({ y: n.ty * TILE, draw: () => drawNPCFigure(n, n.tx * TILE - camX, n.ty * TILE - camY, spkName === n.name) });
   if (!alvinAway()) ents.push({ y: alvin.py, draw: () => charSprite(alvin, ALVIN_SET) });
-  ents.push({ y: player.py, draw: () => charSprite(player, FRANK_SET) });
+  ents.push({ y: player.py, draw: () => charSprite(player, leadSet()) });
   ents.sort((a, b) => a.y - b.y).forEach(e => e.draw());
   ctx.fillStyle = 'rgba(20,26,20,0.8)'; ctx.fillRect(2, 2, 34, 9);
   ctx.fillStyle = '#ffd94a'; ctx.fillRect(2, 10, 34, 1);
@@ -5576,7 +5627,22 @@ function drawAreaProps() {
   }
 }
 
-function layoutNPCs() { npcList = npcsFor(area); }
+function layoutNPCs() {
+  if (journeyOf()) { npcList = journeyNPCs(area); return; }
+  npcList = npcsFor(area);
+}
+/* Journey-mode placement, Stage 1: the family at home in Deerbrook,
+   minus whoever leads the walk. (Rest-stop placements along the road
+   arrive with their regions.) */
+function journeyNPCs(a) {
+  if (a !== 'yard') return [];
+  const lead = leadId(), list = [];
+  if (lead !== 'frank') list.push({ id: 'frank', tx: 7, ty: 11, dir: 'right', set: 'frank', name: 'FRANK' });
+  if (lead !== 'jeremiah') list.push({ id: 'jeremiah', tx: 8, ty: 13, dir: 'down', set: 'jeremiah', name: 'JEREMIAH' });
+  if (lead !== 'zoey') list.push({ id: 'zoey', tx: 16, ty: 13, dir: 'down', set: 'zoey', name: 'ZOEY' });
+  if (lead !== 'lily') list.push({ id: 'lily', tx: 14, ty: 13, dir: 'down', set: 'lily', name: 'LILY' });
+  return list;
+}
 
 /* ============================== STATE ============================== */
 const STAGE_NAMES = TEXT.names.empty;
@@ -5671,7 +5737,7 @@ function freshNursery(o) {
 let G = null; // game state (serializable part in G.save)
 function newSave() {
   const s = attachPotsAlias({
-    v: 3, day: 1, seedsLeft: 6, tea: 3, teaBrewedDay: 0,
+    v: 4, day: 1, seedsLeft: 6, tea: 3, teaBrewedDay: 0, journey: null,
     plants: PLANT_NAMES.map((n, i) => freshPlant(n, { variety: SIX_VARIETY[i], location: 'BENCH', slot: i, firstSix: true, fav: n === 'HOPE' })), // ONE FAVORITE (Nov 27, 2026): the founding Favorite is HOPE
     company: null, nursery: null,
     tray: { n: 0, watered: false, sownDay: null, stratDays: 0, ready: false, pottedTotal: 0 },
@@ -5824,24 +5890,30 @@ function migrateSaveV2toV3(s2) {
 }
 function normalizeSave(obj) {
   if (!obj) return newSave();
-  if (obj.v === 1 && Array.isArray(obj.pots)) return migrateSaveV1(obj);
-  if (obj.v === 2 && Array.isArray(obj.plants)) return migrateSaveV2toV3(obj);
-  return ensureV3(ensureV2(obj));
+  let s;
+  if (obj.v === 1 && Array.isArray(obj.pots)) s = migrateSaveV1(obj);
+  else if (obj.v === 2 && Array.isArray(obj.plants)) s = migrateSaveV2toV3(obj);
+  else s = ensureV3(ensureV2(obj));
+  if (s.journey === undefined) s.journey = null;
+  s.v = 4;
+  return s;
 }
 function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.save)); } catch (e) {} }
 function loadSave() {
+  /* The journey's save policy (spec §7): only v4 saves continue. A
+     wrap-up-design save (v1–v3) is left untouched in storage — the
+     title shows its gentle note and offers a fresh start instead. */
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     const s = JSON.parse(raw);
-    if (s && s.v === 2 && Array.isArray(s.plants)) {
-      // one-time backup of the pre-migration save, kept under its own key
-      try { if (!localStorage.getItem('hss-save-v1-v2backup')) localStorage.setItem('hss-save-v1-v2backup', raw); } catch (e) {}
-    }
-    if (s && (s.v === 3 || s.v === 2) && Array.isArray(s.plants)) return normalizeSave(s);
-    if (s && s.v === 1 && Array.isArray(s.pots)) return migrateSaveV1(s);
+    if (s && s.v === 4 && Array.isArray(s.plants)) return normalizeSave(s);
   } catch (e) {}
   return null;
 }
+function storedSaveVersion() {
+  try { const raw = localStorage.getItem(SAVE_KEY); if (!raw) return 0; const s = JSON.parse(raw); return (s && s.v) || 0; } catch (e) { return 0; }
+}
+function oldSavePresent() { const v = storedSaveVersion(); return v >= 1 && v < 4; }
 function sixPlants() { return G.save.plants.filter(p => p.firstSix); }
 /* Back-compat alias: older tooling (and the shipped smoke suite) pokes
    save.pots for the six. A non-enumerable getter keeps it out of the
@@ -6474,6 +6546,18 @@ function overworldUpdate(dt) {
 let lastStep = { dx: 0, dy: 1 };
 let menuSel = 0;
 
+/* Rescue #1 (journey spec §4): HOPE leaves the bench for the wagon —
+   and the doe who has been watching the bench all along makes her
+   move. The tutorial fight follows at the deer's tile. */
+function hopeRescue() {
+  const j = journeyOf(); if (!j || j.rescues.HOPE !== 'out') return;
+  say([TEXT.journey.hopeRescue1, TEXT.journey.hopeRescue2], () => {
+    j.rescues.HOPE = 'wagon'; j.wagon.push('HOPE');
+    const hope = G.save.plants.find(p => p.name === 'HOPE'); if (hope) hope.location = 'WAGON';
+    G.save.deerPresent = true; saveGame();
+    say(TEXT.journey.hopeAboard);
+  });
+}
 function potIndexAt(x, y) { return (y === 10 && x >= 9 && x <= 14) ? x - 9 : -1; }
 function interact() {
   const f = frontTile(player), s = G.save;
@@ -6503,6 +6587,8 @@ function interact() {
   const npc = npcList.find(n => n.tx === f.x && n.ty === f.y);
   if (npc) return npcTalk(npc);
   if (area !== 'yard') return areaInteract(f);
+  const jnR = journeyOf();
+  if (jnR && jnR.rescues.HOPE === 'out' && potIndexAt(f.x, f.y) === 3) return hopeRescue();
   const pi = potIndexAt(f.x, f.y);
   if (pi >= 0) { const bp = sixPlants().find(p => p.location === 'BENCH' && p.slot === pi); if (bp) return potInteract(bp); return say(TEXT.yard.theBenchIsEmpty); }
   if (f.x === 11 && f.y === 3) { // house door
@@ -6526,12 +6612,14 @@ function interact() {
   if (f.x === 11 && f.y === 4) { // Frank's garden journal sits on the porch
     return openRegister();
   }
-  if (f.x === constance.tx && f.y === constance.ty) {
+  if (leadId() !== 'constance' && f.x === constance.tx && f.y === constance.ty) {
     constance.dir = ({ up: 'down', down: 'up', left: 'right', right: 'left' })[player.dir];
     const line = CONSTANCE_LINES[s.constanceLine % CONSTANCE_LINES.length]; s.constanceLine++;
     return say(line);
   }
   if (s.deerPresent && !s.deerBeaten && f.x === DEER_POS.x && f.y === DEER_POS.y) {
+    const jnT = journeyOf();
+    if (jnT && !jnT.tutorialWon) return say(TEXT.yard.wildDeerAppeared, () => startTrial({ pot: 3, vigor: 30, journey: true }));
     if (strongestPot() < 0) return say(TEXT.yard.alvinIsReadyTo);
     return say(TEXT.yard.wildDeerAppeared, () => startTrial());
   }
@@ -7236,6 +7324,7 @@ function startTrial(cfg) {
     turn: 0, foeTurns: 0, telly: null, snapUsed: false, snap: !!cfg.snap,
     foeArmor: foe === 'WEEDS', graze: !!cfg.graze, grazeStreak: 0, grazeLands: 0,
     lastMove: null, sameMove: 0, wave: cfg.wave || 1, waves: cfg.waves || null, cfgRef: cfg,
+    journey: !!cfg.journey,
     watch: cfg.watch || null,
   };
   mode = 'trial';
@@ -7396,9 +7485,12 @@ function endTrial() {
   const t = trial, s = G.save; trial = null; mode = 'overworld';
   if (t.kind === 'deer') {
     if (t.result === 'win') {
-      s.deerBeaten = true; s.deerPresent = false; saveGame();
+      s.deerBeaten = true; s.deerPresent = false;
+      if (t.journey && s.journey) s.journey.tutorialWon = true;
+      saveGame();
       say([].concat(TEXT.trials.theYardIsSafe, TEXT.faith.tenantYard), () => { checkChapter(); });
     } else if (t.result === 'lose') {
+      if (t.journey) { saveGame(); return say(TEXT.trials.theDeerGotPast); } // the wagon keeps its plants (spec §4); the doe simply stays for another try
       const p = sixPlants()[t.pot];
       if (p.stage > 1) { p.stage--; if (p.stage < 3) p.seedlingDay = null; if (p.stage < 2) p.sproutedDay = null; }
       p.wateredDays = 0; p.vigor = MAX_VIGOR[p.stage] || 0;
@@ -7428,12 +7520,27 @@ function trialSnapshot() {
 
 /* ============================== RENDER: TITLE / CHAPTERS ============================== */
 let titleConfirm = false;
-function hasSaveFile() { return !!loadSave(); }
-function titleLabels() { return hasSaveFile() ? ['NEW GAME', 'CONTINUE', 'CHAPTERS', 'TIME TRAVEL', 'CONTROLS'] : ['NEW GAME', 'CHAPTERS', 'TIME TRAVEL', 'CONTROLS']; }
+let oldSavePreserved = false;
+function hasSaveFile() {
+  if (!oldSavePreserved) {
+    oldSavePreserved = true;
+    // a wrap-up-design v2 save is backed up once, exactly as the old
+    // loader did — and then left entirely untouched (spec §7)
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) { const sv = JSON.parse(raw); if (sv && sv.v === 2 && Array.isArray(sv.plants) && !localStorage.getItem('hss-save-v1-v2backup')) localStorage.setItem('hss-save-v1-v2backup', raw); }
+    } catch (e) {}
+  }
+  return !!loadSave();
+}
+function titleLabels() {
+  if (!hasSaveFile() && oldSavePresent()) return ['NEW GAME', 'CONTROLS'];
+  return hasSaveFile() ? ['NEW GAME', 'CONTINUE', 'CHAPTERS', 'TIME TRAVEL', 'CONTROLS'] : ['NEW GAME', 'CHAPTERS', 'TIME TRAVEL', 'CONTROLS'];
+}
 function titleUpdate() {
   const items = titleLabels().length;
   if (titleConfirm) {
-    if (Input.aHit) { titleConfirm = false; startNewGame(); }
+    if (Input.aHit) { titleConfirm = false; openCharSelect(); }
     if (Input.bHit) titleConfirm = false;
     return;
   }
@@ -7441,7 +7548,7 @@ function titleUpdate() {
   if (menuNavHit('down')) titleSel = (titleSel + 1) % items;
   if (Input.aHit) {
     const pick = titleLabels()[titleSel];
-    if (pick === 'NEW GAME') { if (hasSaveFile()) titleConfirm = true; else startNewGame(); }
+    if (pick === 'NEW GAME') { if (hasSaveFile() || oldSavePresent()) titleConfirm = true; else openCharSelect(); }
     else if (pick === 'CONTINUE') continueGame();
     else if (pick === 'CHAPTERS') { mode = 'chapters'; }
     else if (pick === 'TIME TRAVEL') openTravel();
@@ -7453,6 +7560,43 @@ function startNewGame() {
   player.tx = 11; player.ty = 6; syncPixels(player);
   alvin.tx = 10; alvin.ty = 7; syncPixels(alvin);
   mode = 'overworld'; startIntro();
+}
+/* Character select (journey spec §5): six leads, one dog. Reached
+   from NEW GAME; confirming starts a journey save with that lead. */
+let charsSel = 0;
+function openCharSelect() { charsSel = 0; mode = 'charselect'; }
+function charselectUpdate() {
+  if (Input.bHit) { mode = 'title'; return; }
+  if (menuNavHit('left')) charsSel = (charsSel + LEADS.length - 1) % LEADS.length;
+  if (menuNavHit('right')) charsSel = (charsSel + 1) % LEADS.length;
+  if (menuNavHit('up')) charsSel = (charsSel + LEADS.length - 3) % LEADS.length;
+  if (menuNavHit('down')) charsSel = (charsSel + 3) % LEADS.length;
+  if (Input.aHit) startJourneyGame(LEADS[charsSel].id);
+}
+function renderCharSelect() {
+  ctx.fillStyle = '#274e13'; ctx.fillRect(0, 0, VW, VH);
+  drawSceneBanner(0, false);
+  drawPanel(8, 44, 144, 92);
+  drawText(TEXT.journey.chooseTitle, 80 - textW(TEXT.journey.chooseTitle, 1) / 2, 50, '#20242a', 1);
+  drawText(TEXT.journey.chooseSub, 80 - textW(TEXT.journey.chooseSub, 1) / 2, 59, '#5a6270', 1);
+  LEADS.forEach((L, i) => {
+    const cx = 26 + (i % 3) * 44, cy = 70 + Math.floor(i / 3) * 26;
+    if (i === charsSel) { ctx.fillStyle = 'rgba(176,48,48,0.18)'; ctx.fillRect(cx - 12, cy - 4, 40, 24); drawText('▶', cx - 16, cy + 4, '#b03030', 1); }
+    const set = LEAD_SETS[L.id];
+    drawSprite(set.down[0], cx, cy + (16 - (set.h || 16)), false, set.w || 16, set.h || 16);
+    drawText(L.name, cx + 8 - textW(L.name, 1) / 2, cy + 18, i === charsSel ? '#20242a' : '#5a6270', 1);
+  });
+  const blurb = LEADS[charsSel].blurb();
+  wrapText(blurb, 32).slice(0, 2).forEach((l, i) => drawText(l, 80 - textW(l, 1) / 2, 124 + i * 7, '#20242a', 1));
+}
+function startJourneyGame(lead) {
+  G.save = newSave(); G.save.journey = newJourney(lead);
+  titleSel = 0; area = 'yard'; AW = MAP_W; AH = MAP_H; npcList = [];
+  player.tx = 11; player.ty = 6; player.dir = 'down'; syncPixels(player);
+  alvin.tx = 10; alvin.ty = 7; syncPixels(alvin);
+  layoutNPCs();
+  saveGame();
+  say([TEXT.journey.intro1, TEXT.journey.intro2, TEXT.journey.intro3]);
 }
 function continueGame() {
   const s = loadSave(); if (!s) return;
@@ -7549,6 +7693,9 @@ function renderTitle() {
     if (i === titleSel) drawText('▶', 42, y, TEXT.screens.ffd94a, 1);
     drawText(l, 50, y, i === titleSel ? '#ffffff' : '#9fc79f', 1);
   });
+  if (!hasSaveFile() && oldSavePresent()) {
+    wrapText(TEXT.journey.oldSaveNote, 34).slice(0, 2).forEach((l, i) => drawText(l, 80 - textW(l, 1) / 2, 120 + i * 7, '#cfe8cf', 1));
+  }
   // a thin gold frame around the whole scene
   ctx.fillStyle = '#ffd94a';
   ctx.fillRect(0, 0, VW, 1); ctx.fillRect(0, VH - 1, VW, 1); ctx.fillRect(0, 0, 1, VH); ctx.fillRect(VW - 1, 0, 1, VH);
@@ -7770,10 +7917,10 @@ function renderOverworld() {
   player.talk = spkName === 'FRANK';
   const ents = [];
   for (const t of treeEnts) ents.push(t);
-  ents.push({ y: constance.ty * TILE, draw: () => { contactShadow(constance.tx * TILE, constance.ty * TILE); charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET); } });
+  if (leadId() !== 'constance') ents.push({ y: constance.ty * TILE, draw: () => { contactShadow(constance.tx * TILE, constance.ty * TILE); charSprite({ px: constance.tx * TILE, py: constance.ty * TILE, dir: constance.dir, moving: false, blinkOff: 1.9, talk: spkName === 'CONSTANCE' }, CONSTANCE_SET); } });
   if (G.save.deerPresent && !G.save.deerBeaten) ents.push({ y: DEER_POS.y * TILE, draw: () => { contactShadow(DEER_POS.x * TILE, DEER_POS.y * TILE); const bob = Math.floor(perfNow * 1.5) % 2; ctx.drawImage(DEER_SMALL, DEER_POS.x * TILE - camX, DEER_POS.y * TILE - camY + bob, 16, 16); } });
   ents.push({ y: alvin.py, draw: () => { contactShadow(alvin.px, alvin.py); charSprite(alvin, ALVIN_SET); } });
-  ents.push({ y: player.py, draw: () => { contactShadow(player.px, player.py); charSprite(player, FRANK_SET); } });
+  ents.push({ y: player.py, draw: () => { contactShadow(player.px, player.py); charSprite(player, leadSet()); } });
   for (const n of npcList) ents.push({ y: n.ty * TILE, draw: () => { contactShadow(n.tx * TILE, n.ty * TILE); drawNPCFigure(n, n.tx * TILE - camX, n.ty * TILE - camY, spkName === n.name); } });
   ents.sort((a, b) => a.y - b.y).forEach(e => e.draw());
   // two butterflies wander the flower beds (pure ambience), each with the
@@ -7992,7 +8139,8 @@ function menuUpdate() {
 function renderMenu() {
   renderOverworld();
   ctx.fillStyle = 'rgba(10,16,10,0.55)'; ctx.fillRect(0, 0, VW, VH);
-  drawPanel(24, 18, 112, 108);
+  const jnMenu = journeyOf();
+  drawPanel(24, 18, 112, jnMenu ? 122 : 108);
   // display-only info: day, objective, Berrydex summary, tea
   drawText(F(TEXT.hud.dayDay, { day: G.save.day }), 32, 26, '#20242a', 1);
   wrapText(objective(), 24).slice(0, 3).forEach((l, i) => drawText(l, 32, 36 + i * 7, '#5a6270', 1));
@@ -8000,8 +8148,12 @@ function renderMenu() {
   wrapText(F(TEXT.screens.berrydexV, { v: (seen.length ? seen.join(" · ") : TEXT.screens.nothingSeenYet) }), 24).slice(0, 2).forEach((l, i) => drawText(l, 32, 57 + i * 7, '#5a6270', 1));
   drawText(F(TEXT.screens.teaTeaCompostCompost, { tea: G.save.tea, compost: G.save.compost }), 32, 71, '#5a6270', 1);
   drawText(F(TEXT.screens.goodDirtGooddirt, { goodDirt: G.save.goodDirt }), 32, 78, '#5a6270', 1);
+  if (jnMenu) {
+    drawText(F(TEXT.journey.region, { name: regionName() }), 32, 85, '#5a6270', 1);
+    drawText(F(TEXT.journey.stillOut, { n: stillOut() }), 32, 92, '#20242a', 1);
+  }
   MENU_ITEMS.forEach((l, i) => {
-    const y = 86 + i * 12;
+    const y = (jnMenu ? 102 : 86) + i * 12;
     if (i === menuSel) drawText('▶', 32, y, '#b03030', 1);
     drawText(l, 40, y, '#20242a', 1);
   });
@@ -8331,8 +8483,14 @@ function registerUpdate() {
       else if (e.kind === 'az') { regView = 'az'; regSel = 0; }
       else if (e.kind === 'back') { regView = 'back'; regSel = 0; }
       else if (e.kind === 'dex') { regView = 'dex'; dexView = 'menu'; dexSel = 0; dexScroll = 0; }
+      else if (e.kind === 'rescue') { regView = 'rescue'; regSel = 0; regPage = 0; }
       else if (e.kind === 'page') { regView = 'page'; regPage = e.page; regSel = 0; }
     }
+  } else if (regView === 'rescue') {
+    if (Input.bHit) { regView = 'index'; regSel = 0; return; }
+    if (menuNavHit('up')) regSel = (regSel + JOURNEY_ROSTER.length - 1) % JOURNEY_ROSTER.length;
+    if (menuNavHit('down')) regSel = (regSel + 1) % JOURNEY_ROSTER.length;
+    regPage = Math.floor(regSel / 6);
   } else if (regView === 'az') {
     if (Input.bHit) { regView = 'index'; regSel = 0; return; }
     if (menuNavHit('left')) regSel = (regSel + 25) % 26;
@@ -8386,6 +8544,7 @@ function regIndexEntries() {
   const es = regLocationsPresent().map(l => ({ kind: 'loc', loc: l, label: (l === 'FAVORITES' ? TEXT.register.favorites : locPretty(l)) + ' (' + regLocPlants(l).length + ')' }));
   if (G.save.cropRows.some(r => (r.bushCount || 0) > 0 || r.plantedDay != null)) es.push({ kind: 'page', page: 'ROWS', label: TEXT.register.theRows });
   if ((G.save.company && !G.save.company.gone) || (G.save.company && G.save.company.plantedOut) || (G.save.nursery && (G.save.nursery.stock > 0 || G.save.nursery.history.length))) es.push({ kind: 'page', page: 'COMPANY', label: TEXT.register.theCompanyNursery });
+  if (G.save.journey) es.push({ kind: 'rescue', label: TEXT.journey.rescueLogTitle });
   es.push({ kind: 'az', label: TEXT.register.aZNameIndex });
   es.push({ kind: 'back', label: TEXT.register.theBackPagesIn });
   es.push({ kind: 'dex', label: TEXT.berrydex.indexLabel }); // the reference shelf, behind the written pages
@@ -8447,6 +8606,26 @@ function renderRegister() {
       const y = 38 + i * 11;
       if (idxStart + i === regSel) { ctx.fillStyle = '#ffe9a8'; ctx.fillRect(9, y - 3, 142, 11); drawText('▶', 11, y, '#b03030', 1); }
       drawText(e.label.slice(0, 34), 20, y, '#20242a', 1);
+    });
+    drawText(TEXT.screens.bBack, 12, 129, '#5a6270', 1);
+    drawPaw(142, 124, '#b09a72');
+  } else if (regView === 'rescue') {
+    // THE RESCUE LOG (journey spec §4): the twelve, where they wait,
+    // and whether they are still out, in the wagon, or planted.
+    const j = journeyOf();
+    drawText(TEXT.journey.rescueLogTitle, 80 - textW(TEXT.journey.rescueLogTitle, 2) / 2, 10, '#20242a', 2);
+    drawText(F(TEXT.journey.stillOut, { n: stillOut() }), 80 - textW(F(TEXT.journey.stillOut, { n: stillOut() }), 1) / 2, 24, '#2e8b3a', 1);
+    const pageCount = Math.ceil(JOURNEY_ROSTER.length / 6);
+    if (pageCount > 1) drawText(F(TEXT.register.pageRegpage1Pagecount, { regPage: regPage, pageCount: pageCount }), 128, 23, '#5a6270', 1);
+    JOURNEY_ROSTER.slice(regPage * 6, regPage * 6 + 6).forEach((r, i) => {
+      const y = 38 + i * 14;
+      if (regPage * 6 + i === regSel) { ctx.fillStyle = '#ffe9a8'; ctx.fillRect(9, y - 3, 142, 12); drawText('▶', 11, y, '#b03030', 1); }
+      ctx.fillStyle = '#dfe9f5'; ctx.fillRect(12, y + 9, 136, 1);
+      const st = j ? j.rescues[r.name] : 'out';
+      drawText(r.name, 20, y, '#20242a', 1);
+      const stTxt = st === 'wagon' ? TEXT.journey.statusWagon : st === 'planted' ? TEXT.journey.statusPlanted : TEXT.journey.statusOut;
+      drawText(stTxt, 148 - textW(stTxt, 1), y, st === 'out' ? '#b03030' : '#2e8b3a', 1);
+      drawText((r.variety + ' · ' + r.place).slice(0, 34), 20, y + 7, '#5a6270', 1);
     });
     drawText(TEXT.screens.bBack, 12, 129, '#5a6270', 1);
     drawPaw(142, 124, '#b09a72');
@@ -8620,6 +8799,7 @@ function update(dt) {
   switch (mode) {
     case 'title': titleUpdate(); break;
     case 'chapters': chaptersUpdate(); break;
+    case 'charselect': charselectUpdate(); break;
     case 'travel': travelUpdate(dt); break;
     case 'travelgo': travelGoUpdate(dt); break;
     case 'overworld': overworldUpdate(dt); break;
@@ -8641,6 +8821,7 @@ function render() {
   switch (mode) {
     case 'title': renderTitle(); break;
     case 'chapters': renderChapters(); break;
+    case 'charselect': renderCharSelect(); break;
     case 'travel': renderTravel(); break;
     case 'travelgo': renderTravelGo(); break;
     case 'overworld': case 'dialogue': renderOverworld(); if (mode === 'dialogue' && dlg) drawDlg(); break;
@@ -9172,6 +9353,10 @@ window.__hss = {
   },
   openRegister() { openRegister(); },
   skipIntro() { dlg = null; if (G.save.tutorial === 0) G.save.tutorial = 1; if (mode === 'dialogue') mode = 'overworld'; saveGame(); },
+    journeyState() { const j = journeyOf(); return j ? { lead: j.lead, wagon: j.wagon.slice(), stillOut: stillOut(), tutorialWon: j.tutorialWon, arrived: j.arrived, regView, charsSel } : null; },
+    startChapterGame() { startNewGame(); },
+    oldSaveNote() { return oldSavePresent() && !hasSaveFile(); },
+    titleLabels() { return titleLabels(); },
   startTrial() { if (G.save.deerPresent && !G.save.deerBeaten && strongestPot() >= 0) startTrial(); },
   startFoe(cfg) { startTrial(cfg); },
   fridgeSeeds() { fridgeSeeds(); },

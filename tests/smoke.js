@@ -172,8 +172,14 @@ function findChromium() {
   check('controls B returns to title', s.mode === 'title', s.mode);
   await tap('ArrowUp'); await tap('ArrowUp'); await tap('ArrowUp'); // reselect NEW GAME
 
-  // New Game -> intro
+  // New Game -> character select (the journey, Nov 28, 2026). The
+  // chapter-era game below starts through its own hook — its systems
+  // are the journey's endgame, re-wired in Stage 4.
   await tap('Enter');
+  await page.waitForTimeout(300);
+  s = await S();
+  check('new game opens character select', s.mode === 'charselect', s.mode);
+  await page.evaluate(() => window.__hss.startChapterGame());
   await page.waitForTimeout(300);
   s = await S();
   check('intro dialogue starts', s.mode === 'dialogue', s.mode);
@@ -760,8 +766,8 @@ function findChromium() {
   // CHAPTER 2 — SPROUTS: save v3, seasons, the house, the sale, the
   // potting-up, the frost trial, and the mortality ladder (spec ch. 2).
   const persisted2 = await page.evaluate(() => JSON.parse(localStorage.getItem('hss-save-v1')));
-  check('save file is v3: plants, world, tray, field, wine',
-    persisted2.v === 3 && Array.isArray(persisted2.plants) && persisted2.plants.length === 6 && !!persisted2.world && !!persisted2.tray && !!persisted2.field && !!persisted2.wine,
+  check('save file is v4: plants, world, tray, field, wine',
+    persisted2.v === 4 && Array.isArray(persisted2.plants) && persisted2.plants.length === 6 && !!persisted2.world && !!persisted2.tray && !!persisted2.field && !!persisted2.wine,
     'v=' + persisted2.v);
   await page.evaluate(() => {
     const sv = JSON.parse(localStorage.getItem('hss-save-v1'));
@@ -1694,23 +1700,40 @@ function findChromium() {
   check('barn on foot (long tending): the downstairs door steps out to the farm', s.world.area === 'barnOut', 'area=' + s.world.area);
   await page.evaluate(s2 => window.__hss.setSave(s2), baseBarn);
 
-  // a save written in the oldest formats still loads: pots as a bare stage
-  // int and as {stage, waterDays} objects both migrate to named plants
-  await page.evaluate(() => {
-    const old = { v: 1, day: 3, seedsLeft: 0, tea: 2, teaBrewedDay: 0,
-      pots: [2, ...[0, 1, 2, 3, 4].map(() => ({ stage: 2, waterDays: 1, watered: false, vigor: 22 }))],
-      dex: { blueberry: ['SEED', 'SPROUT'] }, deerBeaten: false, deerPresent: true,
-      chapterDone: false, tutorial: 3, player: { x: 11, y: 8, dir: 'down' }, constanceLine: 1 };
-    localStorage.setItem('hss-save-v1', JSON.stringify(old));
-  });
+  // A save written in the oldest formats RESTS now (journey spec §7):
+  // the title shows its note and offers no CONTINUE — the Gathering
+  // begins a new story. The internal migration still serves the test
+  // hooks (setSave), where the pot checks below now live.
+  const OLD_V1 = { v: 1, day: 3, seedsLeft: 0, tea: 2, teaBrewedDay: 0,
+    pots: [2, ...[0, 1, 2, 3, 4].map(() => ({ stage: 2, waterDays: 1, watered: false, vigor: 22 }))],
+    dex: { blueberry: ['SEED', 'SPROUT'] }, deerBeaten: false, deerPresent: true,
+    chapterDone: false, tutorial: 3, player: { x: 11, y: 8, dir: 'down' }, constanceLine: 1 };
+  await page.evaluate(o => localStorage.setItem('hss-save-v1', JSON.stringify(o)), OLD_V1);
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__hss, null, { timeout: 8000 });
   await page.waitForTimeout(300);
-  await tap('ArrowDown'); // CONTINUE
-  await tap('Enter');
-  await page.waitForTimeout(400);
+  const oldGate = await page.evaluate(() => ({ labels: window.__hss.titleLabels(), note: window.__hss.oldSaveNote() }));
+  check('old-format save rests: no CONTINUE, the note shows', !oldGate.labels.includes('CONTINUE') && oldGate.note === true, JSON.stringify(oldGate));
+  // a fresh journey starts cleanly over the rested save
+  await tap('Enter'); // NEW GAME
+  await page.waitForTimeout(250);
   s = await S();
-  check('old-format save continues', s.mode === 'overworld' && s.day === 3 && s.pots.every(p => p.stage === 2), 'mode=' + s.mode + ' day=' + s.day);
+  check('old save: NEW GAME still asks before overwriting', s.mode === 'title', s.mode);
+  await tap('Enter'); // confirm -> character select
+  await page.waitForTimeout(250);
+  s = await S();
+  check('old save: confirm opens character select', s.mode === 'charselect', s.mode);
+  await tap('Enter'); // FRANK leads
+  await page.waitForTimeout(300);
+  await dismissDialogue(10);
+  const jOld = await page.evaluate(() => window.__hss.journeyState());
+  const storedV = await page.evaluate(() => JSON.parse(localStorage.getItem('hss-save-v1')).v);
+  check('old save: the journey starts clean at v4', !!jOld && jOld.lead === 'frank' && jOld.stillOut === 12 && storedV === 4, JSON.stringify(jOld) + ' storedV=' + storedV);
+  // the migration itself, through the hooks as before
+  await page.evaluate(o => window.__hss.setSave(o), OLD_V1);
+  await page.waitForTimeout(300);
+  s = await S();
+  check('old-format save migrates through the hooks', s.mode === 'overworld' && s.day === 3 && s.pots.every(p => p.stage === 2), 'mode=' + s.mode + ' day=' + s.day);
   check('bare-int pot migrated to a named plant', s.pots[0].name === 'ADMIRAL' && s.pots[0].location === 'BENCH', JSON.stringify(s.pots[0]));
   check('waterDays-era pot migrated with name + days', s.pots[1].name === 'CAPTAIN' && s.pots[1].wateredDays === 1, JSON.stringify(s.pots[1]));
 
@@ -1836,12 +1859,14 @@ function findChromium() {
     r3names.forEach(n => v2.plants.push(mkP(n, { row: 3, location: 'ROW 3' })));
     v2.plants.push(mkP('MIG GARDEN ONE', { location: 'GARDEN', row: null, gardenState: 'NEW', harvestByYear: {} }));
     v2.plants.push(mkP('MIG MEMORIAL', { location: 'FIELD', row: 2, memorial: true, diedDay: 50, cause: 'THE LONG DRY', harvestByYear: {} }));
+    // the backup still happens on sight of a stored v2 save…
     await page.evaluate(v => localStorage.setItem('hss-save-v1', JSON.stringify(v)), v2);
     await page.reload({ waitUntil: 'load' });
     await page.waitForFunction(() => window.__hss, null, { timeout: 8000 });
     await page.waitForTimeout(300);
-    await tap('ArrowDown'); // CONTINUE
-    await tap('Enter');
+    // …and the migration itself now runs through the hooks (the player
+    // path rests old saves instead of loading them — spec §7)
+    await page.evaluate(v => window.__hss.setSave(v), v2);
     await page.waitForTimeout(400);
     s = await S();
     const favsM = s.plants.filter(p => p.fav);
@@ -1849,7 +1874,7 @@ function findChromium() {
     // Decision 6, under the circle of one: the fold is unchanged — Row
     // 1's named stand as individuals, the overflow folds to the roll —
     // and then the one-Favorite enforcement keeps HOPE alone flagged
-    check('migration: the save is v3, and of all the named only HOPE keeps the flag', s.saveVersion === 3 && favsM.length === 1 && favsM[0].name === 'HOPE' && sixNames.length === 6 && sixNames.every(n => s.plants.some(p => p.name === n)) && r1names.slice(0, 6).every(n => s.plants.some(p => p.name === n)), 'v=' + s.saveVersion + ' favs=' + favsM.map(p => p.name).join(','));
+    check('migration: the save is v4, and of all the named only HOPE keeps the flag', s.saveVersion === 4 && favsM.length === 1 && favsM[0].name === 'HOPE' && sixNames.length === 6 && sixNames.every(n => s.plants.some(p => p.name === n)) && r1names.slice(0, 6).every(n => s.plants.some(p => p.name === n)), 'v=' + s.saveVersion + ' favs=' + favsM.map(p => p.name).join(','));
     check('migration: Row 1 overflow folds into the founding roll, every name kept', r1names.slice(6).every(n => (s.rows[0].foundingRoll || []).includes(n)) && (s.rows[0].foundingRoll || []).length === 2 && r3names.every(n => (s.rows[2].foundingRoll || []).includes(n)), 'roll1=' + JSON.stringify(s.rows[0].foundingRoll));
     check('migration: folded harvests land in the row pages, wine totals untouched', (s.rows[0].poundsByYear[3] || 0) === (base.cropRows[0].poundsByYear[3] || 0) + 10 && (s.rows[2].poundsByYear[3] || 0) === (base.cropRows[2].poundsByYear[3] || 0) + 20 && JSON.stringify(s.wine.poundsByYear) === wineBefore, 'r1lbs=' + (s.rows[0].poundsByYear[3] || 0));
     check('migration: the memorial survives verbatim, the garden plant keeps its card', await page.evaluate(() => { const sv = __hss.debugSave(); const m = sv.plants.find(p => p.name === 'MIG MEMORIAL'); return !!m && m.memorial === true && m.cause === 'THE LONG DRY' && m.diedDay === 50; }) && s.plants.some(p => p.name === 'MIG GARDEN ONE' && p.location === 'GARDEN'), '');
@@ -3430,6 +3455,99 @@ function findChromium() {
   await dismissDialogue(6); await settle();
   const p2pull = await page.evaluate(() => ({ compost: G.save.compost, left: G.save.weeds.filter(w => w.area === 'field').length }));
   check('field weeds: Frank pulls a lane patch on foot for compost', p2pull.compost === p2compost0 + 1 && p2pull.left === 0, JSON.stringify(p2pull) + ' compost0=' + p2compost0);
+
+  // ================= THE JOURNEY — STAGE 1 (Nov 28, 2026) =================
+  let j = null;
+  // The real player path: title -> NEW GAME -> character select ->
+  // ZOEY leads -> HOPE's rescue on foot -> the tutorial doe -> the
+  // rescue log in the register -> the pause screen's count.
+  await page.evaluate(() => localStorage.removeItem('hss-save-v1'));
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__hss, null, { timeout: 8000 });
+  await page.waitForTimeout(300);
+  await tap('Enter'); // NEW GAME (no save: straight to character select)
+  await page.waitForTimeout(250);
+  s = await S();
+  check('journey: NEW GAME opens character select', s.mode === 'charselect', s.mode);
+  await page.screenshot({ path: path.join(SHOTS, 'journey-charselect.png') });
+  await tap('ArrowDown'); // ZOEY
+  await tap('Enter');
+  await page.waitForTimeout(300);
+  s = await S();
+  check('journey: the intro plays for the chosen lead', s.mode === 'dialogue', s.mode);
+  await dismissDialogue(10);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey: ZOEY leads, twelve still out', !!j && j.lead === 'zoey' && j.stillOut === 12 && j.wagon.length === 0, JSON.stringify(j));
+  // HOPE's rescue, at the bench (her pot is (12,10)): warp poses
+  // Frank one tile south — the suite's own idiom — and the last step
+  // and the interaction are real inputs (the greedy walker cannot
+  // route around the bench from the north)
+  await page.evaluate(() => window.__hss.warp(12, 12));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(150);
+  await tap('z'); await page.waitForTimeout(300);
+  await dismissDialogue(10);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  const hopeLocJ = await page.evaluate(() => G.save.plants.find(p => p.name === 'HOPE').location);
+  check('journey: HOPE rides in the wagon', !!j && j.wagon.join() === 'HOPE' && j.stillOut === 11 && hopeLocJ === 'WAGON', JSON.stringify(j) + ' loc=' + hopeLocJ);
+  s = await S();
+  check('journey: the doe comes for the berries', s.deerPresent === true, 'deerPresent=' + s.deerPresent);
+  // the tutorial fight, at the deer's tile (18,8), driven by real inputs
+  await page.evaluate(() => window.__hss.warp(18, 10));
+  await holdKey('ArrowUp', 300); await page.waitForTimeout(150);
+  await tap('z'); await page.waitForTimeout(300); // the doe dialogue
+  await tap('z'); await page.waitForTimeout(500); // into the trial
+  s = await S();
+  check('journey: the tutorial trial opens', s.mode === 'trial' && !!s.trial && s.trial.foe === 'DEER', 'mode=' + s.mode + ' foe=' + (s.trial && s.trial.foe));
+  // BARK every round: 8 pressure a hit against the doe's 30, and her
+  // stomp takes 4 off Alvin's 30 — a straight trade Alvin wins
+  for (let turn = 0; turn < 120; turn++) {
+    s = await S();
+    if (!s.trial || s.mode !== 'trial') break;
+    if (s.trial.phase === 'menu') await tap('z');
+    else if (s.trial.phase === 'moves') { await tap('ArrowDown'); await tap('ArrowRight'); await tap('z'); } // BARK
+    else if (s.trial.phase === 'bag') { await tap('z'); }
+    else if (s.trial.phase === 'plants') { await tap('z'); }
+    else await page.waitForTimeout(300);
+  }
+  await page.waitForTimeout(600);
+  await dismissDialogue(20);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  s = await S();
+  check('journey: the tutorial is won, the yard is safe', !!j && j.tutorialWon === true && s.deerBeaten === true, JSON.stringify(j) + ' deerBeaten=' + s.deerBeaten);
+  // the rescue log, from the porch journal on foot
+  await page.evaluate(() => window.__hss.warp(11, 6));
+  await tap('ArrowUp'); await page.waitForTimeout(250);
+  await tap('z'); await page.waitForTimeout(250); // the register (list)
+  await tap('ArrowUp'); await page.waitForTimeout(150); // the header row
+  await tap('z'); await page.waitForTimeout(250); // the index
+  const rescueIdx = await page.evaluate(() => regIndexEntries().findIndex(e => e.kind === 'rescue'));
+  check('journey: the register index carries the rescue log', rescueIdx >= 0, 'idx=' + rescueIdx);
+  for (let i = 0; i < rescueIdx; i++) await tap('ArrowDown');
+  await tap('z'); await page.waitForTimeout(250);
+  s = await S();
+  check('journey: the rescue log opens', s.register.view === 'rescue', s.register.view);
+  await page.screenshot({ path: path.join(SHOTS, 'journey-rescue-log.png') });
+  await tap('x'); await page.waitForTimeout(200); // back to the index
+  await tap('x'); await page.waitForTimeout(200); // back to the list
+  await tap('x'); await page.waitForTimeout(200); // out of the register
+  s = await S();
+  check('journey: register closes back to the yard', s.mode === 'overworld', s.mode);
+  // the pause screen carries the count (screenshot evidence)
+  await tap('p'); await page.waitForTimeout(300);
+  s = await S();
+  check('journey: pause opens over the yard', s.mode === 'menu', s.mode);
+  await page.screenshot({ path: path.join(SHOTS, 'journey-pause.png') });
+  await tap('x'); await page.waitForTimeout(200);
+  // a second lead, quickly: FRANK
+  await page.evaluate(() => localStorage.removeItem('hss-save-v1'));
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__hss, null, { timeout: 8000 });
+  await page.waitForTimeout(300);
+  await tap('Enter'); await page.waitForTimeout(200); // charselect
+  await tap('Enter'); await page.waitForTimeout(300); // FRANK
+  await dismissDialogue(10);
+  j = await page.evaluate(() => window.__hss.journeyState());
+  check('journey: FRANK can lead too', !!j && j.lead === 'frank' && j.stillOut === 12, JSON.stringify(j));
 
   await browser.close();
   if (ownServer) server.close();

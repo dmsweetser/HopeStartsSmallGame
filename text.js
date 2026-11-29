@@ -2226,6 +2226,38 @@ const TEXT = {
   // ======================================================================
   // THE DAY COUNTER
   // ======================================================================
+  // ======================================================================
+  // THE JOURNEY (Nov 28, 2026): the Gathering. New connective writing
+  // for the journey design lives here, in the novel's voice, minimal
+  // invention — every line in this section is FLAGGED in the build
+  // log's Decisions Log for Daniel's after-the-fact approval.
+  // ======================================================================
+  journey: {
+    chooseTitle: "WHO LEADS THE WALK?",
+    chooseSub: "ALVIN GOES WITH WHOEVER LEADS.",
+    blurbFrank: "FRANK — HE PLANTED THEM, ALL OVER THE VALLEY. HE MEANS TO BRING THEM HOME.",
+    blurbConstance: "CONSTANCE — SHE HAS ALREADY PACKED FOR THIS. SHE ALWAYS PACKS.",
+    blurbJeremiah: "JEREMIAH — THE QUICKEST FEET IN THE FAMILY, AND NOT QUIET ABOUT IT.",
+    blurbZoey: "ZOEY — SHE NOTICES WHAT EVERYONE ELSE WALKS PAST.",
+    blurbLily: "LILY — SHE SUPERVISES FROM THE STROLLER. ALVIN WATCHES OVER HER.",
+    blurbOma: "OMA — SHE KNOWS EVERY SHORTCUT ON THIS ROAD, AND EVERY SOUL ALONG IT.",
+    oldSaveNote: "AN OLDER STORY RESTS IN THIS BOOK. THE GATHERING BEGINS A NEW ONE.",
+    intro1: "THE FAMILY IS MOVING TO THE BARN AT BERRYHILL. AND FRANK, OVER THE YEARS, HAS PLANTED BLUEBERRIES ALL OVER THE VALLEY.",
+    intro2: "AT OMA'S. AT FRIENDS' HOUSES. AT CHURCH. IN FORGOTTEN CORNERS. BEFORE THE HARD FROST, EVERY ONE OF THEM HAS TO COME HOME.",
+    intro3: "SO: THE OLD ROAD, A WAGON, AND ALVIN. FIRST — HOPE, FROM THE BENCH. SHE IS THE REASON FOR THE TRIP.",
+    hopeRescue1: "HOPE. SHE HAS SAT ON THIS BENCH THROUGH EVERY SEASON OF THE STORY SO FAR, AND NEVER ONCE COMPLAINED ABOUT THE ACCOMMODATION.",
+    hopeRescue2: "INTO THE WAGON, OLD FRIEND. THE ROAD IS WAITING — AND THE LORD GOES WITH US. HE HAS NEVER MISSED A TRIP YET.",
+    hopeAboard: "HOPE IS IN THE WAGON. ONE DOWN — AND A DOE HAS SMELLED THE BERRIES. SHE IS IN THE YARD.",
+    barnWaits: "THE BARN WAITS FOR THE WHOLE FAMILY — AND FOR EVERY PLANT. THE GATHERING COMES FIRST.",
+    rescueLogTitle: "RESCUE LOG",
+    statusOut: "STILL OUT",
+    statusWagon: "IN THE WAGON",
+    statusPlanted: "PLANTED",
+    stillOut: "PLANTS STILL OUT: {n}",
+    region: "REGION: {name}",
+    wagonOf: "THE WAGON",
+  },
+
   hud: {
     // game.js line 5189 · renderArea
     dayDay: "DAY {day}",
