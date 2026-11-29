@@ -3369,6 +3369,13 @@ function updatePlay(dt) {
     G.dialogue.chars += dt * 55;
     if (G.dialogue.chars > dp[Math.min(d.page || 0, dp.length - 1)].length) G.dialogue.chars = dp[Math.min(d.page || 0, dp.length - 1)].length; // cap: "complete" stays exact
     if (Input.confirm()) advanceDialogue();
+    // B backs out of dialogue, like every other UI in the game (choice,
+    // shop, battle submenu, map, register all answer back() — dialogue
+    // was the one place that ignored it, so the touch B button and the
+    // X key did nothing while a dialogue box was open). Closing early
+    // still fires onDone, exactly as if A had been pressed through the
+    // remaining lines: no game consequence is skipped, only the text.
+    if (Input.back()) { G.dialogue = null; if (d.onDone) d.onDone(); }
     return;
   }
   if (G.choice) {
