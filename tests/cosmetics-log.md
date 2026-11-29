@@ -570,3 +570,103 @@ regions). Render harness lives in `/tmp` (not committed).
 Nothing else touched. The `makeTile` (16px) hunks in the tree
 diff are the playtest agent's D-008 menu-static fix, not this
 pass's.
+
+## Pass 10 — Characters: shading, shadows, seasonal touches — Nov 29, 2026
+
+**What changed** (`game.js`, walk/character-draw region only — a
+DRAW-TIME pass; no PNG in `assets/sprites/walk/` was regenerated or
+edited, and no size, walk cycle, or collision value changed):
+- `SEASON_CHAR` table: summer straw hat (`#d9b878` / `#b8934a` /
+  `#8a5a30`), fall shawl (two warm pairs, `#b85a2a`/`#c98a2a` +
+  `#8a3a1a`, fringe `#d98a4a`), winter scarf (two pairs,
+  `#b03a2e`/`#3a6e3a` + `#7e2a20`), spring flower (three colours,
+  `#f2a0c0`/`#f2d060`/`#ffffff`, core `#e8a020`). `charPick(key)`
+  gives each lead a stable 0/1/2 so a character keeps the same
+  flower, shawl, or scarf colour in every scene.
+- `CHAR_CHIN` table + `charChin(key)`: the chin as a fraction of
+  the frame's content height, per character. Measured from the
+  STEP frames (the lunge lowers the head vs the stand frame, so
+  the step-frame chin is the safe maximum); Frank's beard is
+  included (his chin is the bottom of the beard). Frank 0.40,
+  Constance 0.34, Jeremiah 0.38, Zoey 0.38, Lily 0.52, Oma 0.48,
+  Alvin 0.32.
+- `WALK_SHADE` cache + `walkShadeCanvas(key, row, artCol)`:
+  an offscreen canvas of the frame with a gradient darkened on
+  the screen-right edge (`source-in`, so only sprite pixels are
+  shaded — nothing ever lands on the grass), max alpha 0.22,
+  transparent until 55% width. `drawWalkShade(...)` draws it
+  with the same torso / mirrored-legs split as the B step, so
+  the shade stays on the same leg pixels.
+- `drawWalkShadow(...)`: a soft ground ellipse
+  (`rgba(24,34,16,0.28)`, rx 0.34·dw, ry 0.10·dw) at feetY+1,
+  drawn before the sprite and never bobbing.
+- `drawBreath(...)`: winter only — two white puffs ahead of the
+  face, alpha pulsing on a 2.2 s cycle phased per character
+  (`G.time/2200` + `charPick*0.33`), drifting forward/down;
+  skipped facing up and never in portraits.
+- `drawWalkSeason(...)`: the seasonal touch, anchored to the
+  frame's OWN head top and chin (never the union box's empty
+  top, which is why the first render's hats floated — side-row
+  heads sit up to 30% down their cells). Spring: a small flower
+  at the temple on the facing side. Summer: straw hat, brim over
+  the hair with a crown and band. Fall: a warm shawl over the
+  shoulders, fringed at the hem, top clear of the chin. Winter:
+  a scarf band around the neck (clear of the chin) with a tail
+  on the facing side, plus breath. Alvin gets shadow + shade +
+  breath only — no accessories.
+- `walkMeta` now also records per-cell content boxes
+  (`meta.cells[row*3+col] = {l,t,r,b}`) and new helper
+  `walkCellBox(key, row, col)` returns the frame's own box
+  (falling back to the union box when a sheet never scanned).
+- `drawWalkChar` reworked: new optional 9th param `season`
+  (defaults to `seasonKey()`); computes the frame's own
+  `headTop`/`frameH`, draws the shadow (untransformed, at the
+  feet), then the sprite, then the shade, then `drawWalkSeason`
+  (idle: global coords; moving: inside the bob/lean transform,
+  so the touch rides the same bob + lean and stays on the
+  body). `drawWalkPortrait` reworked the same way (new optional
+  `season` param; down-stand frame, shade, seasonal touch, no
+  shadow, no puffs).
+- Cutscene call sites: all 16 `drawWalkChar` calls in the intro
+  region now pass `"fall"` (drawIntroWhy ×2, drawIntroSeeds ×6,
+  introWalkTo ×1, drawIntroScatter ×7), following Pass 6's
+  precedent — the cutscene yard scenes already render in fall
+  with the lights on (fall 2022 evenings at home). Battle Alvin
+  and all other call sites keep the live season (defaults).
+
+**Verification:** `node --check` passes. Rendered the REAL
+functions (extracted from game.js) — `/tmp/chars-seasons-1.png`
+(Grid A: all six leads + Alvin walking right, mid-step B, all
+four seasons; Grid B: Frank + Lily in all four directions,
+summer + winter) and `/tmp/chars-seasons-2.png` (Grid C: select
+portraits, all four seasons; Grid D: dusk with the night tint,
+Frank/Constance/Lily/Alvin, summer + winter; Grid E: Lily's
+breath cycle at t=0/550/1100/1650). Harness
+`/tmp/shot_chars.js`. The four seasons are clearly distinct
+(hat vs shawl vs scarf+breath vs flower), the touches sit
+correctly on each character in every direction, the shadows
+ground them, the shade is subtle on the screen-right side, and
+no face is covered. Two corrections during verification: (1)
+the first render's hats floated and shawls/scarves crossed
+faces — the union-trim anchor was wrong, fixed by the per-cell
+anchor + `CHAR_CHIN`; (2) the corrected chin values still put
+Lily's and Oma's scarves across their mouths — the first chin
+readings were taken from the stand frames, but the step frames
+sit ~0.08 lower; re-measured from the step frames (Lily 0.43 →
+0.52, Oma 0.36 → 0.48) and moved the down breath from chin+0.15
+to chin+0.05, then re-verified with `/tmp/chins.png` (all six
+leads, step B, right + down, large on white with the chin and
+scarf lines drawn): every scarf band now sits below the chin
+with a clear gap, every face fully visible. The green band
+across Lily's winter face in the first zoom turned out to be
+her scarf itself (charPick('lily') = 1 → the green `#3a6e3a`,
+not red) sitting on her chin — not a rendering bug, a
+placement bug, fixed by the chin correction. No console errors.
+
+**Files touched:** `game.js` only (walk/character-draw region
++ the 16 intro `"fall"` call sites). Render harnesses live in
+`/tmp` (not committed). Nothing else touched. The `textPages` /
+`updatePlay` (B-button) / `updateShop` hunks in the tree diff
+are the playtest agent's D-007/D-008 work, not this pass's —
+the parent selectively commits only the walk-region + intro
+hunks for Pass 10.

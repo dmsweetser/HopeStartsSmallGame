@@ -581,24 +581,42 @@ function walkMeta(key, im) {
     g.drawImage(im, 0, 0);
     const data = g.getImageData(0, 0, c.width, c.height).data;
     let l = cw, t = ch, r = 0, b = 0, any = false;
+    const cells = {};
     for (let row = 0; row < 4; row++) for (let col = 0; col < 3; col++) {
       const x0 = Math.round(col * cw), y0 = Math.round(row * ch);
       const x1 = Math.round((col + 1) * cw), y1 = Math.round((row + 1) * ch);
+      let cl = cw, ct = ch, cr = 0, cb = 0, cany = false;
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
         if (data[(y * c.width + x) * 4 + 3] > 8) {
           const lx = x - x0, ly = y - y0;
           if (lx < l) l = lx; if (ly < t) t = ly;
           if (lx + 1 > r) r = lx + 1; if (ly + 1 > b) b = ly + 1;
-          any = true;
+          if (lx < cl) cl = lx; if (ly < ct) ct = ly;
+          if (lx + 1 > cr) cr = lx + 1; if (ly + 1 > cb) cb = ly + 1;
+          any = true; cany = true;
         }
       }
+      // the frame's OWN box (Pass 10): the union trim is shared across
+      // rows, but the side rows sit lower in their cells — Oma's side
+      // frames start 30% down the cell — so accessories anchor to the
+      // frame being drawn, never to the union top
+      if (cany) cells[row * 3 + col] = { l: cl, t: ct, r: cr, b: cb };
     }
-    if (any) { meta.l = l; meta.t = t; meta.r = r; meta.b = b; }
+    if (any) { meta.l = l; meta.t = t; meta.r = r; meta.b = b; meta.cells = cells; }
   } catch (e) { /* unreadable sheet: draw full cells */ }
   WALK_META[key] = meta;
   return meta;
 }
 const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
+// The frame's own content box, in cell-relative px (Pass 10 anchor).
+// Returns the union box when the sheet never scanned.
+function walkCellBox(key, row, col) {
+  const im = walkImg(key);
+  if (!im) return null;
+  const meta = walkMeta(key, im);
+  if (meta.cells && meta.cells[row * 3 + col]) return meta.cells[row * 3 + col];
+  return { l: meta.l, t: meta.t, r: meta.r, b: meta.b };
+}
 // Step length: the distance the body travels per walk-frame change.
 // Was TILE*0.35 (16.8px): the art's feet sit ~25-31px apart in a step
 // frame, so the body advanced only ~2/3 of a stride per step and both
@@ -642,7 +660,19 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
   const sx = artCol * meta.cw + meta.l, sy = row * meta.ch + meta.t;
   const sw = meta.r - meta.l, sh = meta.b - meta.t;
   const dw = widthPx, dh = widthPx * sh / sw;
-  if (!moving) { g.drawImage(im, sx, sy, sw, sh, cx - dw / 2, feetY - dh, dw, dh); return; }
+  const sn = season || seasonKey();
+  // the frame's own head top + height, in draw units (see walkCellBox)
+  const cell = walkCellBox(key, row, artCol);
+  const headTop = feetY - dh + (cell.t - meta.t) * (dh / sh);
+  const frameH = (cell.b - cell.t) * (dh / sh);
+  // soft ground shadow, always on the ground (never bobs with the sprite)
+  drawWalkShadow(g, cx, feetY, dw);
+  if (!moving) {
+    g.drawImage(im, sx, sy, sw, sh, cx - dw / 2, feetY - dh, dw, dh);
+    drawWalkShade(g, key, row, artCol, cx - dw / 2, feetY - dh, dw, dh, 0);
+    drawWalkSeason(g, key, dir, cx, headTop, dw, frameH, sn);
+    return;
+  }
   const bob = WALK_BOB * (0.5 - 0.5 * Math.cos(2 * Math.PI * distPx / STEP_LEN));
   const lean = WALK_LEAN * Math.sin(Math.PI * distPx / STEP_LEN);
   g.save(); g.translate(cx, feetY - bob); g.rotate(lean);
@@ -650,9 +680,14 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
     const hipH = sh * WALK_HIP, hipDh = dh * WALK_HIP;
     g.drawImage(im, sx, sy, sw, hipH, -dw / 2, -dh, dw, hipDh); // torso, as drawn
     g.drawImage(im, sx, sy + hipH, sw, sh - hipH, dw / 2, -dh + hipDh, -dw, dh - hipDh); // legs, mirrored
+    drawWalkShade(g, key, row, artCol, -dw / 2, -dh, dw, dh, hipDh);
   } else {
     g.drawImage(im, sx, sy, sw, sh, -dw / 2, -dh, dw, dh);
+    drawWalkShade(g, key, row, artCol, -dw / 2, -dh, dw, dh, 0);
   }
+  // the seasonal touch rides the same bob + lean, so it stays on the body
+  // (local head top = the global headTop shifted by the bob)
+  drawWalkSeason(g, key, dir, 0, headTop - feetY + bob, dw, frameH, sn);
   g.restore();
 }
 // The down-facing stand frame of the walk sheet at a given height,
@@ -662,13 +697,18 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
 // generation of art and no longer match — Constance most of all).
 // Returns false when the sheet has not loaded, so callers can fall
 // back to the cast portrait.
-function drawWalkPortrait(g, key, cx, topY, heightPx) {
+function drawWalkPortrait(g, key, cx, topY, heightPx, season) {
   const im = walkImg(key);
   if (!im) return false;
   const meta = walkMeta(key, im);
   const sw = meta.r - meta.l, sh = meta.b - meta.t;
   const w = heightPx * sw / sh;
   g.drawImage(im, meta.l, meta.t, sw, sh, cx - w / 2, topY, w, heightPx);
+  drawWalkShade(g, key, 0, 0, cx - w / 2, topY, w, heightPx, 0);
+  const cell = walkCellBox(key, 0, 0);
+  const headTop = topY + (cell.t - meta.t) * (heightPx / sh);
+  const frameH = (cell.b - cell.t) * (heightPx / sh);
+  drawWalkSeason(g, key, "down", cx, headTop, w, frameH, season || seasonKey(), false);
   return true;
 }
 
@@ -4765,10 +4805,10 @@ function drawIntroSeeds(I, sprouted) {
       ctx.fillStyle = "#a85f32";
       ctx.fillRect(fx + 12, 237, 2, 2); ctx.fillRect(fx + 17, 240, 2, 2); ctx.fillRect(fx + 14, 242, 2, 2);
     }
-    drawWalkChar(ctx, "constance", 196, 266, 22, "right", false, 0);
+    drawWalkChar(ctx, "constance", 196, 266, 22, "right", false, 0, "fall");
     const st = INTRO_STEPS[I.step];
     if (I.line >= st.lines.length - 2) // Jeremiah, for the neighbours
-      drawWalkChar(ctx, "jeremiah", 240, 272, 20, "right", false, 0);
+      drawWalkChar(ctx, "jeremiah", 240, 272, 20, "right", false, 0, "fall");
     return;
   }
   // sprouts: a tray down on the low table, and Frank tending it
@@ -4781,10 +4821,10 @@ function drawIntroSeeds(I, sprouted) {
     ctx.fillRect(sx, 222, 2, 8);
     ctx.fillRect(sx - 3, 220, 5, 3); ctx.fillRect(sx + 1, 220, 5, 3);
   }
-  drawWalkChar(ctx, "constance", 368, 252, 22, "left", false, 0);
-  drawWalkChar(ctx, "alvin", 168, 268, 26, "right", false, 0);
+  drawWalkChar(ctx, "constance", 368, 252, 22, "left", false, 0, "fall");
+  drawWalkChar(ctx, "alvin", 168, 268, 26, "right", false, 0, "fall");
   if (I.line >= 2) { // the watering: gentle, and often
-    drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0);
+    drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0, "fall");
     ctx.fillStyle = "#8f959c";
     ctx.fillRect(238, 230, 10, 7); ctx.fillRect(246, 233, 9, 2);
     ctx.fillStyle = "#7ec8f2";
@@ -4793,7 +4833,7 @@ function drawIntroSeeds(I, sprouted) {
       ctx.fillRect(254 + ph * 13, 235 + ph * ph * 9, 2, 2);
     }
   } else {
-    drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0);
+    drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0, "fall");
   }
 }
 // -- scene 3/4 backdrop: the yard at home (title diorama, no wanderers) --
@@ -4817,17 +4857,17 @@ function introWalkTo(key, x0, y0, x1, y1, t, t0, t1, wpx) {
   const dir = Math.abs(x1 - x0) > Math.abs(y1 - y0)
     ? (x1 < x0 ? "left" : "right") : (y1 < y0 ? "up" : "down");
   drawWalkChar(ctx, key, x, y, wpx, moving ? dir : "down", moving,
-    Math.hypot(x1 - x0, y1 - y0) * p);
+    Math.hypot(x1 - x0, y1 - y0) * p, "fall");
 }
 // -- scene: the scatter --
 function drawIntroScatter(I) {
   const t = I.t;
   drawIntroYard();
   // the family, watching it happen
-  drawWalkChar(ctx, "constance", 256, 246, 22, "right", false, 0);
-  drawWalkChar(ctx, "frank", 292, 258, 22, "right", false, 0);
-  drawWalkChar(ctx, "zoey", 228, 264, 20, "right", false, 0);
-  drawWalkChar(ctx, "lily", 210, 256, 18, "right", false, 0);
+  drawWalkChar(ctx, "constance", 256, 246, 22, "right", false, 0, "fall");
+  drawWalkChar(ctx, "frank", 292, 258, 22, "right", false, 0, "fall");
+  drawWalkChar(ctx, "zoey", 228, 264, 20, "right", false, 0, "fall");
+  drawWalkChar(ctx, "lily", 210, 256, 18, "right", false, 0, "fall");
   // the goose: saunters in, then thinks better of it
   let gooseX;
   if (t < 2.5) gooseX = 580;
@@ -4844,11 +4884,11 @@ function drawIntroScatter(I) {
     ctx.fillStyle = "#e8a832"; ctx.fillRect(gooseX - 20, 231, 6, 3);
   }
   // Alvin: sits, sees, chases
-  if (t < 4) drawWalkChar(ctx, "alvin", 368, 266, 26, "right", false, 0);
+  if (t < 4) drawWalkChar(ctx, "alvin", 368, 266, 26, "right", false, 0, "fall");
   else if (t < 5.6) {
     const p = seg(t, 4, 5.6);
-    drawWalkChar(ctx, "alvin", lerp(368, 452, p), lerp(266, 252, p), 26, "right", true, p * 90);
-  } else drawWalkChar(ctx, "alvin", 452, 252, 26, "left", false, 0);
+    drawWalkChar(ctx, "alvin", lerp(368, 452, p), lerp(266, 252, p), 26, "right", true, p * 90, "fall");
+  } else drawWalkChar(ctx, "alvin", 452, 252, 26, "left", false, 0, "fall");
   // the wagon, and the tip
   const wx = 340, wy = 268;
   const tip = t < 5.2 ? 0 : 0.8 * easeOutBack(seg(t, 5.2, 6.2));
