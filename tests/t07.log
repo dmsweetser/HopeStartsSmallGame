@@ -1,0 +1,33 @@
+PASS systems: Escape opens the pause menu
+SHOT t07-pause.png
+PASS systems: pause Resume closes the menu
+PASS systems: pause Map opens the valley map
+PASS systems: map fog is lit around the spawn
+SHOT t07-map.png
+PASS systems: Escape from the map returns to pause
+PASS systems: walking lights more map fog
+PASS systems: pause Register opens the register
+PASS systems: R closes the register
+PASS systems: pause Controls opens the controls screen
+PASS systems: music toggle flips and persists to localStorage
+SHOT t07-controls.png
+PASS systems: leaving controls returns to pause
+PASS systems: Save & Quit returns to the title
+PASS systems: Save & Quit wrote a save
+PASS systems: no errors in the pause run
+PASS systems: music is off before reload
+PASS systems: music stays off after a page reload
+PASS systems: title shows after reload with a save present
+PASS systems: CONTINUE restores berries / level / xp
+PASS systems: no errors in the continue run
+PASS systems: migration — pre-zoom (16px units) loads to a sane state
+PASS systems: migration — pre-zoom (16px units) has no page errors
+PASS systems: migration — zoom2 (32px units) loads to a sane state
+PASS systems: migration — zoom2 (32px units) has no page errors
+PASS systems: migration — position inside a solid tile (unstick) loads to a sane state
+PASS systems: migration — position inside a solid tile (unstick) has no page errors
+PASS systems: migration — no fog bitset (fog migration) loads to a sane state
+PASS systems: migration — no fog bitset (fog migration) has no page errors
+PASS systems: corrupt save JSON still reaches the title
+PASS systems: corrupt save has no page errors
+== t07: 29 passed, 0 failed ==

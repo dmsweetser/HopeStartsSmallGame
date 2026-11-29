@@ -1,0 +1,39 @@
+PASS endgame: arrival dialogue plays
+PASS endgame: arrival registers at the barn land
+PASS endgame: field plants 12 named bushes at arrival
+PASS endgame: field has room for 96 (12x8)
+SHOT t06-arrival-field.png
+PASS endgame: barn menu opens
+PASS endgame: barn rest restores Alvin to full HP
+PASS endgame: honest tend cycle grows a bush to ripe and harvests it
+PASS endgame: harvested bush drops back to stage 2 and needs water
+INFO honest cycle took 7 sleeps; totalHarvested=67 berries=75
+PASS endgame: winter tending is refused, bush unchanged
+PASS endgame: frost blanket toggles on before a frost night
+PASS endgame: frost night bites unblanketed bushes
+PASS endgame: blanketed bush survives the frost night (not bitten)
+PASS endgame: deer nip ripe bushes without a scarecrow
+PASS endgame: scarecrow places from the barn menu
+PASS endgame: scarecrow stops deer nips over 10 nights
+PASS endgame: seedling plants from the barn menu
+PASS endgame: wine option appears at 300 harvested + 2 honey
+PASS endgame: wine batch 1 plays (tart) and sets wineStep 1
+PASS endgame: batch 1 consumes 2 honey
+SHOT t06-tasting.png
+PASS endgame: wine batch 2 sets wineStep 2
+PASS endgame: the Tasting plays — pastor and wife at the table
+PASS endgame: Oma is present at the Tasting
+PASS endgame: closing plays and Long Tending begins
+INFO tasting lines heard: 17
+SHOT t06-long-tending.png
+PASS endgame: Long Tending offers another batch at 150 + 2 honey
+PASS endgame: Long Tending batch consumes 150 harvested
+PASS endgame: wild plant gathered after arrival
+PASS endgame: gathered wild plant takes its place in the field at sleep
+PASS endgame: field holds all 96 bushes after a full gather
+PASS endgame: no errors in the full-field run
+PASS endgame: save round-trip shows CONTINUE on the title
+PASS endgame: CONTINUE restores the endgame (bushes, wineStep, longTending)
+PASS endgame: no errors in the continue run
+PASS endgame: no errors across the whole endgame run
+== t06: 33 passed, 0 failed ==
