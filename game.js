@@ -4814,8 +4814,8 @@ function drawIntroDrive(I, parked) {
 // raspberry weed, and at last the blueberry bush and its pruning.
 function drawIntroWhy(I) {
   drawIntroYard();
-  drawWalkChar(ctx, "constance", 128, 242, 22, "right", false, 0);
-  drawWalkChar(ctx, "frank", 182, 254, 22, "down", false, 0);
+  drawWalkChar(ctx, "constance", 128, 242, 22, "right", false, 0, "fall");
+  drawWalkChar(ctx, "frank", 182, 254, 22, "down", false, 0, "fall");
   // the trail up to the thought
   ctx.fillStyle = "rgba(248,248,240,0.85)";
   ctx.beginPath(); ctx.arc(202, 208, 3.5, 0, 7); ctx.fill();
