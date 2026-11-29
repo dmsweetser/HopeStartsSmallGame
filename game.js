@@ -9,8 +9,8 @@
 (function () {
 
 // ---------------- constants ----------------
-const TILE = 16, VIEW_W = 30, VIEW_H = 20;
-const WALK_SPEED = 88;               // ~5.5 tiles per second
+const TILE = 32, VIEW_W = 15, VIEW_H = 10;
+const WALK_SPEED = 176;              // ~5.5 tiles per second
 const SAVE_KEY = "hss-save-v1";
 const MUSIC_KEY = "hss-music";
 const canvas = document.getElementById("game");
@@ -307,11 +307,13 @@ function drawFigure(g, key, px, py, frame, flip) {
   else g.drawImage(spr, px - 5, py);
   g.restore();
 }
-function drawAlvinSprite(g, px, py, frame, flip) {
+function drawAlvinSprite(g, px, py, frame, flip, sc) {
+  sc = sc || 1;
   const spr = ALVIN_SPRITES[frame];
+  const w = spr.width * sc, h = spr.height * sc;
   g.save();
-  if (flip) { g.translate(px + 6, py); g.scale(-1, 1); g.drawImage(spr, 0, 0); }
-  else g.drawImage(spr, px - 6, py);
+  if (flip) { g.translate(px + 6 * sc, py); g.scale(-1, 1); g.drawImage(spr, 0, 0, w, h); }
+  else g.drawImage(spr, px - 6 * sc, py, w, h);
   g.restore();
 }
 
@@ -369,6 +371,237 @@ function tileCanvas(ch, x, y, wframe) {
   const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0);
   if (!TILE_CACHE[key]) TILE_CACHE[key] = makeTile(ch, variant, ch === "~" ? wframe : 0);
   return TILE_CACHE[key];
+}
+
+// ---------------- detailed 32px overworld tile atlas ----------------
+// The overworld renders from this atlas (each world tile drawn at
+// 32 canvas px, in the spirit of assets/tileset.png). The 16px tiles
+// above remain in use for the title and select backdrops only.
+// mask bits: 1=N, 2=E, 4=S, 8=W. For water it marks land neighbours
+// (shorelines); for residential it marks road neighbours (driveways).
+// feat: deterministic per-tile feature (scatter prop / house / block).
+function neighborMask(x, y, pred) {
+  let m = 0;
+  if (pred(tileAt(x, y - 1))) m |= 1;
+  if (pred(tileAt(x + 1, y))) m |= 2;
+  if (pred(tileAt(x, y + 1))) m |= 4;
+  if (pred(tileAt(x - 1, y))) m |= 8;
+  return m;
+}
+const TILE32_CACHE = {};
+function tileCanvas32(ch, x, y, wframe) {
+  const variant = hash2(x, y) % 4;
+  let mask = 0, feat = 0;
+  if (ch === "~") mask = neighborMask(x, y, c => c !== "~");
+  else if (ch === "R") {
+    mask = neighborMask(x, y, c => c === "=");
+    feat = hash2(x + 31, y + 17) % 5 === 0 ? 1 : 0;
+  } else if (ch === "C") {
+    feat = hash2(x + 7, y + 23) % 4 === 0 ? 1 : 0;
+  } else if (ch === "." || ch === "M") {
+    const r = hash2(x * 7 + 3, y * 13 + 5) % 24;
+    feat = r === 0 ? 1 : (r === 1 ? 2 : (r === 2 ? 3 : 0));
+  }
+  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat;
+  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat);
+  return TILE32_CACHE[key];
+}
+function makeTile32(ch, variant, wframe, mask, feat) {
+  const c = document.createElement("canvas"); c.width = 32; c.height = 32;
+  const g = c.getContext("2d");
+  const P = TILE_COLORS[ch] || TILE_COLORS["."];
+  const base = P[0], dark = P[1], light = P[2];
+  const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
+  function R(x, y, w, h, col) { g.fillStyle = col; g.fillRect(x, y, w, h); }
+  function blades(n, len, cols) {
+    for (let i = 0; i < n; i++) {
+      const x = (rng() * 30) | 0, y = (rng() * 28) | 0, col = cols[(rng() * cols.length) | 0];
+      R(x, y, 1, len, col); R(x + 1, y + 1, 1, Math.max(1, len - 1), col);
+    }
+  }
+  function flowers(n, cols) {
+    for (let i = 0; i < n; i++) {
+      const x = 1 + ((rng() * 29) | 0), y = 1 + ((rng() * 29) | 0);
+      R(x, y, 2, 2, cols[(rng() * cols.length) | 0]); R(x, y, 1, 1, "#fff6c9");
+    }
+  }
+  function scatterProp() {
+    if (feat === 1) { // rock
+      R(10, 19, 13, 3, "rgba(40,50,35,0.35)");
+      R(12, 12, 9, 7, "#8f959a"); R(13, 11, 6, 2, "#a9afb4"); R(14, 12, 4, 2, "#c3c9cd");
+      R(20, 15, 2, 4, "#767c81");
+    } else if (feat === 2) { // stump
+      R(11, 20, 12, 3, "rgba(40,50,35,0.35)");
+      R(13, 12, 8, 9, "#8a5a33"); R(13, 12, 8, 2, "#c9a06a"); R(15, 13, 4, 1, "#a87c4e");
+      R(21, 16, 2, 5, "#6f4525");
+    } else if (feat === 3) { // flower patch
+      flowers(8, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+    }
+  }
+  if (ch === ".") { // grass: tufts, blades, tiny flowers, pebbles
+    R(0, 0, 32, 32, base);
+    blades(16, 2, [dark, light]);
+    for (let i = 0; i < 5; i++) {
+      const x = 2 + ((rng() * 27) | 0), y = 4 + ((rng() * 25) | 0);
+      R(x, y, 1, 3, dark); R(x + 2, y, 1, 3, dark); R(x + 1, y - 1, 1, 4, light);
+    }
+    if (variant === 1) flowers(3, ["#f2ead8", "#e8c832"]);
+    if (variant === 3) {
+      R((rng() * 28) | 0, (rng() * 28) | 0, 2, 1, "#a9afb4");
+      R((rng() * 28) | 0, (rng() * 28) | 0, 1, 1, "#8f959a");
+    }
+    scatterProp();
+  } else if (ch === "M") { // meadow: dense tall grass + more flowers
+    R(0, 0, 32, 32, base);
+    blades(34, 4, [dark, light, "#589c3e"]);
+    g.fillStyle = "#d8c98a";
+    for (let i = 0; i < 5; i++) g.fillRect((rng() * 30) | 0, (rng() * 28) | 0, 2, 2);
+    flowers(4 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+    scatterProp();
+  } else if (ch === "W") { // wood: dense canopy cover, trunk hint below
+    R(0, 0, 32, 32, "#2f6126");
+    R(15, 24, 3, 8, "#6f4a26"); R(15, 24, 1, 8, "#573a1e");
+    const blobs = [[8, 9], [23, 7], [10, 23], [25, 24], [17, 15]];
+    for (const b of blobs) {
+      const r = 9 + ((rng() * 4) | 0);
+      g.fillStyle = "#2f6126"; g.beginPath(); g.arc(b[0], b[1], r, 0, 7); g.fill();
+      g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(b[0], b[1], r - 2, 0, 7); g.fill();
+      g.fillStyle = "#4c8a3a"; g.beginPath(); g.arc(b[0] - 1, b[1] - 1, Math.max(2, r - 5), 0, 7); g.fill();
+      g.fillStyle = "#67a84e"; g.beginPath(); g.arc(b[0] - 3, b[1] - 3, 3, 0, 7); g.fill();
+    }
+    g.fillStyle = "#7fbf60";
+    for (let i = 0; i < 6; i++) g.fillRect((rng() * 30) | 0, (rng() * 30) | 0, 2, 1);
+  } else if (ch === "F") { // farmland: furrow rows, crop dots on some variants
+    R(0, 0, 32, 32, base);
+    for (let y = 2; y < 32; y += 6) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, "#a06a3d"); }
+    if (variant <= 1) {
+      for (let y = 5; y < 32; y += 6) for (let x = 2; x < 32; x += 6) {
+        const jx = x + ((rng() * 3) | 0) - 1;
+        R(jx, y, 2, 2, "#6fbf4a"); R(jx, y - 1, 1, 1, "#8fd45e");
+      }
+    } else if (variant === 2) {
+      for (let y = 4; y < 32; y += 6) for (let x = 3; x < 32; x += 7) {
+        R(x, y, 1, 3, "#6fbf4a"); R(x + 1, y + 1, 1, 2, "#589c3e");
+      }
+    } else {
+      for (let i = 0; i < 7; i++) R((rng() * 29) | 0, (rng() * 29) | 0, 3, 2, dark);
+      for (let i = 0; i < 4; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, "#b39a6d");
+    }
+  } else if (ch === "O") { // orchard: rows of small round trees with fruit dots
+    R(0, 0, 32, 32, TILE_COLORS["."][0]);
+    blades(8, 2, [TILE_COLORS["."][1], TILE_COLORS["."][2]]);
+    const spots = [[8, 8], [24, 8], [8, 24], [24, 24]];
+    for (const s of spots) {
+      const x = s[0] + (variant % 2 && s[1] === 24 ? -3 : 0), y = s[1];
+      R(x - 1, y + 2, 2, 4, "#6f4a26");
+      g.fillStyle = "#356b2a"; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
+      g.fillStyle = "#4c8a3a"; g.beginPath(); g.arc(x - 1, y - 1, 4, 0, 7); g.fill();
+      R(x - 3, y - 2, 2, 2, "#4a3a8e"); R(x + 2, y + 1, 2, 2, "#4a3a8e"); R(x, y + 3, 2, 2, "#4a3a8e");
+      R(x - 3, y - 2, 1, 1, "#6a55c9"); R(x + 2, y + 1, 1, 1, "#6a55c9");
+    }
+  } else if (ch === "S") { // scrub: bush blobs with twig strokes
+    R(0, 0, 32, 32, base);
+    blades(8, 3, ["#b3a05e", dark]);
+    const blobs = [[10, 12], [22, 18], [14, 25]];
+    for (const b of blobs) {
+      g.fillStyle = dark; g.beginPath(); g.arc(b[0], b[1], 7, 0, 7); g.fill();
+      g.fillStyle = "#86a854"; g.beginPath(); g.arc(b[0] - 1, b[1] - 2, 5, 0, 7); g.fill();
+    }
+    g.strokeStyle = "#6f4a26"; g.lineWidth = 1;
+    for (let i = 0; i < 4; i++) {
+      const x = (rng() * 28) | 0, y = 3 + ((rng() * 26) | 0);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3, y - 3); g.stroke();
+    }
+  } else if (ch === "R") { // residential: lawn, hedges, driveways, the odd house
+    R(0, 0, 32, 32, base);
+    for (let x = 0; x < 32; x += 8) if ((x / 8) % 2 === 0) R(x, 0, 8, 32, "#86b45e");
+    blades(8, 2, [dark, light]);
+    if (mask & 1) R(21, 0, 7, 12, "#9aa0a4");
+    if (mask & 2) R(20, 21, 12, 7, "#9aa0a4");
+    if (mask & 4) R(21, 20, 7, 12, "#9aa0a4");
+    if (mask & 8) R(0, 21, 12, 7, "#9aa0a4");
+    if (feat === 1) { // a small house with a roof
+      R(5, 10, 22, 3, "rgba(40,50,35,0.25)");
+      R(6, 12, 20, 12, "#e8dcc0");
+      R(4, 5, 24, 8, "#8a4a2e"); R(4, 5, 24, 2, "#6f3520"); R(6, 7, 20, 2, "#a05a38");
+      R(14, 17, 5, 7, "#6f3520");
+      R(8, 15, 4, 4, "#ffe9a0"); R(21, 15, 4, 4, "#ffe9a0");
+      R(12, 24, 8, 2, "#c9b083");
+    } else {
+      R(2, 2, 12, 3, dark); R(18, 27, 11, 3, dark);
+      if (variant === 2) flowers(2, ["#e88bb0", "#f2ead8"]);
+    }
+  } else if (ch === "C") { // commercial: pavement, parking lines, the odd block
+    R(0, 0, 32, 32, base);
+    R(0, 15, 32, 1, dark); R(15, 0, 1, 32, dark);
+    for (let i = 0; i < 5; i++) R((rng() * 28) | 0, (rng() * 28) | 0, 3, 2, dark);
+    if (feat === 1) {
+      R(4, 7, 24, 3, "rgba(40,44,48,0.3)");
+      R(4, 6, 24, 20, "#b0b6ba"); R(4, 6, 24, 3, "#868c90");
+      R(7, 13, 5, 5, "#5a6a72"); R(20, 13, 5, 5, "#5a6a72");
+      R(14, 19, 4, 7, "#4a4a55");
+    } else {
+      g.fillStyle = "#dfe3e6";
+      for (let x = 4; x < 30; x += 8) { g.fillRect(x, 4, 1, 9); g.fillRect(x, 20, 1, 9); }
+      if (variant === 3) R(24, 3, 6, 5, "#4c6a4a");
+    }
+  } else if (ch === "~") { // water: shimmer, deep away from shore, sand+foam edges
+    const deep = mask === 0;
+    R(0, 0, 32, 32, deep ? "#3560bd" : base);
+    const off = (wframe || 0) * 4;
+    g.fillStyle = deep ? "#3f6fd8" : light;
+    g.fillRect((3 + off) % 26, 6, 6, 1); g.fillRect((14 + off) % 24, 15, 5, 1); g.fillRect((6 + off) % 26, 25, 6, 1);
+    if (mask & 1) { R(0, 0, 32, 3, "#d6c096"); R(0, 3, 32, 1, "#eef4ff"); }
+    if (mask & 4) { R(0, 29, 32, 3, "#d6c096"); R(0, 28, 32, 1, "#eef4ff"); }
+    if (mask & 8) { R(0, 0, 3, 32, "#d6c096"); R(3, 0, 1, 32, "#eef4ff"); }
+    if (mask & 2) { R(29, 0, 3, 32, "#d6c096"); R(28, 0, 1, 32, "#eef4ff"); }
+    if (mask) {
+      g.fillStyle = "#eef4ff";
+      for (let i = 0; i < 3; i++) g.fillRect((rng() * 28) | 0, (rng() * 28) | 0, 2, 1);
+    }
+  } else if (ch === "=") { // road: pale surface, edge stones, the odd crack
+    R(0, 0, 32, 32, base);
+    for (let i = 0; i < 4; i++) R((rng() * 26) | 0, (rng() * 26) | 0, 6, 4, light);
+    g.fillStyle = dark;
+    for (let x = 1; x < 32; x += 4) {
+      if (rng() < 0.7) g.fillRect(x, 0, 2, 1);
+      if (rng() < 0.7) g.fillRect(x, 31, 2, 1);
+    }
+    for (let y = 5; y < 30; y += 6) {
+      if (rng() < 0.5) g.fillRect(0, y, 1, 2);
+      if (rng() < 0.5) g.fillRect(31, y, 1, 2);
+    }
+    for (let i = 0; i < 6; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 1, 1, dark);
+    if (variant === 2) {
+      g.strokeStyle = dark; g.lineWidth = 1;
+      let cxp = 6, cyp = 4;
+      g.beginPath(); g.moveTo(cxp, cyp);
+      for (let i = 0; i < 4; i++) { cxp += 4 + ((rng() * 4) | 0); cyp += 5 + ((rng() * 4) | 0); g.lineTo(cxp, cyp); }
+      g.stroke();
+    }
+  } else if (ch === "-") { // path: dirt, pebbles, grass fringe
+    R(0, 0, 32, 32, base);
+    for (let i = 0; i < 5; i++) R((rng() * 26) | 0, (rng() * 26) | 0, 6, 4, dark);
+    for (let i = 0; i < 8; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, "#8f959a");
+    for (let i = 0; i < 4; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, light);
+    g.fillStyle = "#5da244";
+    for (let x = 0; x < 32; x += 3) {
+      if (rng() < 0.6) g.fillRect(x, 0, 1, 2);
+      if (rng() < 0.6) g.fillRect(x, 30, 1, 2);
+    }
+    for (let y = 0; y < 32; y += 3) {
+      if (rng() < 0.5) g.fillRect(0, y, 2, 1);
+      if (rng() < 0.5) g.fillRect(30, y, 2, 1);
+    }
+  } else if (ch === "T") { // tilled soil (endgame field overlay)
+    R(0, 0, 32, 32, base);
+    for (let y = 2; y < 32; y += 5) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, light); }
+    for (let i = 0; i < 6; i++) R((rng() * 29) | 0, (rng() * 29) | 0, 3, 2, dark);
+  } else {
+    R(0, 0, 32, 32, base);
+    blades(10, 2, [dark, light]);
+  }
+  return c;
 }
 
 // ---------------- props (code-drawn) ----------------
@@ -603,6 +836,7 @@ function areaKeyAt(tx, ty) {
 // ---------------- save / load ----------------
 function saveGame(silent) {
   const data = {
+    zoom2: true, // positions saved in 32px-tile world units
     lead: G.lead, px: G.px, py: G.py, berries: G.berries, bag: G.bag,
     lv: G.lv, xp: G.xp, hp: G.hp, rescues: G.rescues, bosses: G.bosses,
     arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
@@ -623,6 +857,9 @@ function loadGame() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
   if (!d) return false;
+  if (!d.zoom2) { // migrate a pre-zoom save: world positions were 16px-tile units
+    d.px *= 2; d.py *= 2; d.restX = (d.restX || 0) * 2; d.restY = (d.restY || 0) * 2;
+  }
   G.lead = d.lead; G.px = d.px; G.py = d.py; G.berries = d.berries; G.bag = d.bag || {};
   G.lv = d.lv; G.xp = d.xp; G.hp = d.hp; G.rescues = d.rescues || {};
   G.bosses = d.bosses || { stag: false, barber: false };
@@ -645,7 +882,7 @@ function loadGame() {
 function newGame(lead) {
   G.lead = lead;
   const hx = G.houseTile.x + 1, hy = G.houseTile.y + 2;
-  G.px = hx * TILE + 8; G.py = hy * TILE + 14;
+  G.px = hx * TILE + 16; G.py = hy * TILE + 28;
   G.restX = G.px; G.restY = G.py;
   G.berries = 8; G.bag = { "watering-can": 1 };
   G.lv = 1; G.xp = 0; G.hp = alvinMaxHp();
@@ -654,7 +891,7 @@ function newGame(lead) {
   G.endgame = null; G.forageDay = {};
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
-  G.trail = []; G.ax = G.px - 18; G.ay = G.py;
+  G.trail = []; G.ax = G.px - 36; G.ay = G.py;
   G.mode = "play";
   saveGame(true);
   startDialogue(TEXT.leads[lead].intro.slice(), null);
@@ -775,8 +1012,8 @@ function restAtBarn() {
 
 // ---------------- movement & world update ----------------
 function boxSolid(nx, ny) {
-  const x0 = Math.floor((nx - 3) / TILE), x1 = Math.floor((nx + 3) / TILE);
-  const y0 = Math.floor((ny - 4) / TILE), y1 = Math.floor(ny / TILE);
+  const x0 = Math.floor((nx - 6) / TILE), x1 = Math.floor((nx + 6) / TILE);
+  const y0 = Math.floor((ny - 8) / TILE), y1 = Math.floor(ny / TILE);
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++)
     if (isSolidTile(tx, ty)) return true;
   return false;
@@ -862,16 +1099,16 @@ function updatePlay(dt) {
 function updateAlvin(dt) {
   let target = null;
   for (const p of G.trail) {
-    if (Math.hypot(p.x - G.px, p.y - G.py) >= 16) { target = p; break; }
+    if (Math.hypot(p.x - G.px, p.y - G.py) >= 32) { target = p; break; }
   }
-  if (!target) target = G.trail[G.trail.length - 1] || { x: G.px - 16, y: G.py };
+  if (!target) target = G.trail[G.trail.length - 1] || { x: G.px - 32, y: G.py };
   // step aside when the player rests
-  if (!G.moving && Math.hypot(G.ax - G.px, G.ay - G.py) < 11) {
-    target = { x: G.px - G.face * 13, y: G.py + 7 };
+  if (!G.moving && Math.hypot(G.ax - G.px, G.ay - G.py) < 22) {
+    target = { x: G.px - G.face * 26, y: G.py + 14 };
   }
   const d = Math.hypot(target.x - G.ax, target.y - G.ay);
-  const sp = d > 70 ? 240 : 135;
-  if (d > 1.5) {
+  const sp = d > 140 ? 480 : 270;
+  if (d > 3) {
     G.ax += (target.x - G.ax) / d * Math.min(d, sp * dt);
     G.ay += (target.y - G.ay) / d * Math.min(d, sp * dt);
     G.alvinFrame = ((G.time / 160) | 0) % 2;
@@ -911,59 +1148,76 @@ function drawWorld() {
   const wframe = ((G.time / 450) | 0) % 2;
   const tx0 = Math.floor(camX / TILE), ty0 = Math.floor(camY / TILE);
   for (let ty = ty0; ty <= ty0 + VIEW_H; ty++) for (let tx = tx0; tx <= tx0 + VIEW_W; tx++) {
-    ctx.drawImage(tileCanvas(tileAt(tx, ty), tx, ty, wframe), tx * TILE - camX, ty * TILE - camY);
+    ctx.drawImage(tileCanvas32(tileAt(tx, ty), tx, ty, wframe), tx * TILE - camX, ty * TILE - camY);
   }
   // endgame field soil
   if (G.endgame) for (const b of G.endgame.bushes) {
-    ctx.drawImage(tileCanvas("T", b.x, b.y, 0), b.x * TILE - camX, b.y * TILE - camY);
+    ctx.drawImage(tileCanvas32("T", b.x, b.y, 0), b.x * TILE - camX, b.y * TILE - camY);
   }
   // forage brambles
   for (const n of G.forage) {
     if (G.forageDay[n.id] === G.day) continue;
     const sx = n.x * TILE - camX, sy = n.y * TILE - camY;
-    if (sx < -20 || sy < -20 || sx > 480 || sy > 320) continue;
-    drawBramble(ctx, sx, sy, G.time);
+    if (sx < -40 || sy < -40 || sx > 480 || sy > 320) continue;
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2); drawBramble(ctx, 0, 0, G.time); ctx.restore();
   }
-  // entities sorted by bottom edge
+  // entities sorted by bottom edge (prop art is authored at 16px-tile
+  // scale and drawn at 2px per pixel to match the zoomed view)
   const ents = [];
   for (const p of G.props) {
     ents.push({ y: (p.y + p.h) * TILE, fn: () => {
-      if (p.kind === "house") drawHouseProp(ctx, p.x * TILE - camX, p.y * TILE - camY);
-      else drawBarnProp(ctx, p.x * TILE - camX, p.y * TILE - camY);
+      ctx.save(); ctx.translate(p.x * TILE - camX, p.y * TILE - camY); ctx.scale(2, 2);
+      if (p.kind === "house") drawHouseProp(ctx, 0, 0);
+      else drawBarnProp(ctx, 0, 0);
+      ctx.restore();
     } });
   }
   for (const s of G.stands) {
-    ents.push({ y: (s.y + 1) * TILE, fn: () => drawStandProp(ctx, s.x * TILE - camX, s.y * TILE - camY) });
+    ents.push({ y: (s.y + 1) * TILE, fn: () => {
+      ctx.save(); ctx.translate(s.x * TILE - camX, s.y * TILE - camY); ctx.scale(2, 2);
+      drawStandProp(ctx, 0, 0); ctx.restore();
+    } });
   }
   for (const s of G.sites) {
     if (s.done) continue;
-    ents.push({ y: (s.y + 1) * TILE, fn: () => drawRescueBush(ctx, s.x * TILE - camX, s.y * TILE - camY, G.time) });
+    ents.push({ y: (s.y + 1) * TILE, fn: () => {
+      ctx.save(); ctx.translate(s.x * TILE - camX, s.y * TILE - camY); ctx.scale(2, 2);
+      drawRescueBush(ctx, 0, 0, G.time); ctx.restore();
+    } });
   }
   if (G.endgame) {
     for (const b of G.endgame.bushes) {
-      ents.push({ y: (b.y + 1) * TILE, fn: () => drawPlantedBush(ctx, b.x * TILE - camX, b.y * TILE - camY, b, G.time) });
+      ents.push({ y: (b.y + 1) * TILE, fn: () => {
+        ctx.save(); ctx.translate(b.x * TILE - camX, b.y * TILE - camY); ctx.scale(2, 2);
+        drawPlantedBush(ctx, 0, 0, b, G.time); ctx.restore();
+      } });
     }
     if (G.endgame.scarecrowPlaced) {
       const sx = (G.barnTile.x + 7) * TILE - camX, sy = (G.barnTile.y + 5) * TILE - camY;
-      ents.push({ y: (G.barnTile.y + 6) * TILE, fn: () => drawScarecrowProp(ctx, sx, sy) });
+      ents.push({ y: (G.barnTile.y + 6) * TILE, fn: () => {
+        ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2);
+        drawScarecrowProp(ctx, 0, 0); ctx.restore();
+      } });
     }
   }
   // wagon + Alvin
   ents.push({ y: G.ay + 2, fn: () => {
     const af = G.alvinFace || 1;
-    drawWagon(ctx, G.ax - af * 11 - camX, G.ay - 12 - camY, rescuedCount());
-    drawAlvinSprite(ctx, G.ax - camX, G.ay - 9 - camY, G.moving ? G.alvinFrame : 0, af < 0);
+    ctx.save(); ctx.translate(G.ax - af * 22 - camX, G.ay - 24 - camY); ctx.scale(2, 2);
+    drawWagon(ctx, 0, 0, rescuedCount()); ctx.restore();
+    drawAlvinSprite(ctx, G.ax - camX, G.ay - 18 - camY, G.moving ? G.alvinFrame : 0, af < 0, 2);
   } });
   // player
   ents.push({ y: G.py, fn: () => {
     const spr = CHAR_SPRITES[G.lead][G.moving ? (((G.walkPhase | 0) % 2) + 1) : 0];
-    const bob = G.moving && ((G.walkPhase | 0) % 2 === 1) ? 1 : 0;
+    const bob = G.moving && ((G.walkPhase | 0) % 2 === 1) ? 2 : 0;
+    const sw = spr.width * 2, sh = spr.height * 2;
     ctx.save();
     if (G.face < 0) {
-      ctx.translate(G.px - camX + 5, G.py - spr.height + 2 - bob - camY);
-      ctx.scale(-1, 1); ctx.drawImage(spr, 0, 0);
+      ctx.translate(G.px - camX + 10, G.py - sh + 4 - bob - camY);
+      ctx.scale(-1, 1); ctx.drawImage(spr, 0, 0, sw, sh);
     } else {
-      ctx.drawImage(spr, G.px - 5 - camX, G.py - spr.height + 2 - bob - camY);
+      ctx.drawImage(spr, G.px - 10 - camX, G.py - sh + 4 - bob - camY, sw, sh);
     }
     ctx.restore();
   } });
@@ -977,11 +1231,11 @@ function drawWorld() {
     tg.fillStyle = "rgba(8,10,40," + dark.toFixed(3) + ")";
     tg.fillRect(0, 0, 480, 320);
     if (hasItem("lantern")) {
-      const px = G.px - camX, py = G.py - 8 - camY;
-      const grad = tg.createRadialGradient(px, py, 18, px, py, 74);
+      const px = G.px - camX, py = G.py - 16 - camY;
+      const grad = tg.createRadialGradient(px, py, 36, px, py, 148);
       grad.addColorStop(0, "rgba(0,0,0,0.95)"); grad.addColorStop(1, "rgba(0,0,0,0)");
       tg.globalCompositeOperation = "destination-out";
-      tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 74, 0, 7); tg.fill();
+      tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 148, 0, 7); tg.fill();
       tg.globalCompositeOperation = "source-over";
     }
     ctx.drawImage(tintCanvas, 0, 0);
@@ -1081,9 +1335,9 @@ function drawChoice() {
 
 // ---------------- drawing: title / select / controls ----------------
 function drawTitleScene() {
-  // farmyard diorama
-  for (let ty = 0; ty < VIEW_H; ty++) for (let tx = 0; tx < VIEW_W; tx++) {
-    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * TILE, ty * TILE);
+  // farmyard diorama (backdrop stays on the original 16px tile grid)
+  for (let ty = 0; ty < 20; ty++) for (let tx = 0; tx < 30; tx++) {
+    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
   }
   ctx.fillStyle = "#c9b083"; ctx.fillRect(0, 216, 480, 14); // path
   drawHouseProp(ctx, 26, 42);
@@ -1135,8 +1389,8 @@ function drawTitle() {
 }
 function drawSelect() {
   ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, 480, 320);
-  for (let ty = 0; ty < VIEW_H; ty++) for (let tx = 0; tx < VIEW_W; tx++)
-    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * TILE, ty * TILE);
+  for (let ty = 0; ty < 20; ty++) for (let tx = 0; tx < 30; tx++)
+    ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
   drawPanel(30, 18, 420, 284);
   drawText(TEXT.select.heading, 240, 30, 16, "#ffd97a", "center");
   LEAD_KEYS.forEach((k, i) => {
@@ -1237,7 +1491,7 @@ function endBattleFlag() {
     G.berries = Math.floor(G.berries * 0.9);
     G.hp = alvinMaxHp();
     G.px = G.restX; G.py = G.restY; G.trail = [];
-    G.ax = G.px - 18; G.ay = G.py;
+    G.ax = G.px - 36; G.ay = G.py;
     G.encCooldown = 10;
   });
 }
