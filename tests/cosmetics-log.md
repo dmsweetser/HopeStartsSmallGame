@@ -741,3 +741,80 @@ harnesses live in `/tmp` (not committed). Nothing else touched. The
 untracked `tests/probe-*.js` / `tests/t0*.log` files in the tree are
 the playtest agent's, not this pass's — the parent selectively commits
 only the Alvin + wagon hunks for Pass 11.
+
+## Pass 12 — Sky and day/night — Nov 29, 2026
+
+**What changed** (`game.js`, sky/day-night rendering only — a
+DRAW-TIME pass; no size, walk cycle, collision value, clock,
+sleep, or frost rule changed, and no PNG was touched):
+- `SEASON_SKY` table + `skySeason()` / `hexA()` / `skyPhase()` /
+  `skyTintStops()` / `drawSkyLayer()` / `drawDayClouds()`, placed
+  right after `darkness()`. The night tint is no longer one flat
+  `rgba(8,10,40)` wash: it is an hour-shaped gradient — warm rose
+  at dawn (05–08), orange-purple at dusk (17–21), deep blue at
+  night (21–05) — coloured per season, at the same 0.42 max alpha
+  as before, so the world stays exactly as readable as it was;
+  only the colour changes. Summer's night top stop is exactly the
+  old `8,10,40`.
+- `drawSkyLayer` (screen space, painted on the tint canvas between
+  the gradient fill and the lantern hole, so the lantern light
+  still cuts through it): a low sun glow on the horizon — east
+  (right) at dawn, west (left) at dusk — a bell peaking
+  mid-dawn/dusk with the sun disc itself at its centre; 46 seeded
+  stars, steady per star (no twinkle), fading in with the dark and
+  sharpest in winter (`starA` 1.15); the moon, rising east and
+  arcing across the night, its phase following the day count
+  (29-day cycle, day 1 = new) with the dark side painted in the
+  tint's own gradient so the seam is invisible and a new moon
+  simply isn't there; fireflies on summer nights only, over up to
+  12 wild bushes in view, drifting and pulsing on slow sines of
+  `G.time`.
+- `drawDayClouds`: at midday the tint block now also runs (no tint
+  fill, just clouds) — three faint, slow, high wisps that drift
+  over the top of the view and never darken anything.
+- Title screen: the dawn sky follows the loaded save's season
+  (summer at boot, before any save is loaded) — spring pink, fall
+  redder, winter pale; summer is exactly the old sky
+  (`#a8d8ee`/`#d8ecdf`/`#ffe9b0`, sun `#fff3c4`, clouds
+  `rgba(255,255,255,0.75)`), via the same `SEASON_SKY` table.
+- Seasonal notes: fall dusk is redder with a bigger orange
+  harvest moon (`moonR` 1.35); winter nights are pale blue with a
+  bright white moon and sharp stars; spring dawns are pink. The
+  clock hours are fixed by design, so "fall dusk earlier" is
+  expressed in colour — a redder, deeper dusk — not in time. The
+  journey itself is always summer (`seasonKey()` only cycles once
+  the endgame starts), so the fall/winter/spring skies show in the
+  endgame, on the title screen of a loaded save, and in the
+  renders.
+
+**Verification:** `node --check` passes. Rendered the REAL
+functions (extracted from game.js) — `/tmp/sky-seasons.png`
+(Grid: all four seasons x dawn 06:30 / midday 12:00 / dusk 19:00
+/ night 23:00 over a grass backdrop; moon-phase strip at summer
+night 23:00, days 1/8/15/22; steadiness pair at t=0 vs t=2000;
+title-dawn strip from the REAL `drawTitleScene` sky lines, four
+seasons) and `/tmp/sky-night-zoom.png` (full-size summer night,
+day 15). Harness `/tmp/shot_sky.js`. The four seasons are clearly
+distinct, the moon waxes and wanes correctly (day 1 a faint disc,
+day 8 waxing crescent, day 15 full, day 22 waning crescent), the
+stars and moon do not move between t=0 and t=2000 while the
+fireflies drift, the midday clouds read as faint wisps at the top
+of the frame (not smudges on the grass), and the night zoom shows
+the grass, path, bushes, and walker all readable through the
+tint, with the full moon, stars, and three fireflies visible near
+the bushes. Two corrections during verification: (1) the first
+moon shadow was an opaque dark disc, reading as a black hole at
+new moon — the dark side is now painted with the tint's own
+gradient, so the seam is invisible; (2) the first sheet cut off
+the steadiness pair and title strip (canvas too short) and the
+title cells showed white below the sky (the harness sliced only
+the sky lines, so the yard below isn't drawn) — the sheet is now
+2060 tall and the title cells are sky-only. No console errors.
+
+**Files touched:** `game.js` only (sky helpers after
+`darkness()`, the tint block in `drawWorld`, the dawn sky in
+`drawTitleScene`). Render harnesses live in `/tmp` (not
+committed). Nothing else touched. The untracked
+`tests/probe-*.js` / `tests/t0*.log` / `tests/e2e-runner.log`
+files in the tree are the playtest agent's, not this pass's — the
+parent selectively commits only the sky hunks for Pass 12.

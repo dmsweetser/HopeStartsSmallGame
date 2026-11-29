@@ -3647,6 +3647,149 @@ function darkness() {
   if (h >= 21 || h < 5) return 0.42;
   return (1 - (h - 5) / 3) * 0.42; // 5..8 dawn
 }
+// ---------------- sky and day/night (Pass 12) ----------------
+// The night tint used to be one flat rgba(8,10,40) wash. It is now
+// an hour-shaped gradient — warm rose at dawn, orange-purple at
+// dusk, deep blue at night — coloured per season, with steady
+// seeded stars, a moon that waxes and wanes with the day count, a
+// low sun glow on the horizon at dawn and dusk, and fireflies over
+// the bushes on summer nights. The darkest the tint ever gets is
+// the same 0.42 alpha as before, so the world stays as readable
+// as it was; only the colour changes. The clock, sleep, and frost
+// rules are untouched. (The journey itself is always summer —
+// seasonKey() only cycles once the endgame starts — so the
+// fall/winter/spring skies show in the endgame, on the title
+// screen of a loaded save, and in the renders. The clock hours
+// are fixed by design, so "fall dusk earlier" is expressed in
+// colour — a redder, deeper dusk — not in time.)
+const SEASON_SKY = {
+  summer: { dawn: ["168,216,238", "216,236,223", "255,233,176"], dusk: ["122,74,138", "184,90,106", "255,154,90"], night: ["8,10,40", "14,18,46"], star: "#fffbe8", starA: 1, moon: "#f4ead0", moonR: 1, sun: "#fff3c4", cloud: "rgba(255,255,255,0.75)", firefly: "#d8f79a" },
+  fall: { dawn: ["200,122,138", "232,184,144", "255,176,96"], dusk: ["90,42,90", "160,58,74", "255,106,58"], night: ["10,8,36", "22,16,44"], star: "#ffe8c8", starA: 1, moon: "#ffb347", moonR: 1.35, sun: "#ffe0a0", cloud: "rgba(255,244,230,0.8)", firefly: null },
+  winter: { dawn: ["184,200,232", "216,228,240", "255,208,200"], dusk: ["74,74,122", "122,90,138", "200,122,154"], night: ["10,14,34", "16,22,44"], star: "#ffffff", starA: 1.15, moon: "#f4f7ff", moonR: 1.1, sun: "#fff8e8", cloud: "rgba(255,255,255,0.9)", firefly: null },
+  spring: { dawn: ["240,168,200", "240,216,224", "255,224,168"], dusk: ["106,74,138", "160,90,122", "255,138,122"], night: ["8,10,38", "18,26,52"], star: "#fff8e0", starA: 1, moon: "#f2ecd8", moonR: 1, sun: "#fff3c4", cloud: "rgba(255,255,255,0.85)", firefly: null },
+};
+function skySeason() { return SEASON_SKY[seasonKey()] || SEASON_SKY.summer; }
+function hexA(hex, a) {
+  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+  return "rgba(" + r + "," + g + "," + b + "," + a.toFixed(3) + ")";
+}
+// which part of the day the sky is in: "dawn" 5-8, "day" 8-17,
+// "dusk" 17-21, "night" 21-5 — the same boundaries as darkness()
+function skyPhase() {
+  const h = G.clockMin / 60;
+  if (h >= 5 && h < 8) return "dawn";
+  if (h >= 8 && h < 17) return "day";
+  if (h >= 17 && h < 21) return "dusk";
+  return "night";
+}
+// the two gradient stops for the current hour, as rgba strings at
+// the current darkness (never darker than 0.42 alpha)
+function skyTintStops(sk, phase, dark) {
+  const a = dark.toFixed(3);
+  const pick = phase === "dawn" ? [sk.dawn[0], sk.dawn[2]] : (phase === "dusk" ? [sk.dusk[0], sk.dusk[2]] : sk.night);
+  return ["rgba(" + pick[0] + "," + a + ")", "rgba(" + pick[1] + "," + a + ")"];
+}
+// everything the sky paints over the world, in backing px on the
+// tint canvas: low sun glow at dawn/dusk, steady seeded stars,
+// the moon (phase from the day count), fireflies over nearby
+// bushes on summer nights. All motion is a pure function of
+// G.time or the distance walked — nothing flickers per frame.
+function drawSkyLayer(tg, sk, phase, dark, camX, camY, viewW, viewH, S) {
+  const W = VW * RES, H = VH * RES, h = G.clockMin / 60;
+  // low sun glow on the horizon — east (right) at dawn, west
+  // (left) at dusk; a bell that peaks mid-dawn/dusk and is gone
+  // by full day and full night
+  const glow = phase === "dawn" ? Math.sin(Math.PI * clamp((h - 5) / 3, 0, 1))
+    : (phase === "dusk" ? Math.sin(Math.PI * clamp((h - 17) / 4, 0, 1)) : 0);
+  if (glow > 0.02) {
+    const sx = phase === "dawn" ? W * 0.92 : W * 0.08, sy = H * 0.70;
+    const sg = tg.createRadialGradient(sx, sy, 4 * RES, sx, sy, 110 * RES);
+    sg.addColorStop(0, "rgba(" + (phase === "dawn" ? sk.dawn[2] : sk.dusk[2]) + "," + (0.30 * glow).toFixed(3) + ")");
+    sg.addColorStop(1, "rgba(" + (phase === "dawn" ? sk.dawn[2] : sk.dusk[2]) + ",0)");
+    tg.fillStyle = sg; tg.beginPath(); tg.arc(sx, sy, 110 * RES, 0, 7); tg.fill();
+    tg.fillStyle = sk.sun; tg.globalAlpha = 0.85 * glow;
+    tg.beginPath(); tg.arc(sx, sy - 6 * RES, 13 * RES, 0, 7); tg.fill();
+    tg.globalAlpha = 1;
+  }
+  // stars — seeded positions, steady per star (no twinkle); they
+  // fade in with the dark and are sharpest in winter
+  if (dark > 0.10) {
+    const starA = (dark / 0.42) * (sk.starA || 1);
+    tg.fillStyle = sk.star;
+    for (let i = 0; i < 46; i++) {
+      const sx = (hash2(i, 11) % 1000) / 1000 * W, sy = (hash2(i, 23) % 1000) / 1000 * H * 0.85;
+      const big = (hash2(i, 37) % 100) < 20;
+      tg.globalAlpha = Math.min(1, 0.25 + 0.55 * starA * (0.6 + 0.4 * ((hash2(i, 41) % 100) / 100))).toFixed(3);
+      tg.fillRect(sx, sy, big ? 2.2 * RES : 1.2 * RES, big ? 2.2 * RES : 1.2 * RES);
+    }
+    tg.globalAlpha = 1;
+  }
+  // the moon — rises east, arcs across the night, sets west; its
+  // phase follows the day count (29-day cycle, day 1 = new)
+  if (phase === "night" || (phase === "dusk" && h > 20) || (phase === "dawn" && h < 6)) {
+    const day = G.endgame ? G.endgame.day : G.day;
+    const ph = (((day - 1) % 29) + 29) % 29 / 29;
+    const p = h >= 21 ? (h - 21) / 8 : (h + 3) / 8; // 0 at 21:00, 1 at 05:00
+    const mx = W * (0.82 - 0.64 * clamp(p, 0, 1)), my = H * (0.30 - 0.16 * Math.sin(Math.PI * clamp(p, 0, 1)));
+    const mr = 15 * RES * (sk.moonR || 1);
+    const L = (1 - Math.cos(2 * Math.PI * ph)) / 2; // 0 new -> 1 full
+    const halo = tg.createRadialGradient(mx, my, mr, mx, my, mr * 2.6);
+    halo.addColorStop(0, hexA(sk.moon, 0.12 * (0.25 + 0.75 * L))); halo.addColorStop(1, hexA(sk.moon, 0));
+    tg.fillStyle = halo; tg.beginPath(); tg.arc(mx, my, mr * 2.6, 0, 7); tg.fill();
+    tg.fillStyle = sk.moon; tg.beginPath(); tg.arc(mx, my, mr, 0, 7); tg.fill();
+    if (L < 0.98) {
+      // the dark side is the night sky itself — painted with the
+      // same gradient as the tint, so the seam is invisible and a
+      // new moon simply isn't there
+      const sg = tg.createLinearGradient(0, 0, 0, H);
+      const stops = skyTintStops(sk, phase, dark);
+      sg.addColorStop(0, stops[0]); sg.addColorStop(1, stops[1]);
+      tg.save();
+      tg.beginPath(); tg.arc(mx, my, mr, 0, 7); tg.clip();
+      tg.fillStyle = sg;
+      const d = 2 * mr * L; // 0 at new (fully dark) -> 2r at full (no shadow)
+      tg.beginPath(); tg.arc(ph < 0.5 ? mx - d : mx + d, my, mr, 0, 7); tg.fill();
+      tg.restore();
+    }
+  }
+  // fireflies — summer nights only, over the wild bushes in view;
+  // slow sines of G.time, so they drift and pulse without jumping
+  if (sk.firefly && dark > 0.25 && G.wild) {
+    let shown = 0;
+    for (const n of G.wild) {
+      if (shown >= 12) break;
+      const wx = n.x * TILE, wy = n.y * TILE;
+      if (wx < camX - TILE || wx > camX + viewW + TILE || wy < camY - TILE || wy > camY + viewH + TILE) continue;
+      shown++;
+      const fx = (wx + 24 - camX) * S * RES + 7 * Math.sin(G.time / 900 + n.id * 2.1);
+      const fy = (wy + 24 - camY) * S * RES + 5 * Math.cos(G.time / 1300 + n.id * 1.7);
+      const fa = Math.max(0, (0.30 + 0.30 * Math.sin(G.time / 700 + n.id * 2.4)) * (dark / 0.42));
+      tg.fillStyle = sk.firefly;
+      tg.globalAlpha = (fa * 0.45).toFixed(3);
+      tg.beginPath(); tg.arc(fx, fy, 3 * RES, 0, 7); tg.fill();
+      tg.globalAlpha = fa.toFixed(3);
+      tg.beginPath(); tg.arc(fx, fy, 1.2 * RES, 0, 7); tg.fill();
+    }
+    tg.globalAlpha = 1;
+  }
+}
+// midday clouds — faint, slow, high in the frame; they drift over
+// the top of the view and never darken anything (no gameplay
+// shadow, just sky passing overhead)
+function drawDayClouds(tg, sk) {
+  const W = VW * RES, H = VH * RES;
+  tg.fillStyle = sk.cloud;
+  for (let i = 0; i < 3; i++) {
+    const cx = ((i * 311 + G.time * 0.006) % (W + 240)) - 120;
+    const cy = H * (0.06 + i * 0.07);
+    tg.globalAlpha = 0.12;
+    tg.beginPath();
+    tg.ellipse(cx, cy, 34 * RES, 9 * RES, 0, 0, 7);
+    tg.ellipse(cx + 20 * RES, cy + 4 * RES, 20 * RES, 8 * RES, 0, 0, 7);
+    tg.fill();
+  }
+  tg.globalAlpha = 1;
+}
 function drawWorld() {
   // Camera: the world is drawn in world units (48px per tile) through
   // a display transform. S targets ~8 tiles across (and ~6 down) and
@@ -3756,13 +3899,24 @@ function drawWorld() {
   // canvas lives at backing resolution: it is painted in backing px
   // and blitted 1:1 under the identity transform.
   const dark = darkness();
-  if (dark > 0.02) {
+  const phase = skyPhase();
+  if (dark > 0.02 || phase === "day") {
     if (tintCanvas.width !== VW * RES || tintCanvas.height !== VH * RES) { tintCanvas.width = VW * RES; tintCanvas.height = VH * RES; }
     const tg = tintCanvas.getContext("2d");
     tg.clearRect(0, 0, VW * RES, VH * RES);
-    tg.fillStyle = "rgba(8,10,40," + dark.toFixed(3) + ")";
-    tg.fillRect(0, 0, VW * RES, VH * RES);
-    if (hasItem("lantern")) {
+    if (dark > 0.02) {
+      // the sky gradient (Pass 12) replaces the old flat wash —
+      // same 0.42 max alpha, only the colour is hour-shaped now
+      const sk = skySeason();
+      const stops = skyTintStops(sk, phase, dark);
+      const grad = tg.createLinearGradient(0, 0, 0, VH * RES);
+      grad.addColorStop(0, stops[0]); grad.addColorStop(1, stops[1]);
+      tg.fillStyle = grad; tg.fillRect(0, 0, VW * RES, VH * RES);
+      drawSkyLayer(tg, sk, phase, dark, camX, camY, viewW, viewH, S);
+    } else {
+      drawDayClouds(tg, skySeason());
+    }
+    if (dark > 0.02 && hasItem("lantern")) {
       const px = (G.px - camX) * S * RES, py = (G.py - TILE / 2 - camY) * S * RES;
       const grad = tg.createRadialGradient(px, py, 54 * S * RES, px, py, 222 * S * RES);
       grad.addColorStop(0, "rgba(0,0,0,0.95)"); grad.addColorStop(1, "rgba(0,0,0,0)");
@@ -3981,12 +4135,16 @@ function drawTitleScene() {
     }
   ctx.imageSmoothingEnabled = smooth;
   // dawn sky behind the title band, with a low sun and a distant
-  // tree line along the horizon
+  // tree line along the horizon. The dawn follows the loaded
+  // save's season (summer at boot, before any save is loaded) —
+  // spring pink, fall redder, winter pale; summer is exactly the
+  // old sky
+  const tsk = skySeason();
   const sky = ctx.createLinearGradient(0, v.y0, 0, 132);
-  sky.addColorStop(0, "#a8d8ee"); sky.addColorStop(0.6, "#d8ecdf"); sky.addColorStop(1, "#ffe9b0");
+  sky.addColorStop(0, "rgb(" + tsk.dawn[0] + ")"); sky.addColorStop(0.6, "rgb(" + tsk.dawn[1] + ")"); sky.addColorStop(1, "rgb(" + tsk.dawn[2] + ")");
   ctx.fillStyle = sky; ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, 132 - v.y0);
-  ctx.fillStyle = "rgba(255,243,196,0.35)"; ctx.beginPath(); ctx.arc(v.x0 + 44, 104, 21, 0, 7); ctx.fill();
-  ctx.fillStyle = "#fff3c4"; ctx.beginPath(); ctx.arc(v.x0 + 44, 104, 13, 0, 7); ctx.fill();
+  ctx.fillStyle = hexA(tsk.sun, 0.35); ctx.beginPath(); ctx.arc(v.x0 + 44, 104, 21, 0, 7); ctx.fill();
+  ctx.fillStyle = tsk.sun; ctx.beginPath(); ctx.arc(v.x0 + 44, 104, 13, 0, 7); ctx.fill();
   ctx.fillStyle = "#3d7a35";
   for (let x = Math.floor(v.x0 / 18) * 18; x < v.x1; x += 18) {
     const r = 8 + hash2(x, 7) % 7;
