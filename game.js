@@ -1670,35 +1670,170 @@ function drawStandProp(g, px, py) { // ~2.2 tiles wide; canopy top ~1.7x charact
   g.fillStyle = "#4a3a8e"; for (let x = 3; x < 30; x += 5) { g.fillRect(px + x, py + 3, 2, 2); }
   g.fillStyle = "#e8c832"; g.fillRect(px + 26, py + 1, 3, 4); // honey jar glint
 }
-function drawHouseProp(g, px, py) { // 4 wide x 3 tall tiles; door ~1.6x character height
+// Seasonal house/barn dressing (Pass 6 cosmetics). The game calls
+// the seasons "summer", "fall", "winter", "spring" (seasonKey()).
+// Props are drawn directly every frame (not atlas-cached), so the
+// season is read live — a season change re-dresses every building
+// with no re-bake and no per-frame cache cost. Footprints and solid
+// rects are untouched; every addition sits inside the drawn art
+// (smoke alone drifts above the roof, translucent and fading).
+const SEASON_HOUSE = {
+  summer: { vine: "#3f8f3a", vineDark: "#2c6b28", flower: ["#e86a8a", "#f2ead8", "#e8c832"], pumpkin: false, snow: false, smoke: 0, litGlow: 0.30, hay: true },
+  spring: { vine: "#5cb85c", vineDark: "#3f8f3a", flower: ["#f2a0c0", "#f2ead8", "#c9a0e8"], pumpkin: false, snow: false, smoke: 0.5, litGlow: 0.32, hay: false },
+  fall: { vine: "#c97b2e", vineDark: "#9a5a1e", flower: ["#d97b2e", "#e8a83c", "#b85a2e"], pumpkin: true, snow: false, smoke: 0.5, litGlow: 0.38, hay: false },
+  winter: { vine: "#7a5230", vineDark: "#5a3a20", flower: [], pumpkin: false, snow: true, smoke: 1, litGlow: 0.45, hay: false },
+};
+// A window: pale glass by day, warm core + glow halo at dusk/night.
+function litWindow(g, x, y, w, h, lit, glowA) {
+  if (lit) {
+    g.fillStyle = "rgba(255,190,80," + glowA + ")";
+    g.fillRect(x - 2, y - 2, w + 4, h + 4);
+    g.fillStyle = "#ffcf4d"; g.fillRect(x, y, w, h);
+    g.fillStyle = "#fff3b0"; g.fillRect(x + 1, y + 1, 2, 2);
+  } else {
+    g.fillStyle = "#ffe9a0"; g.fillRect(x, y, w, h);
+  }
+  g.fillStyle = "#5a4632"; g.fillRect(x, y + ((h / 2) | 0), w, 1); // crossbar
+}
+// Flower box under a window: seasonal blooms, or snow + evergreen
+// sprigs in winter.
+function windowBox(g, x, y, w, sh) {
+  g.fillStyle = "#7a5230"; g.fillRect(x, y, w, 4);
+  g.fillStyle = "#5a3a20"; g.fillRect(x, y + 3, w, 1);
+  if (sh.snow) {
+    g.fillStyle = "#eef2f6"; g.fillRect(x, y - 1, w, 2);
+    g.fillStyle = "#2c5a2c";
+    g.fillRect(x + 1, y - 2, 2, 2); g.fillRect(x + w - 3, y - 2, 2, 2);
+    return;
+  }
+  const fl = sh.flower;
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = fl[i % fl.length];
+    g.fillRect(x + 1 + i * (((w - 3) / 3) | 0), y - 2, 2, 2);
+  }
+}
+// Climbing vine up a wall edge: a zigzag stem with leaf dots;
+// bare brown twigs in winter.
+function vine(g, x, y0, y1, sh) {
+  g.strokeStyle = sh.vineDark; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(x, y1);
+  let i = 0;
+  for (let y = y1; y >= y0; y -= 6, i++) g.lineTo(x + (i % 2 ? 2 : -1), y);
+  g.stroke();
+  if (sh.snow) return;
+  g.fillStyle = sh.vine;
+  i = 0;
+  for (let y = y1 - 2; y >= y0; y -= 6, i++) g.fillRect(x + (i % 2 ? 2 : -2), y, 3, 2);
+}
+// Chimney smoke: puffs rising from (x, y), fading as they climb.
+// density 0 = none, 1 = every chimney; in between, the house seed
+// gates it so only some chimneys smoke in spring/fall.
+function chimneySmoke(g, x, y, density, seed) {
+  if (density <= 0) return;
+  if (density < 1 && (seed % 10) / 10 >= density) return;
+  const t = (G.time / 1100) % 1;
+  for (let i = 0; i < 3; i++) {
+    const p = (t + i / 3) % 1;
+    g.fillStyle = "rgba(230,230,235," + (0.30 * (1 - p)).toFixed(3) + ")";
+    const s = 2 + p * 2.5;
+    g.fillRect(x - s / 2 + Math.sin((p * 5 + i) * 2) * 1.5, y - p * 16, s, s);
+  }
+}
+function snowCap(g, x, y, w, h) {
+  g.fillStyle = "#eef2f6"; g.fillRect(x, y, w, h);
+  g.fillStyle = "#d5dde6"; g.fillRect(x, y + h - 1, w, 1);
+}
+function pumpkin(g, x, y) { // ~6x5, sits on the ground by a doorstep
+  g.fillStyle = "#d97b2e"; g.fillRect(x, y, 6, 5);
+  g.fillStyle = "#e89a4a"; g.fillRect(x + 1, y + 1, 2, 3);
+  g.fillStyle = "#7a5230"; g.fillRect(x + 2, y - 1, 2, 2);
+}
+function drawHouseProp(g, px, py, season, lit) { // 4 wide x 3 tall tiles; door ~1.6x character height
+  const sh = SEASON_HOUSE[season || seasonKey()] || SEASON_HOUSE.summer;
+  const isLit = lit !== undefined ? lit : darkness() > 0.15;
   g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 2, py + 45, 60, 3); // ground shadow
   g.fillStyle = "#f0e4c8"; g.fillRect(px + 4, py + 16, 56, 32);
   g.fillStyle = "#9c5133"; g.fillRect(px + 1, py + 5, 62, 12); g.fillRect(px + 8, py + 1, 48, 5);
   g.fillStyle = "#b26640"; g.fillRect(px + 3, py + 7, 58, 2);
+  // shingled roof: staggered rows on the slope
+  g.fillStyle = "#7c3f27";
+  for (let r = 0; r < 2; r++) { const y = py + 10 + r * 4; for (let x = px + 4 + (r % 2) * 3; x < px + 58; x += 6) g.fillRect(x, y, 3, 1); }
+  // chimney on the roof's right slope, smoke by season
+  g.fillStyle = "#8a4a3a"; g.fillRect(px + 50, py + 2, 5, 8);
+  g.fillStyle = "#6f3520"; g.fillRect(px + 49, py + 1, 7, 2);
+  chimneySmoke(g, px + 52, py + 1, sh.smoke, 3);
   g.strokeStyle = "#5a4632"; g.lineWidth = 1;
   g.strokeRect(px + 4.5, py + 16.5, 55, 31); g.strokeRect(px + 1.5, py + 5.5, 61, 11);
+  vine(g, px + 6, py + 18, py + 44, sh); // climbing vine on the left wall
   g.fillStyle = "#6f3520"; g.fillRect(px + 27, py + 14, 10, 34); // the door
   g.fillStyle = "#ffd97a"; g.fillRect(px + 34, py + 31, 2, 2); // knob
-  g.fillStyle = "#ffe9a0"; g.fillRect(px + 10, py + 24, 7, 7); g.fillRect(px + 47, py + 24, 7, 7);
-  g.fillStyle = "#5a4632"; g.fillRect(px + 10, py + 27, 7, 1); g.fillRect(px + 47, py + 27, 7, 1);
+  g.fillStyle = "#b8a888"; g.fillRect(px + 25, py + 46, 14, 2); // doorstep stone
+  litWindow(g, px + 10, py + 24, 7, 7, isLit, sh.litGlow);
+  litWindow(g, px + 47, py + 24, 7, 7, isLit, sh.litGlow);
+  windowBox(g, px + 9, py + 32, 9, sh);
+  windowBox(g, px + 46, py + 32, 9, sh);
+  if (sh.pumpkin) { pumpkin(g, px + 16, py + 41); pumpkin(g, px + 43, py + 41); }
+  if (sh.snow) {
+    snowCap(g, px + 8, py + 1, 48, 3); // ridge snow
+    snowCap(g, px + 1, py + 5, 62, 2); // eave snow
+    g.fillStyle = "#eef2f6"; g.fillRect(px + 25, py + 46, 14, 1); // snow on the step
+  }
 }
-function drawBarnProp(g, px, py) { // 5 wide x ~3.4 tall tiles; big door ~1.6x character height
+function drawBarnProp(g, px, py, season, lit) { // 5 wide x ~3.4 tall tiles; big door ~1.6x character height
+  const sh = SEASON_HOUSE[season || seasonKey()] || SEASON_HOUSE.summer;
+  const isLit = lit !== undefined ? lit : darkness() > 0.15;
   g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 2, py + 51, 76, 3); // ground shadow
   g.fillStyle = "#a33327"; g.fillRect(px + 3, py + 16, 74, 38);
   g.fillStyle = "#7c7c84"; g.fillRect(px, py + 5, 80, 12); g.fillRect(px + 7, py + 1, 66, 5);
   g.fillStyle = "#9a9aa2"; g.fillRect(px + 2, py + 7, 76, 2);
+  // roof shingles: staggered rows across the grey roof
+  g.fillStyle = "#5e5e66";
+  for (let r = 0; r < 2; r++) { const y = py + 10 + r * 3; for (let x = px + 3 + (r % 2) * 4; x < px + 76; x += 8) g.fillRect(x, y, 4, 1); }
+  // hayloft door in the gable: open with hay showing in summer, shut otherwise
+  g.fillStyle = sh.hay ? "#c9a84a" : "#5e1f16";
+  g.fillRect(px + 36, py + 8, 8, 8);
+  g.strokeStyle = "#4a1a12"; g.lineWidth = 1; g.strokeRect(px + 36.5, py + 8.5, 7, 7);
+  if (sh.hay) { g.fillStyle = "#8a6a2a"; g.fillRect(px + 38, py + 12, 4, 1); g.fillRect(px + 37, py + 14, 5, 1); }
+  // wood grain: plank lines across the red walls + staggered vertical seams
+  g.fillStyle = "#8a2a20";
+  for (let y = py + 22; y < py + 52; y += 6) g.fillRect(px + 4, y, 72, 1);
+  g.fillStyle = "#7e2a20";
+  for (let y = py + 19; y < py + 52; y += 12) { g.fillRect(px + 20, y, 1, 6); g.fillRect(px + 58, y + 6, 1, 6); }
   g.strokeStyle = "#5e1f16"; g.lineWidth = 1; g.strokeRect(px + 3.5, py + 16.5, 73, 37);
+  vine(g, px + 5, py + 20, py + 50, sh); // climbing vine on the left wall
   g.fillStyle = "#7e2a20"; g.fillRect(px + 31, py + 19, 18, 35); // the big door
   g.strokeStyle = "#f2ead8"; g.lineWidth = 2;
   g.beginPath(); g.moveTo(px + 31, py + 19); g.lineTo(px + 49, py + 54); g.moveTo(px + 49, py + 19); g.lineTo(px + 31, py + 54); g.stroke();
-  g.fillStyle = "#ffe9a0"; g.fillRect(px + 10, py + 24, 7, 7); g.fillRect(px + 63, py + 24, 7, 7);
+  litWindow(g, px + 10, py + 24, 7, 7, isLit, sh.litGlow);
+  litWindow(g, px + 63, py + 24, 7, 7, isLit, sh.litGlow);
+  // lantern by the big door, glowing at dusk/night
+  g.fillStyle = "#3a2a1a"; g.fillRect(px + 53, py + 30, 4, 6);
+  if (isLit) {
+    g.fillStyle = "rgba(255,190,80," + sh.litGlow + ")"; g.fillRect(px + 51, py + 28, 8, 10);
+    g.fillStyle = "#ffd97a"; g.fillRect(px + 54, py + 31, 2, 4);
+  } else {
+    g.fillStyle = "#c9b083"; g.fillRect(px + 54, py + 31, 2, 4);
+  }
+  if (sh.hay) { // hay bales by the door in summer
+    g.fillStyle = "#c9a84a"; g.fillRect(px + 8, py + 44, 10, 7); g.fillRect(px + 12, py + 38, 9, 6);
+    g.fillStyle = "#a8842e"; g.fillRect(px + 8, py + 47, 10, 1); g.fillRect(px + 12, py + 41, 9, 1);
+  }
+  if (sh.pumpkin) { pumpkin(g, px + 12, py + 46); pumpkin(g, px + 60, py + 46); }
+  if (sh.snow) {
+    snowCap(g, px + 7, py + 1, 66, 3); // ridge snow
+    snowCap(g, px, py + 5, 80, 2); // eave snow
+    g.fillStyle = "#eef2f6"; g.fillRect(px + 31, py + 52, 18, 2); // snow on the doorstep
+  }
 }
 // World houses (art authored at 96x83, drawn x1.5 into world
 // units): ~3 tiles wide x ~2.6 tiles tall, bottom edge on the
 // block's south side, roof color by hash.
 const ROOF_COLORS = [["#9c5133", "#74381f"], ["#5a6a7e", "#42505f"], ["#4c6a4a", "#38543a"]];
-function drawWorldHouseProp(g, px, bottomY, roofIdx) {
+function drawWorldHouseProp(g, px, bottomY, roofIdx, seed) {
   const rc = ROOF_COLORS[roofIdx % ROOF_COLORS.length];
+  const sh = SEASON_HOUSE[seasonKey()] || SEASON_HOUSE.summer;
+  const isLit = darkness() > 0.15;
+  const sd = seed === undefined ? roofIdx : seed;
   g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 3, bottomY - 3, 90, 4); // ground shadow
   g.fillStyle = "#f0e4c8"; g.fillRect(px + 6, bottomY - 50, 84, 50); // walls
   g.strokeStyle = "#5a4632"; g.lineWidth = 1; g.strokeRect(px + 6.5, bottomY - 49.5, 83, 49);
@@ -1707,15 +1842,35 @@ function drawWorldHouseProp(g, px, bottomY, roofIdx) {
   g.moveTo(px, bottomY - 50); g.lineTo(px + 10, bottomY - 83);
   g.lineTo(px + 86, bottomY - 83); g.lineTo(px + 96, bottomY - 50);
   g.closePath(); g.fill();
+  // shingle rows, clipped to the roof trapezoid
+  g.save(); g.clip();
+  g.fillStyle = rc[1];
+  for (let r = 0; r < 3; r++) { const y = bottomY - 76 + r * 8; for (let x = px + 2 + (r % 2) * 4; x < px + 94; x += 8) g.fillRect(x, y, 4, 1); }
+  g.restore();
   g.strokeStyle = "#4a3626"; g.stroke();
   g.fillStyle = rc[1]; g.fillRect(px + 10, bottomY - 83, 76, 4); // ridge
+  // chimney on the ridge, smoke by season (seed-gated in spring/fall)
+  g.fillStyle = "#8a4a3a"; g.fillRect(px + 68, bottomY - 90, 7, 9);
+  g.fillStyle = "#6f3520"; g.fillRect(px + 67, bottomY - 91, 9, 2);
+  chimneySmoke(g, px + 71, bottomY - 91, sh.smoke, sd);
+  vine(g, px + 8, bottomY - 46, bottomY - 4, sh); // climbing vine on the left wall
   g.fillStyle = "#6f3520"; g.fillRect(px + 41, bottomY - 36, 14, 36); // door
   g.fillStyle = "#ffd97a"; g.fillRect(px + 51, bottomY - 19, 2, 2); // knob
-  g.fillStyle = "#ffe9a0"; // windows
-  g.fillRect(px + 14, bottomY - 38, 9, 9); g.fillRect(px + 73, bottomY - 38, 9, 9);
-  g.fillStyle = "#5a4632";
-  g.fillRect(px + 14, bottomY - 34, 9, 1); g.fillRect(px + 73, bottomY - 34, 9, 1);
+  litWindow(g, px + 14, bottomY - 38, 9, 9, isLit, sh.litGlow);
+  litWindow(g, px + 73, bottomY - 38, 9, 9, isLit, sh.litGlow);
+  windowBox(g, px + 13, bottomY - 28, 11, sh);
+  windowBox(g, px + 72, bottomY - 28, 11, sh);
   g.fillStyle = "#dcba7e"; g.fillRect(px + 38, bottomY - 2, 20, 2); // step
+  if (sh.pumpkin) { pumpkin(g, px + 28, bottomY - 8); pumpkin(g, px + 62, bottomY - 8); }
+  if (sh.snow) {
+    snowCap(g, px + 10, bottomY - 83, 76, 3); // ridge snow
+    g.strokeStyle = "#eef2f6"; g.lineWidth = 3; // snow tracing the sloped eaves
+    g.beginPath();
+    g.moveTo(px + 2, bottomY - 51); g.lineTo(px + 11, bottomY - 80);
+    g.moveTo(px + 94, bottomY - 51); g.lineTo(px + 85, bottomY - 80);
+    g.stroke();
+    g.fillStyle = "#eef2f6"; g.fillRect(px + 38, bottomY - 2, 20, 1); // snow on the step
+  }
 }
 function drawWagon(g, px, py, count) {
   g.fillStyle = "#8a5a33"; g.fillRect(px - 8, py + 3, 16, 6);
@@ -2819,7 +2974,7 @@ function drawWorld() {
     ents.push({ y: (p.y + p.h) * TILE, fn: () => {
       if (p.kind === "worldhouse") { // art is 96x83, drawn x1.5; bottom on the block's south side
         ctx.save(); ctx.translate(p.x * TILE, (p.y + p.h) * TILE); ctx.scale(1.5, 1.5);
-        drawWorldHouseProp(ctx, 0, 0, p.roof);
+        drawWorldHouseProp(ctx, 0, 0, p.roof, hash2(p.x, p.y));
         ctx.restore();
         return;
       }
@@ -4226,8 +4381,9 @@ function drawIntroYard() {
     for (let tx = Math.floor(v.x0 / 16); tx <= Math.floor(v.x1 / 16); tx++)
       ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
   ctx.fillStyle = "#c9b083"; ctx.fillRect(v.x0, 216, v.x1 - v.x0, 14); // path
-  drawHouseProp(ctx, 26, 42);
-  drawBarnProp(ctx, 372, 36);
+  // the yard scenes are fall 2022 evenings at home: fall dressing, lights on
+  drawHouseProp(ctx, 26, 42, "fall", true);
+  drawBarnProp(ctx, 372, 36, "fall", true);
   ctx.fillStyle = "#8a5a33";
   for (let x = 150; x < 340; x += 14) ctx.fillRect(x, 120, 3, 10);
   ctx.fillRect(150, 123, 190, 2);

@@ -295,3 +295,76 @@ this pass's atlas scope. The pause-menu map colours (`=`
 
 **Files touched:** `game.js` only (atlas region). Render harness
 lives in `/tmp` (not committed). Nothing else touched.
+
+## Pass 6 — Houses and barn: start house, world houses, barn — Nov 29, 2026
+
+**What changed** (`game.js`, house/barn prop functions only):
+- New `SEASON_HOUSE` table: per-season {vine, vineDark, flower[3],
+  pumpkin, snow, smoke, litGlow, hay}. Summer is full bloom, no
+  smoke; spring is pastel bloom with light smoke; fall is amber
+  vines + mums with pumpkins and light smoke; winter is bare twigs,
+  snow-dusted boxes, smoke from every chimney, warmest window glow.
+  `TILE_COLORS` is untouched.
+- Props are drawn directly every frame (not atlas-cached), so the
+  season is read live (`seasonKey()` / `darkness()`) — a season
+  change re-dresses every building with no re-bake and no cache
+  key. New shared helpers: `litWindow` (pale glass by day, warm
+  core + glow halo at dusk/night, lit when `darkness() > 0.15`,
+  i.e. from ~18:25), `windowBox` (seasonal blooms, or snow +
+  evergreen sprigs in winter), `vine` (zigzag stem + leaf dots;
+  bare twigs in winter), `chimneySmoke` (3 rect puffs rising from
+  the chimney, fading as they climb, phased on `G.time`; density
+  0/0.5/1 by season, seed-gated in spring/fall so only some
+  chimneys smoke), `snowCap`, `pumpkin`.
+- Start house (`drawHouseProp`): shingled roof rows, brick chimney
+  with seasonal smoke, climbing vine on the left wall, doorstep
+  stone, flower boxes under both windows, fall pumpkins flanking
+  the door, winter snow on ridge/eaves/step.
+- Barn (`drawBarnProp`): wood-grain plank lines + staggered
+  vertical seams, shingled grey roof, hayloft door in the gable
+  (open with hay showing in summer, shut otherwise), vine, lantern
+  by the big door that glows at dusk, hay bales by the door in
+  summer, fall pumpkins, winter snow on ridge/eaves/doorstep.
+  No chimney on the barn — the lantern is its dusk light.
+- World houses (`drawWorldHouseProp`): shingle rows clipped to the
+  roof trapezoid, brick chimney on the ridge (pokes 8 art units
+  above the 96×83 art box, still inside the solid roof row),
+  seasonal smoke gated on a per-house seed (new optional 4th
+  param, `hash2(p.x, p.y)` from the drawWorld call site), vine,
+  flower boxes, fall pumpkins flanking the step, winter snow on
+  the ridge + strokes tracing the sloped eaves + snow on the step.
+- Cutscene yard (`drawIntroYard`) now passes `"fall", true`: the
+  yard scenes are fall 2022 evenings at home, so the house and
+  barn wear fall dressing with the lights on. The title diorama
+  takes the defaults (summer day at boot; it follows a loaded
+  endgame save's season/clock).
+- Footprints and collision are untouched: `propSolidRect`,
+  `structSolidAt`, `isSolidTile` have zero diff lines; every
+  addition sits inside the drawn art except translucent smoke
+  above the roofs.
+
+**Verification:** `node --check` passes. Rendered the REAL prop
+functions (extracted from game.js) in all four seasons, day +
+dusk — `/tmp/house-seasons.png` (harness `/tmp/render_houses.py`,
+`/tmp/shot_houses.js`): start house, two world houses (roof 0
+seed 3, roof 2 seed 7), and the barn, at in-world scale, each
+inside a red dashed outline of its original art box. The four
+seasons are clearly distinct (summer bloom + hay, fall pumpkins
++ amber, winter snow + smoke everywhere, spring pastel), windows
+glow at dusk in every season (warmest in winter), the barn
+lantern glows, smoke rises only where the season/seed says so
+(seed 7 stays smoke-free in spring/fall), and a t=400 vs t=1500
+strip confirms the smoke actually moves. One harness correction
+during verification: the world house is bottom-anchored, so the
+first render drew it one art-height too high with its roof
+clipped — the harness (not the game) was fixed and re-rendered;
+the game code was never at fault.
+
+**Files touched:** `game.js` only (prop region). Render harness
+lives in `/tmp` (not committed). Nothing else touched.
+
+**Notes for later passes:** the 16px `makeTile` branches
+(title/select backdrops only) are still summer-locked — outside
+this pass's scope. The pause-menu map colours are still
+summer-locked; pass 18 (HUD/register/map) is the place to catch
+them.
