@@ -3058,21 +3058,24 @@ function doWine() {
 }
 
 // ---------------- intro cutscene ----------------
-// Plays once per NEW GAME, between the title and character select:
-// the drive home, the idea, the seedlings, the scattering. A step
-// list of {scene, lines, minT}: dialogue advances on confirm like
-// normal dialogue; when a step's lines run out, the scene plays on
-// silently until minT, then the next step begins. B / Esc skips the
-// whole thing at any moment. All animation is a pure function of
-// the step clock, so nothing here can get stuck.
+// Plays once per NEW GAME, between the title and character select.
+// Daniel's rule: the novel itself, in the novel's own order — the
+// car ride home (May), why blueberries, starting small (fall
+// 2022), the sprouts, and then the game's own moving-day scatter.
+// A step list of {scene, lines, minT}: dialogue advances on confirm
+// like normal dialogue; when a step's lines run out, the scene
+// plays on silently until minT, then the next step begins. B / Esc
+// skips the whole thing at any moment. All animation is a pure
+// function of the step clock, so nothing here can get stuck.
 let INTRO_STEPS = null;
 function startIntro() {
   const T = TEXT.intro;
   INTRO_STEPS = [
-    { scene: "drive", lines: T.drive, minT: 5 },
-    { scene: "idea", lines: T.idea, minT: 5, card: "last", cardText: T.startsSmall },
-    { scene: "home", lines: T.home, minT: 8 },
-    { scene: "weeks", lines: T.weeks, minT: 3.5, card: "timed", cardText: T.weeksCard },
+    { scene: "drive", lines: T.ride, minT: 6 },
+    { scene: "idea", lines: T.talk, minT: 6 },
+    { scene: "why", lines: T.why, minT: 9 },
+    { scene: "seeds", lines: T.seeds, minT: 10 },
+    { scene: "sprouts", lines: T.sprouts, minT: 6 },
     { scene: "scatter", lines: T.scatter, minT: 8 },
     { scene: "map", lines: T.map, minT: 4.5 },
   ];
@@ -3227,6 +3230,194 @@ function drawIntroDrive(I, parked) {
     }
   }
 }
+// -- scene: why blueberries (evening at home; Frank thinks it through) --
+// The elimination plays inside one big thought bubble over Frank:
+// grapes and the bleach bottle, the blackberry lattices, the
+// raspberry weed, and at last the blueberry bush and its pruning.
+function drawIntroWhy(I) {
+  drawIntroYard();
+  drawWalkChar(ctx, "constance", 128, 242, 22, "right", false, 0);
+  drawWalkChar(ctx, "frank", 182, 254, 22, "down", false, 0);
+  // the trail up to the thought
+  ctx.fillStyle = "rgba(248,248,240,0.85)";
+  ctx.beginPath(); ctx.arc(202, 208, 3.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(224, 182, 5.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(252, 152, 8, 0, 7); ctx.fill();
+  const bx = 316, by = 100; // bubble centre
+  ctx.fillStyle = "rgba(248,248,240,0.94)";
+  ctx.beginPath(); ctx.ellipse(bx, by, 108, 62, 0, 0, 7); ctx.fill();
+  const line = I.line;
+  if (line <= 2) { // grapes: a trellis, and the bleach dip
+    ctx.strokeStyle = "#5d3a1e"; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(bx - 62, by + 34); ctx.lineTo(bx - 62, by - 26);
+    ctx.moveTo(bx - 8, by + 34); ctx.lineTo(bx - 8, by - 26);
+    ctx.moveTo(bx - 70, by - 18); ctx.lineTo(bx, by - 18);
+    ctx.stroke();
+    ctx.fillStyle = "#2f7d33";
+    for (const [ox, oy] of [[-58, -24], [-38, -30], [-18, -24], [-48, -12], [-28, -12]]) {
+      ctx.beginPath(); ctx.arc(bx + ox, by + oy, 9, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = "#5b2d8e";
+    for (const [ox, oy] of [[-44, -2], [-34, 4], [-50, 8]]) {
+      ctx.beginPath(); ctx.arc(bx + ox, by + oy, 3.4, 0, 7); ctx.fill();
+    }
+    // the bleach bottle, and a shoe that must be dipped
+    ctx.fillStyle = "#eef1f3"; ctx.fillRect(bx + 26, by - 6, 15, 24);
+    ctx.fillStyle = "#2b6cb0"; ctx.fillRect(bx + 26, by + 2, 15, 7);
+    ctx.fillStyle = "#7ec8f2";
+    ctx.beginPath(); ctx.arc(bx + 33, by - 13, 3.6, 0, 7); ctx.fill();
+    ctx.fillRect(bx + 32, by - 10, 2, 4);
+    ctx.fillStyle = "#6f4a26";
+    ctx.fillRect(bx + 20, by + 24, 26, 7); ctx.fillRect(bx + 40, by + 19, 6, 6); // the shoe
+  } else if (line === 3) { // blackberries: the adjustable metal lattices
+    ctx.strokeStyle = "#8f959c"; ctx.lineWidth = 2;
+    ctx.strokeRect(bx - 58, by - 30, 116, 62);
+    ctx.beginPath();
+    for (let k = 1; k < 5; k++) { ctx.moveTo(bx - 58 + k * 23, by - 30); ctx.lineTo(bx - 58 + k * 23, by + 32); }
+    for (let k = 1; k < 3; k++) { ctx.moveTo(bx - 58, by - 30 + k * 21); ctx.lineTo(bx + 58, by - 30 + k * 21); }
+    ctx.moveTo(bx - 58, by + 32); ctx.lineTo(bx + 58, by - 30);
+    ctx.moveTo(bx - 58, by - 30); ctx.lineTo(bx + 58, by + 32);
+    ctx.stroke();
+    ctx.fillStyle = "#26221e";
+    for (const [ox, oy] of [[-40, -12], [-12, 8], [18, -18], [40, 14], [2, 22]]) {
+      ctx.beginPath(); ctx.arc(bx + ox, by + oy, 3.6, 0, 7); ctx.fill();
+    }
+  } else if (line === 4) { // raspberries: suspiciously similar to a weed
+    ctx.strokeStyle = "#3e7d33"; ctx.lineWidth = 2;
+    const rng = mulberry32(77);
+    ctx.beginPath();
+    for (let k = 0; k < 14; k++) {
+      const x0 = bx - 52 + rng() * 104, bend = (rng() - 0.5) * 36;
+      ctx.moveTo(x0, by + 34);
+      ctx.quadraticCurveTo(x0 + bend, by + 4, x0 + bend * 1.6, by - 22 - rng() * 12);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#c03a5a";
+    for (const [ox, oy] of [[-34, -8], [6, -20], [30, 2], [-8, 12], [44, -14]]) {
+      ctx.beginPath(); ctx.arc(bx + ox, by + oy, 3.2, 0, 7); ctx.fill();
+    }
+  } else { // blueberries: the bush, its canes, and the heavy hand
+    ctx.strokeStyle = "#7a4a26"; ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const fx = (k - 3.5) * 9;
+      ctx.moveTo(bx - 20, by + 36);
+      ctx.quadraticCurveTo(bx - 20 + fx * 0.5, by + 8, bx - 20 + fx, by - 16 - Math.abs(3.5 - k) * -2);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#2f7d33";
+    for (const [ox, oy, r] of [[-44, -18, 13], [-22, -26, 15], [2, -22, 13], [-34, -4, 11], [-10, -8, 12]]) {
+      ctx.beginPath(); ctx.arc(bx + ox, by + oy, r, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = "#4a3a8e";
+    for (const [ox, oy] of [[-40, -14], [-24, -22], [-6, -16], [-30, -2], [-14, -6]]) {
+      ctx.beginPath(); ctx.arc(bx + ox, by + oy, 3.4, 0, 7); ctx.fill();
+      ctx.fillStyle = "#8f7fe0";
+      ctx.beginPath(); ctx.arc(bx + ox - 1, by + oy - 1, 1.2, 0, 7); ctx.fill();
+      ctx.fillStyle = "#4a3a8e";
+    }
+    // the shears, open at the bush's right
+    ctx.strokeStyle = "#5a6068"; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bx + 38, by + 2); ctx.lineTo(bx + 66, by - 14);
+    ctx.moveTo(bx + 38, by + 2); ctx.lineTo(bx + 68, by + 12);
+    ctx.stroke();
+    ctx.strokeStyle = "#8a3b2a"; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(bx + 33, by - 2, 5, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(bx + 33, by + 7, 5, 0, 7); ctx.stroke();
+    if (line >= 8) { // a cut cane, lying where it fell
+      ctx.strokeStyle = "#7a4a26"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(bx + 8, by + 34); ctx.lineTo(bx + 34, by + 28); ctx.stroke();
+    }
+  }
+}
+// -- scene: starting small / sprouts (the dining room) --
+// A refrigerator for the cold-stratified seeds, and the china
+// cabinet the tray lived on top of. In the sprouts step the tray
+// comes down to a low table, green, and gets its watering.
+function drawIntroSeeds(I, sprouted) {
+  const v = stageView();
+  const t = I.t;
+  ctx.fillStyle = "#7a4a34"; ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, 206 - v.y0); // wall
+  ctx.fillStyle = "#5d3a24"; ctx.fillRect(v.x0, 206, v.x1 - v.x0, 46); // wainscot
+  ctx.fillStyle = "#8a5a33"; ctx.fillRect(v.x0, 252, v.x1 - v.x0, v.y1 - 252); // floor
+  ctx.fillStyle = "rgba(60,36,18,0.35)";
+  for (let y = 266; y < v.y1; y += 14) ctx.fillRect(v.x0, y, v.x1 - v.x0, 1.5);
+  // a window, winter light
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(148, 52, 66, 92);
+  ctx.fillStyle = "#cfe0e8"; ctx.fillRect(152, 56, 58, 84);
+  ctx.fillStyle = "#e8f0f2"; ctx.fillRect(152, 56, 58, 30);
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(178, 56, 4, 84); ctx.fillRect(152, 96, 58, 4);
+  // the refrigerator
+  ctx.fillStyle = "#dde2e5"; ctx.fillRect(36, 84, 68, 168);
+  ctx.fillStyle = "#c3c9cd"; ctx.fillRect(36, 118, 68, 3);
+  ctx.fillStyle = "#8f959c"; ctx.fillRect(96, 96, 4, 14); ctx.fillRect(96, 128, 4, 26);
+  ctx.fillStyle = "#e8c832"; ctx.fillRect(48, 138, 7, 7); // a magnet, and a note
+  ctx.fillStyle = "#f6f0fa"; ctx.fillRect(58, 136, 16, 20);
+  // the china cabinet
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(316, 56, 136, 196);
+  ctx.fillStyle = "#93aeb2"; ctx.fillRect(326, 76, 52, 76); ctx.fillRect(390, 76, 52, 76);
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(326, 160, 116, 6); ctx.fillRect(326, 196, 116, 6);
+  ctx.fillStyle = "#f2ead8"; // plates behind the glass
+  for (const [px, py, r] of [[344, 100, 11], [362, 100, 11], [406, 100, 11], [424, 100, 11], [352, 132, 9], [416, 132, 9]]) {
+    ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(326, 166, 116, 28); // drawers
+  // the tray on top of the cabinet: peat pellets, then green
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(340, 46, 88, 10);
+  ctx.fillStyle = "#4a3220";
+  for (let k = 0; k < 6; k++) ctx.fillRect(346 + k * 14, 49, 9, 5);
+  if (sprouted) {
+    ctx.fillStyle = "#4c8a3a";
+    for (let k = 0; k < 6; k++) {
+      const sx = 350 + k * 14;
+      ctx.fillRect(sx, 42, 2, 5); ctx.fillRect(sx - 2, 41, 6, 2.5);
+    }
+  } else {
+    ctx.fillStyle = "#d8c9a0"; // the seeds themselves, barely
+    for (let k = 0; k < 6; k++) ctx.fillRect(349 + k * 14, 50, 2, 2);
+  }
+  if (!sprouted) {
+    // Frank carries the folded towel from fridge to cabinet, then works there
+    introWalkTo("frank", 128, 252, 292, 252, t, 0.8, 4.6, 22);
+    if (I.line <= 1) { // the folded, damp paper towel, cinnamon and all
+      const fx = lerp(128, 292, seg(t, 0.8, 4.6));
+      ctx.fillStyle = "#f6f0fa"; ctx.fillRect(fx + 9, 234, 13, 9);
+      ctx.fillStyle = "#a85f32";
+      ctx.fillRect(fx + 12, 237, 2, 2); ctx.fillRect(fx + 17, 240, 2, 2); ctx.fillRect(fx + 14, 242, 2, 2);
+    }
+    drawWalkChar(ctx, "constance", 196, 266, 22, "right", false, 0);
+    const st = INTRO_STEPS[I.step];
+    if (I.line >= st.lines.length - 2) // Jeremiah, for the neighbours
+      drawWalkChar(ctx, "jeremiah", 240, 272, 20, "right", false, 0);
+    return;
+  }
+  // sprouts: a tray down on the low table, and Frank tending it
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(246, 240, 92, 6);
+  ctx.fillRect(252, 246, 5, 12); ctx.fillRect(327, 246, 5, 12);
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(252, 230, 80, 10);
+  ctx.fillStyle = "#4c8a3a";
+  for (let k = 0; k < 5; k++) { // two small leaves on a stem, each one
+    const sx = 262 + k * 15;
+    ctx.fillRect(sx, 222, 2, 8);
+    ctx.fillRect(sx - 3, 220, 5, 3); ctx.fillRect(sx + 1, 220, 5, 3);
+  }
+  drawWalkChar(ctx, "constance", 368, 252, 22, "left", false, 0);
+  drawWalkChar(ctx, "alvin", 168, 268, 26, "right", false, 0);
+  if (I.line >= 2) { // the watering: gentle, and often
+    drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0);
+    ctx.fillStyle = "#8f959c";
+    ctx.fillRect(238, 230, 10, 7); ctx.fillRect(246, 233, 9, 2);
+    ctx.fillStyle = "#7ec8f2";
+    for (let i = 0; i < 9; i++) {
+      const ph = (t * 1.4 + i * 0.37) % 1;
+      ctx.fillRect(254 + ph * 13, 235 + ph * ph * 9, 2, 2);
+    }
+  } else {
+    drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0);
+  }
+}
 // -- scene 3/4 backdrop: the yard at home (title diorama, no wanderers) --
 function drawIntroYard() {
   const v = stageView();
@@ -3240,23 +3431,6 @@ function drawIntroYard() {
   for (let x = 150; x < 340; x += 14) ctx.fillRect(x, 120, 3, 10);
   ctx.fillRect(150, 123, 190, 2);
 }
-function drawIntroTrays(sprouted) {
-  for (let i = 0; i < 3; i++) {
-    const x = 292 + i * 34, y = 236;
-    ctx.fillStyle = "#6f4a26"; ctx.fillRect(x, y, 28, 10);
-    ctx.fillStyle = "#4a3220"; ctx.fillRect(x + 2, y + 2, 24, 4); // soil
-    if (sprouted) {
-      ctx.fillStyle = "#4c8a3a";
-      for (let k = 0; k < 4; k++) {
-        const sx = x + 5 + k * 6;
-        ctx.fillRect(sx, y - 3, 2, 4); ctx.fillRect(sx - 1, y - 4, 4, 2);
-      }
-    } else {
-      ctx.fillStyle = "#d8c9a0";
-      for (let k = 0; k < 4; k++) ctx.fillRect(x + 5 + k * 6, y + 3, 2, 2); // seeds
-    }
-  }
-}
 function introWalkTo(key, x0, y0, x1, y1, t, t0, t1, wpx) {
   const p = seg(t, t0, t1);
   const x = lerp(x0, x1, p), y = lerp(y0, y1, p);
@@ -3266,35 +3440,7 @@ function introWalkTo(key, x0, y0, x1, y1, t, t0, t1, wpx) {
   drawWalkChar(ctx, key, x, y, wpx, moving ? dir : "down", moving,
     Math.hypot(x1 - x0, y1 - y0) * p);
 }
-function drawIntroHome(I, sprouted) {
-  const t = I.t;
-  drawIntroYard();
-  drawIntroTrays(sprouted);
-  if (sprouted) { // weeks later: just the two of them, admiring green
-    drawWalkChar(ctx, "frank", 272, 248, 22, "down", false, 0);
-    drawWalkChar(ctx, "constance", 306, 234, 22, "down", false, 0);
-    drawWalkChar(ctx, "alvin", 240, 262, 26, "down", false, 0);
-    return;
-  }
-  introWalkTo("constance", 128, 158, 306, 234, t, 1.2, 3.8, 22);
-  introWalkTo("zoey", 505, 256, 356, 254, t, 2.6, 4.8, 20);
-  introWalkTo("lily", 525, 266, 384, 262, t, 3.1, 5.4, 18);
-  drawWalkChar(ctx, "alvin", 240, 262, 26, "down", false, 0);
-  const watering = I.line >= 3; // on the watering line, Frank waters
-  if (watering) {
-    drawWalkChar(ctx, "frank", 272, 248, 22, "right", false, 0);
-    ctx.fillStyle = "#8f959c"; // the can, tipped at his hand
-    ctx.fillRect(284, 224, 10, 7); ctx.fillRect(292, 227, 9, 2);
-    ctx.fillStyle = "#7ec8f2"; // an arc of drops onto the first tray
-    for (let i = 0; i < 9; i++) {
-      const ph = (t * 1.4 + i * 0.37) % 1;
-      ctx.fillRect(300 + ph * 13, 229 + ph * ph * 11, 2, 2);
-    }
-  } else {
-    introWalkTo("frank", 100, 158, 272, 248, t, 0.5, 3.2, 22);
-  }
-}
-// -- scene 4: the scatter --
+// -- scene: the scatter --
 function drawIntroScatter(I) {
   const t = I.t;
   drawIntroYard();
@@ -3425,8 +3571,9 @@ function drawIntro() {
   const st = INTRO_STEPS[I.step];
   if (st.scene === "drive") drawIntroDrive(I, false);
   else if (st.scene === "idea") drawIntroDrive(I, true);
-  else if (st.scene === "home") drawIntroHome(I, false);
-  else if (st.scene === "weeks") drawIntroHome(I, true);
+  else if (st.scene === "why") drawIntroWhy(I);
+  else if (st.scene === "seeds") drawIntroSeeds(I, false);
+  else if (st.scene === "sprouts") drawIntroSeeds(I, true);
   else if (st.scene === "scatter") drawIntroScatter(I);
   else if (st.scene === "map") drawIntroMap(I.t);
   if (st.cardText && st.card === "last" && I.line === st.lines.length - 1) drawIntroCard(st.cardText);
