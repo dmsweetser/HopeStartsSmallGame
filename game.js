@@ -61,7 +61,7 @@ Object.keys(TEXT.items)
 // ---------------- input ----------------
 const Input = {
   held: {}, pressed: {},
-  touchVec: { x: 0, y: 0 }, touchA: false, touchB: false,
+  touchA: false, touchB: false,
   touchAPressed: false, touchBPressed: false,
   padPrev: {},
   init: function () {
@@ -76,28 +76,35 @@ const Input = {
     window.addEventListener("keydown", dn);
     window.addEventListener("keyup", up);
     window.addEventListener("pointerdown", () => Music.unlock(), { passive: true });
-    // touch controls
-    const isTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
-    if (isTouch) document.getElementById("touch").classList.remove("hidden");
-    const stick = document.getElementById("stick"), nub = document.getElementById("sticknub");
-    let stickId = null;
-    const setVec = e => {
-      const r = stick.getBoundingClientRect();
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
-      const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-      this.touchVec = { x: dx, y: dy };
-      nub.style.left = (32 + dx * 26) + "px"; nub.style.top = (32 + dy * 26) + "px";
+    // handheld deck controls (always visible): the D-pad feeds the
+    // same held/pressed state as the arrow keys, so every menu and
+    // the overworld read it exactly like the keyboard. Multi-touch
+    // works because each button tracks its own pointer events.
+    const bindDir = (id, key) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const on = e => {
+        e.preventDefault(); Music.unlock();
+        if (!this.held[key]) this.pressed[key] = true;
+        this.held[key] = true; el.classList.add("on");
+      };
+      const off = () => { this.held[key] = false; el.classList.remove("on"); };
+      el.addEventListener("pointerdown", on);
+      el.addEventListener("pointerup", off);
+      el.addEventListener("pointercancel", off);
+      el.addEventListener("pointerleave", off);
+      el.addEventListener("contextmenu", e => e.preventDefault());
     };
-    stick.addEventListener("pointerdown", e => { stickId = e.pointerId; stick.setPointerCapture(stickId); setVec(e); });
-    stick.addEventListener("pointermove", e => { if (e.pointerId === stickId) setVec(e); });
-    const endStick = () => { stickId = null; this.touchVec = { x: 0, y: 0 }; nub.style.left = "32px"; nub.style.top = "32px"; };
-    stick.addEventListener("pointerup", endStick); stick.addEventListener("pointercancel", endStick);
+    bindDir("dup", "arrowup"); bindDir("ddown", "arrowdown");
+    bindDir("dleft", "arrowleft"); bindDir("dright", "arrowright");
     const bindBtn = (id, set) => {
       const el = document.getElementById(id);
-      el.addEventListener("pointerdown", e => { e.preventDefault(); set(true); });
-      el.addEventListener("pointerup", () => set(false));
-      el.addEventListener("pointercancel", () => set(false));
+      el.addEventListener("pointerdown", e => { e.preventDefault(); Music.unlock(); el.classList.add("on"); set(true); });
+      const off = () => { el.classList.remove("on"); set(false); };
+      el.addEventListener("pointerup", off);
+      el.addEventListener("pointercancel", off);
+      el.addEventListener("pointerleave", off);
+      el.addEventListener("contextmenu", e => e.preventDefault());
     };
     bindBtn("btna", v => { if (v && !this.touchA) this.touchAPressed = true; this.touchA = v; });
     bindBtn("btnb", v => { if (v && !this.touchB) this.touchBPressed = true; this.touchB = v; });
@@ -129,7 +136,6 @@ const Input = {
       if (gp.buttons[12] && gp.buttons[12].pressed) y -= 1;
       if (gp.buttons[13] && gp.buttons[13].pressed) y += 1;
     }
-    x += this.touchVec.x; y += this.touchVec.y;
     const m = Math.hypot(x, y);
     if (m > 1) { x /= m; y /= m; }
     return { x: x, y: y };
@@ -317,20 +323,54 @@ function drawAlvinSprite(g, px, py, frame, flip, sc) {
   g.restore();
 }
 
+// ---------------- cast-sheet characters ----------------
+// Daniel's ruling: the characters you walk around with ARE the
+// cast-sheet characters from the select menu — the sliced PNGs,
+// not the code-drawn figures. Feet-anchored; a gentle bob and a
+// subtle step tilt/squash while moving; flipped when facing left.
+// (The code-drawn figures remain only as a pre-load fallback.)
+function castImg(key) {
+  const im = IMG.cast[key];
+  return (im && im.complete && im.naturalWidth > 0) ? im : null;
+}
+function drawCastChar(g, key, cx, feetY, widthPx, opts) {
+  opts = opts || {};
+  const im = castImg(key);
+  const bob = opts.bob || 0;
+  if (!im) {
+    if (key === "alvin") { drawAlvinSprite(g, cx, feetY - 9 * (widthPx / 24) + bob, 0, opts.flip, widthPx / 24); return; }
+    const spr = CHAR_SPRITES[key] && CHAR_SPRITES[key][opts.moving ? 1 : 0];
+    if (spr) {
+      const sc = widthPx / (spr.width * 2);
+      g.save(); g.translate(cx, feetY + bob); if (opts.flip) g.scale(-1, 1);
+      g.drawImage(spr, -spr.width * sc, -spr.height * sc * 2, spr.width * sc * 2, spr.height * sc * 2);
+      g.restore();
+    }
+    return;
+  }
+  const w = widthPx, h = w * im.naturalHeight / im.naturalWidth;
+  g.save();
+  g.translate(cx, feetY + bob);
+  if (opts.tilt) g.rotate(opts.tilt);
+  g.scale(opts.flip ? -1 : 1, opts.squash || 1);
+  g.drawImage(im, -w / 2, -h, w, h);
+  g.restore();
+}
+
 // ---------------- procedural tiles ----------------
 const TILE_COLORS = {
-  ".": ["#5da244", "#4c8a38", "#6fb457"],
-  "F": ["#8a5a33", "#6f4525", "#6fbf4a"],
-  "M": ["#69b34c", "#589c3e", "#7fbf60"],
-  "R": ["#7fae56", "#6d9a48", "#93bb6c"],
-  "C": ["#9aa0a4", "#868c90", "#b0b6ba"],
-  "W": ["#3e7d33", "#2f6126", "#4c8a3a"],
-  "S": ["#7a9a4a", "#68853c", "#b3a05e"],
-  "O": ["#5da244", "#4c8a38", "#356b2a"],
-  "~": ["#3f6fd8", "#3560bd", "#6f97e8"],
-  "=": ["#b8b0a0", "#a29a89", "#c6bfae"],
-  "-": ["#c9b083", "#b39a6d", "#d6c096"],
-  "T": ["#7a5230", "#66401f", "#8a5f36"],
+  ".": ["#63b245", "#4a8f33", "#8bd166"],
+  "F": ["#8a5a33", "#5d3a1e", "#79d24e"],
+  "M": ["#74c253", "#57a03a", "#95d977"],
+  "R": ["#84b45e", "#6da34a", "#a3cc7e"],
+  "C": ["#a8adb2", "#8b9096", "#c2c8cc"],
+  "W": ["#3e7d33", "#2a5c22", "#5aa244"],
+  "S": ["#84a64e", "#6b8c3e", "#bdb06a"],
+  "O": ["#63b245", "#4a8f33", "#356b2a"],
+  "~": ["#3574e0", "#2a56c4", "#9cc4ff"],
+  "=": ["#d3c2a0", "#a89372", "#e6dabc"],
+  "-": ["#dcba7e", "#bd9757", "#eed49e"],
+  "T": ["#7d5633", "#654222", "#96683d"],
 };
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
@@ -393,6 +433,7 @@ function tileCanvas32(ch, x, y, wframe) {
   const variant = hash2(x, y) % 4;
   let mask = 0, feat = 0;
   if (ch === "~") mask = neighborMask(x, y, c => c !== "~");
+  else if (ch === "=" || ch === "-") mask = neighborMask(x, y, c => c !== ch); // edge lines vs other terrain
   else if (ch === "R") {
     mask = neighborMask(x, y, c => c === "=");
     feat = hash2(x + 31, y + 17) % 5 === 0 ? 1 : 0;
@@ -438,9 +479,13 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       flowers(8, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
     }
   }
-  if (ch === ".") { // grass: tufts, blades, tiny flowers, pebbles
+  if (ch === ".") { // grass: three-tone — bright blades, dark tuft shadows
     R(0, 0, 32, 32, base);
-    blades(16, 2, [dark, light]);
+    for (let i = 0; i < 4; i++) { // tuft shadow clusters
+      const x = (rng() * 27) | 0, y = (rng() * 27) | 0;
+      R(x, y, 3, 2, dark); R(x, y + 2, 2, 1, dark); R(x + 3, y + 1, 1, 1, dark);
+    }
+    blades(16, 2, [light, light, dark]);
     for (let i = 0; i < 5; i++) {
       const x = 2 + ((rng() * 27) | 0), y = 4 + ((rng() * 25) | 0);
       R(x, y, 1, 3, dark); R(x + 2, y, 1, 3, dark); R(x + 1, y - 1, 1, 4, light);
@@ -453,35 +498,40 @@ function makeTile32(ch, variant, wframe, mask, feat) {
     scatterProp();
   } else if (ch === "M") { // meadow: dense tall grass + more flowers
     R(0, 0, 32, 32, base);
-    blades(34, 4, [dark, light, "#589c3e"]);
+    for (let i = 0; i < 3; i++) {
+      const x = (rng() * 27) | 0, y = (rng() * 27) | 0;
+      R(x, y, 3, 2, dark); R(x, y + 2, 2, 1, dark);
+    }
+    blades(34, 4, [dark, light, "#57a03a"]);
     g.fillStyle = "#d8c98a";
     for (let i = 0; i < 5; i++) g.fillRect((rng() * 30) | 0, (rng() * 28) | 0, 2, 2);
     flowers(4 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
     scatterProp();
-  } else if (ch === "W") { // wood: dense canopy cover, trunk hint below
-    R(0, 0, 32, 32, "#2f6126");
+  } else if (ch === "W") { // wood: dense canopy — dark outline, bright cap
+    R(0, 0, 32, 32, "#285a20");
     R(15, 24, 3, 8, "#6f4a26"); R(15, 24, 1, 8, "#573a1e");
     const blobs = [[8, 9], [23, 7], [10, 23], [25, 24], [17, 15]];
     for (const b of blobs) {
       const r = 9 + ((rng() * 4) | 0);
-      g.fillStyle = "#2f6126"; g.beginPath(); g.arc(b[0], b[1], r, 0, 7); g.fill();
-      g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(b[0], b[1], r - 2, 0, 7); g.fill();
-      g.fillStyle = "#4c8a3a"; g.beginPath(); g.arc(b[0] - 1, b[1] - 1, Math.max(2, r - 5), 0, 7); g.fill();
-      g.fillStyle = "#67a84e"; g.beginPath(); g.arc(b[0] - 3, b[1] - 3, 3, 0, 7); g.fill();
+      g.fillStyle = "#1c4718"; g.beginPath(); g.arc(b[0], b[1], r, 0, 7); g.fill();
+      g.fillStyle = "#2f6126"; g.beginPath(); g.arc(b[0], b[1], r - 1, 0, 7); g.fill();
+      g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(b[0], b[1], r - 3, 0, 7); g.fill();
+      g.fillStyle = "#57a047"; g.beginPath(); g.arc(b[0] - 1, b[1] - 1, Math.max(2, r - 5), 0, 7); g.fill();
+      g.fillStyle = "#83cc62"; g.beginPath(); g.arc(b[0] - 3, b[1] - 3, 3, 0, 7); g.fill();
     }
-    g.fillStyle = "#7fbf60";
+    g.fillStyle = "#95d977";
     for (let i = 0; i < 6; i++) g.fillRect((rng() * 30) | 0, (rng() * 30) | 0, 2, 1);
-  } else if (ch === "F") { // farmland: furrow rows, crop dots on some variants
+  } else if (ch === "F") { // farmland: high-contrast furrow rows, crop dots
     R(0, 0, 32, 32, base);
-    for (let y = 2; y < 32; y += 6) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, "#a06a3d"); }
+    for (let y = 2; y < 32; y += 6) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, "#c08b4e"); }
     if (variant <= 1) {
       for (let y = 5; y < 32; y += 6) for (let x = 2; x < 32; x += 6) {
         const jx = x + ((rng() * 3) | 0) - 1;
-        R(jx, y, 2, 2, "#6fbf4a"); R(jx, y - 1, 1, 1, "#8fd45e");
+        R(jx, y, 2, 2, "#79d24e"); R(jx, y - 1, 1, 1, "#a5e878");
       }
     } else if (variant === 2) {
       for (let y = 4; y < 32; y += 6) for (let x = 3; x < 32; x += 7) {
-        R(x, y, 1, 3, "#6fbf4a"); R(x + 1, y + 1, 1, 2, "#589c3e");
+        R(x, y, 1, 3, "#79d24e"); R(x + 1, y + 1, 1, 2, "#57a03a");
       }
     } else {
       for (let i = 0; i < 7; i++) R((rng() * 29) | 0, (rng() * 29) | 0, 3, 2, dark);
@@ -494,18 +544,22 @@ function makeTile32(ch, variant, wframe, mask, feat) {
     for (const s of spots) {
       const x = s[0] + (variant % 2 && s[1] === 24 ? -3 : 0), y = s[1];
       R(x - 1, y + 2, 2, 4, "#6f4a26");
+      g.fillStyle = "#285a20"; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill();
       g.fillStyle = "#356b2a"; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
-      g.fillStyle = "#4c8a3a"; g.beginPath(); g.arc(x - 1, y - 1, 4, 0, 7); g.fill();
+      g.fillStyle = "#57a047"; g.beginPath(); g.arc(x - 1, y - 1, 4, 0, 7); g.fill();
+      g.fillStyle = "#83cc62"; g.beginPath(); g.arc(x - 2, y - 2, 2, 0, 7); g.fill();
       R(x - 3, y - 2, 2, 2, "#4a3a8e"); R(x + 2, y + 1, 2, 2, "#4a3a8e"); R(x, y + 3, 2, 2, "#4a3a8e");
       R(x - 3, y - 2, 1, 1, "#6a55c9"); R(x + 2, y + 1, 1, 1, "#6a55c9");
     }
   } else if (ch === "S") { // scrub: bush blobs with twig strokes
     R(0, 0, 32, 32, base);
-    blades(8, 3, ["#b3a05e", dark]);
+    blades(8, 3, ["#bdb06a", dark]);
     const blobs = [[10, 12], [22, 18], [14, 25]];
     for (const b of blobs) {
+      g.fillStyle = "#55702e"; g.beginPath(); g.arc(b[0], b[1], 8, 0, 7); g.fill();
       g.fillStyle = dark; g.beginPath(); g.arc(b[0], b[1], 7, 0, 7); g.fill();
-      g.fillStyle = "#86a854"; g.beginPath(); g.arc(b[0] - 1, b[1] - 2, 5, 0, 7); g.fill();
+      g.fillStyle = "#93b95e"; g.beginPath(); g.arc(b[0] - 1, b[1] - 2, 5, 0, 7); g.fill();
+      g.fillStyle = "#b5d97e"; g.beginPath(); g.arc(b[0] - 2, b[1] - 3, 2, 0, 7); g.fill();
     }
     g.strokeStyle = "#6f4a26"; g.lineWidth = 1;
     for (let i = 0; i < 4; i++) {
@@ -514,19 +568,22 @@ function makeTile32(ch, variant, wframe, mask, feat) {
     }
   } else if (ch === "R") { // residential: lawn, hedges, driveways, the odd house
     R(0, 0, 32, 32, base);
-    for (let x = 0; x < 32; x += 8) if ((x / 8) % 2 === 0) R(x, 0, 8, 32, "#86b45e");
+    for (let x = 0; x < 32; x += 8) if ((x / 8) % 2 === 0) R(x, 0, 8, 32, "#95c66e");
     blades(8, 2, [dark, light]);
     if (mask & 1) R(21, 0, 7, 12, "#9aa0a4");
     if (mask & 2) R(20, 21, 12, 7, "#9aa0a4");
     if (mask & 4) R(21, 20, 7, 12, "#9aa0a4");
     if (mask & 8) R(0, 21, 12, 7, "#9aa0a4");
-    if (feat === 1) { // a small house with a roof
-      R(5, 10, 22, 3, "rgba(40,50,35,0.25)");
-      R(6, 12, 20, 12, "#e8dcc0");
-      R(4, 5, 24, 8, "#8a4a2e"); R(4, 5, 24, 2, "#6f3520"); R(6, 7, 20, 2, "#a05a38");
+    if (feat === 1) { // a small house: ground shadow, clean outlines
+      R(3, 24, 26, 4, "rgba(30,45,25,0.28)"); R(5, 28, 22, 2, "rgba(30,45,25,0.18)");
+      R(6, 12, 20, 12, "#f0e4c8");
+      R(4, 5, 24, 8, "#9c5133"); R(4, 5, 24, 2, "#74381f"); R(6, 7, 20, 2, "#b26640");
+      g.strokeStyle = "#5a4632"; g.lineWidth = 1;
+      g.strokeRect(6.5, 12.5, 19, 11); g.strokeRect(4.5, 5.5, 23, 7);
       R(14, 17, 5, 7, "#6f3520");
       R(8, 15, 4, 4, "#ffe9a0"); R(21, 15, 4, 4, "#ffe9a0");
-      R(12, 24, 8, 2, "#c9b083");
+      R(8, 15, 4, 1, "#5a4632"); R(21, 15, 4, 1, "#5a4632");
+      R(12, 24, 8, 2, "#dcba7e");
     } else {
       R(2, 2, 12, 3, dark); R(18, 27, 11, 3, dark);
       if (variant === 2) flowers(2, ["#e88bb0", "#f2ead8"]);
@@ -537,7 +594,8 @@ function makeTile32(ch, variant, wframe, mask, feat) {
     for (let i = 0; i < 5; i++) R((rng() * 28) | 0, (rng() * 28) | 0, 3, 2, dark);
     if (feat === 1) {
       R(4, 7, 24, 3, "rgba(40,44,48,0.3)");
-      R(4, 6, 24, 20, "#b0b6ba"); R(4, 6, 24, 3, "#868c90");
+      R(4, 6, 24, 20, "#bcc2c6"); R(4, 6, 24, 3, "#8b9096");
+      g.strokeStyle = "#5a6066"; g.lineWidth = 1; g.strokeRect(4.5, 6.5, 23, 19);
       R(7, 13, 5, 5, "#5a6a72"); R(20, 13, 5, 5, "#5a6a72");
       R(14, 19, 4, 7, "#4a4a55");
     } else {
@@ -545,21 +603,24 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       for (let x = 4; x < 30; x += 8) { g.fillRect(x, 4, 1, 9); g.fillRect(x, 20, 1, 9); }
       if (variant === 3) R(24, 3, 6, 5, "#4c6a4a");
     }
-  } else if (ch === "~") { // water: shimmer, deep away from shore, sand+foam edges
+  } else if (ch === "~") { // water: rich blue, white sparkles, sand+foam shores
     const deep = mask === 0;
-    R(0, 0, 32, 32, deep ? "#3560bd" : base);
+    R(0, 0, 32, 32, deep ? "#2a56c4" : base);
     const off = (wframe || 0) * 4;
-    g.fillStyle = deep ? "#3f6fd8" : light;
+    g.fillStyle = deep ? "#3574e0" : light;
     g.fillRect((3 + off) % 26, 6, 6, 1); g.fillRect((14 + off) % 24, 15, 5, 1); g.fillRect((6 + off) % 26, 25, 6, 1);
-    if (mask & 1) { R(0, 0, 32, 3, "#d6c096"); R(0, 3, 32, 1, "#eef4ff"); }
-    if (mask & 4) { R(0, 29, 32, 3, "#d6c096"); R(0, 28, 32, 1, "#eef4ff"); }
-    if (mask & 8) { R(0, 0, 3, 32, "#d6c096"); R(3, 0, 1, 32, "#eef4ff"); }
-    if (mask & 2) { R(29, 0, 3, 32, "#d6c096"); R(28, 0, 1, 32, "#eef4ff"); }
+    g.fillStyle = "#ffffff"; // sparkle flecks
+    g.fillRect((5 + off * 2) % 27, 10, 2, 1); g.fillRect((19 + off) % 27, 21, 2, 1);
+    g.fillRect((12 + off) % 28, 28, 1, 1); g.fillRect((24 + off * 2) % 28, 4, 1, 1);
+    if (mask & 1) { R(0, 0, 32, 3, "#ecd9a0"); R(0, 3, 32, 1, "#ffffff"); }
+    if (mask & 4) { R(0, 29, 32, 3, "#ecd9a0"); R(0, 28, 32, 1, "#ffffff"); }
+    if (mask & 8) { R(0, 0, 3, 32, "#ecd9a0"); R(3, 0, 1, 32, "#ffffff"); }
+    if (mask & 2) { R(29, 0, 3, 32, "#ecd9a0"); R(28, 0, 1, 32, "#ffffff"); }
     if (mask) {
-      g.fillStyle = "#eef4ff";
+      g.fillStyle = "#ffffff";
       for (let i = 0; i < 3; i++) g.fillRect((rng() * 28) | 0, (rng() * 28) | 0, 2, 1);
     }
-  } else if (ch === "=") { // road: pale surface, edge stones, the odd crack
+  } else if (ch === "=") { // road: warm tan, darker edge line vs other terrain
     R(0, 0, 32, 32, base);
     for (let i = 0; i < 4; i++) R((rng() * 26) | 0, (rng() * 26) | 0, 6, 4, light);
     g.fillStyle = dark;
@@ -572,6 +633,10 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       if (rng() < 0.5) g.fillRect(31, y, 1, 2);
     }
     for (let i = 0; i < 6; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 1, 1, dark);
+    if (mask & 1) R(0, 0, 32, 1, "#8a7a5c");
+    if (mask & 4) R(0, 31, 32, 1, "#8a7a5c");
+    if (mask & 8) R(0, 0, 1, 32, "#8a7a5c");
+    if (mask & 2) R(31, 0, 1, 32, "#8a7a5c");
     if (variant === 2) {
       g.strokeStyle = dark; g.lineWidth = 1;
       let cxp = 6, cyp = 4;
@@ -579,12 +644,12 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       for (let i = 0; i < 4; i++) { cxp += 4 + ((rng() * 4) | 0); cyp += 5 + ((rng() * 4) | 0); g.lineTo(cxp, cyp); }
       g.stroke();
     }
-  } else if (ch === "-") { // path: dirt, pebbles, grass fringe
+  } else if (ch === "-") { // path: warm dirt, pebbles, fringe, edge line
     R(0, 0, 32, 32, base);
     for (let i = 0; i < 5; i++) R((rng() * 26) | 0, (rng() * 26) | 0, 6, 4, dark);
     for (let i = 0; i < 8; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, "#8f959a");
     for (let i = 0; i < 4; i++) R((rng() * 30) | 0, (rng() * 30) | 0, 2, 1, light);
-    g.fillStyle = "#5da244";
+    g.fillStyle = "#63b245";
     for (let x = 0; x < 32; x += 3) {
       if (rng() < 0.6) g.fillRect(x, 0, 1, 2);
       if (rng() < 0.6) g.fillRect(x, 30, 1, 2);
@@ -593,6 +658,10 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       if (rng() < 0.5) g.fillRect(0, y, 2, 1);
       if (rng() < 0.5) g.fillRect(30, y, 2, 1);
     }
+    if (mask & 1) R(0, 0, 32, 1, "#a37c46");
+    if (mask & 4) R(0, 31, 32, 1, "#a37c46");
+    if (mask & 8) R(0, 0, 1, 32, "#a37c46");
+    if (mask & 2) R(31, 0, 1, 32, "#a37c46");
   } else if (ch === "T") { // tilled soil (endgame field overlay)
     R(0, 0, 32, 32, base);
     for (let y = 2; y < 32; y += 5) { R(0, y, 32, 2, dark); R(0, y + 2, 32, 1, light); }
@@ -632,14 +701,19 @@ function drawStandProp(g, px, py) {
   g.fillStyle = "#e8c832"; g.fillRect(px + 24, py + 8, 3, 3); // honey jar glint
 }
 function drawHouseProp(g, px, py) { // 3 wide x 2 tall tiles
-  g.fillStyle = "#e8dcc0"; g.fillRect(px + 2, py + 12, 44, 20);
-  g.fillStyle = "#8a4a2e"; g.fillRect(px, py + 4, 48, 10); g.fillRect(px + 4, py + 1, 40, 4);
+  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 1, py + 31, 46, 3); // ground shadow
+  g.fillStyle = "#f0e4c8"; g.fillRect(px + 2, py + 12, 44, 20);
+  g.fillStyle = "#9c5133"; g.fillRect(px, py + 4, 48, 10); g.fillRect(px + 4, py + 1, 40, 4);
+  g.strokeStyle = "#5a4632"; g.lineWidth = 1;
+  g.strokeRect(px + 2.5, py + 12.5, 43, 19); g.strokeRect(px + 0.5, py + 4.5, 47, 9);
   g.fillStyle = "#6f3520"; g.fillRect(px + 20, py + 20, 8, 12);
   g.fillStyle = "#ffe9a0"; g.fillRect(px + 6, py + 17, 6, 6); g.fillRect(px + 36, py + 17, 6, 6);
 }
 function drawBarnProp(g, px, py) { // 4 wide x 3 tall tiles
+  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 1, py + 47, 62, 3); // ground shadow
   g.fillStyle = "#a33327"; g.fillRect(px + 2, py + 14, 60, 34);
   g.fillStyle = "#7c7c84"; g.fillRect(px, py + 4, 64, 12); g.fillRect(px + 6, py, 52, 5);
+  g.strokeStyle = "#5e1f16"; g.lineWidth = 1; g.strokeRect(px + 2.5, py + 14.5, 59, 33);
   g.fillStyle = "#7e2a20"; g.fillRect(px + 24, py + 26, 16, 22);
   g.strokeStyle = "#f2ead8"; g.lineWidth = 2;
   g.beginPath(); g.moveTo(px + 24, py + 26); g.lineTo(px + 40, py + 48); g.moveTo(px + 40, py + 26); g.lineTo(px + 24, py + 48); g.stroke();
@@ -1200,26 +1274,27 @@ function drawWorld() {
       } });
     }
   }
-  // wagon + Alvin
+  // wagon + Alvin (the cast-sheet Alvin, same art as the menu)
   ents.push({ y: G.ay + 2, fn: () => {
     const af = G.alvinFace || 1;
     ctx.save(); ctx.translate(G.ax - af * 22 - camX, G.ay - 24 - camY); ctx.scale(2, 2);
     drawWagon(ctx, 0, 0, rescuedCount()); ctx.restore();
-    drawAlvinSprite(ctx, G.ax - camX, G.ay - 18 - camY, G.moving ? G.alvinFrame : 0, af < 0, 2);
+    const abob = G.moving ? -Math.abs(Math.sin(G.time / 90)) * 1.8 : 0;
+    drawCastChar(ctx, "alvin", G.ax - camX, G.ay + 2 - camY, 34, {
+      flip: af < 0, bob: abob, moving: G.moving,
+      tilt: G.moving ? Math.sin(G.time / 90) * 0.04 : 0,
+    });
   } });
-  // player
+  // player (the cast-sheet lead, feet on the player's tile point)
   ents.push({ y: G.py, fn: () => {
-    const spr = CHAR_SPRITES[G.lead][G.moving ? (((G.walkPhase | 0) % 2) + 1) : 0];
-    const bob = G.moving && ((G.walkPhase | 0) % 2 === 1) ? 2 : 0;
-    const sw = spr.width * 2, sh = spr.height * 2;
-    ctx.save();
-    if (G.face < 0) {
-      ctx.translate(G.px - camX + 10, G.py - sh + 4 - bob - camY);
-      ctx.scale(-1, 1); ctx.drawImage(spr, 0, 0, sw, sh);
-    } else {
-      ctx.drawImage(spr, G.px - 10 - camX, G.py - sh + 4 - bob - camY, sw, sh);
-    }
-    ctx.restore();
+    const ph = G.walkPhase * Math.PI * 0.5;
+    const step = Math.abs(Math.sin(ph));
+    drawCastChar(ctx, G.lead, G.px - camX, G.py + 2 - camY, G.lead === "lily" ? 24 : 30, {
+      flip: G.face < 0, moving: G.moving,
+      bob: G.moving ? -step * 2.5 : 0,
+      tilt: G.moving ? Math.sin(ph) * 0.05 : 0,
+      squash: G.moving ? 1 - step * 0.03 : 1,
+    });
   } });
   ents.sort((a, b) => a.y - b.y);
   for (const e of ents) e.fn();
@@ -1245,6 +1320,32 @@ function drawWorld() {
 function drawPanel(x, y, w, h) {
   ctx.fillStyle = "rgba(16,26,12,0.82)"; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = "#cdbf9f"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+// Pokemon-style menu box: white fill, dark double border, rounded
+// corners. Text on these boxes uses INK / DIM / ACCENT / SEL.
+const INK = "#282828", DIMTXT = "#707070", ACCENT = "#43307e", SELTXT = "#b03030";
+function rrPath(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function drawBox(x, y, w, h) {
+  rrPath(x + 1, y + 1, w - 2, h - 2, 7);
+  ctx.fillStyle = "#f8f8f0"; ctx.fill();
+  ctx.strokeStyle = "#282828"; ctx.lineWidth = 2; ctx.stroke();
+  rrPath(x + 4.5, y + 4.5, w - 9, h - 9, 4);
+  ctx.strokeStyle = "#a8a8a0"; ctx.lineWidth = 1; ctx.stroke();
+}
+function drawHpBar(x, y, w, frac) {
+  frac = clamp(frac, 0, 1);
+  ctx.fillStyle = "#282828"; ctx.fillRect(x - 1, y - 1, w + 2, 10);
+  ctx.fillStyle = "#e8e0c8"; ctx.fillRect(x, y, w, 8);
+  ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
+  if (frac > 0) ctx.fillRect(x, y, Math.max(1, w * frac), 8);
 }
 function drawText(text, x, y, size, color, align) {
   ctx.font = "bold " + (size || 11) + "px 'Courier New', monospace";
@@ -1273,7 +1374,7 @@ function drawHUD() {
   // hp bar
   ctx.fillStyle = "#3a2a22"; ctx.fillRect(62, 27, 104, 7);
   const frac = clamp(G.hp / alvinMaxHp(), 0, 1);
-  ctx.fillStyle = frac > 0.3 ? "#69b34c" : "#c93a2e";
+  ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   ctx.fillRect(62, 27, 104 * frac, 7);
   drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
   // objective
@@ -1307,29 +1408,30 @@ function drawHUD() {
 }
 function drawDialogue() {
   const d = G.dialogue; if (!d) return;
-  drawPanel(10, 246, 460, 66);
+  drawBox(10, 246, 460, 66);
   const line = d.lines[d.i];
   const shown = line.substring(0, Math.min(line.length, d.chars | 0));
   const wrapped = wrapText(shown, 54);
   ctx.font = "12px 'Courier New', monospace";
-  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
-  wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 20, 254 + i * 16));
-  if (d.chars >= line.length) {
-    if (((G.time / 400) | 0) % 2 === 0) drawText("▼", 452, 296, 11, "#ffd97a");
+  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
+  wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 22, 256 + i * 16));
+  if (d.chars >= line.length) { // blinking down-arrow: more waits
+    if (((G.time / 400) | 0) % 2 === 0) drawText("▼", 448, 294, 11, SELTXT);
   }
 }
 function drawChoice() {
   const c = G.choice; if (!c) return;
-  drawPanel(90, 196, 300, 44 + c.options.length * 16);
+  drawBox(90, 196, 300, 44 + c.options.length * 16);
   const wrapped = wrapText(c.prompt, 34);
   ctx.font = "bold 11px 'Courier New', monospace";
-  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#ffd97a";
-  wrapped.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 102, 204 + i * 13));
-  ctx.fillStyle = "#f2ead8"; ctx.font = "12px 'Courier New', monospace";
+  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = ACCENT;
+  wrapped.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 104, 206 + i * 13));
+  ctx.font = "12px 'Courier New', monospace";
   c.options.forEach((o, i) => {
-    const y = 204 + wrapped.length * 13 + 4 + i * 16;
-    if (i === c.sel) ctx.fillText(">", 102, y);
-    ctx.fillText(o, 116, y);
+    const y = 206 + wrapped.length * 13 + 4 + i * 16;
+    if (i === c.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", 104, y); }
+    ctx.fillStyle = INK;
+    ctx.fillText(o, 118, y);
   });
 }
 
@@ -1351,18 +1453,15 @@ function drawTitleScene() {
   for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 250, fake, G.time);
   const fake2 = { stage: 2, weeds: false, needsWater: false, blanket: false };
   for (let i = 0; i < 6; i++) drawPlantedBush(ctx, 170 + i * 26, 282, fake2, G.time);
-  // wanderers
+  // wanderers — the cast-sheet characters, same as everywhere else
   for (const w of G.wanderers) {
     const moving = w.wait <= 0;
-    const frame = moving ? (((G.time / 200) | 0) % 2) + 1 : 0;
-    if (w.isDog) drawAlvinSprite(ctx, w.x, w.y, moving ? ((G.time / 160) | 0) % 2 : 0, w.face < 0);
-    else {
-      const spr = CHAR_SPRITES[w.key][frame];
-      ctx.save();
-      if (w.face < 0) { ctx.translate(w.x + 5, w.y); ctx.scale(-1, 1); ctx.drawImage(spr, 0, 0); }
-      else ctx.drawImage(spr, w.x - 5, w.y);
-      ctx.restore();
-    }
+    const wpx = w.key === "lily" ? 18 : (w.isDog ? 26 : 22);
+    drawCastChar(ctx, w.key, w.x, w.y + 15, wpx, {
+      flip: w.face < 0, moving: moving,
+      bob: moving ? -Math.abs(Math.sin(G.time / 110 + w.x)) * 1.5 : 0,
+      tilt: moving ? Math.sin(G.time / 110 + w.x) * 0.04 : 0,
+    });
   }
 }
 function drawTitle() {
@@ -1391,40 +1490,41 @@ function drawSelect() {
   ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, 480, 320);
   for (let ty = 0; ty < 20; ty++) for (let tx = 0; tx < 30; tx++)
     ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
-  drawPanel(30, 18, 420, 284);
-  drawText(TEXT.select.heading, 240, 30, 16, "#ffd97a", "center");
+  drawBox(30, 18, 420, 284);
+  drawText(TEXT.select.heading, 240, 30, 16, ACCENT, "center");
   LEAD_KEYS.forEach((k, i) => {
     const x = 62 + i * 62, y = 66;
-    if (i === G.selIdx) { ctx.strokeStyle = "#ffd97a"; ctx.lineWidth = 2; ctx.strokeRect(x - 24, y - 6, 50, 66); }
+    if (i === G.selIdx) { ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - 24, y - 6, 50, 66); }
     const im = IMG.cast[k];
-    if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, x - 22, y, 44, 52);
-    else {
-      const spr = CHAR_SPRITES[k][0];
-      ctx.drawImage(spr, x - 20, y, 40, spr.height * 4);
+    if (im && im.complete && im.naturalWidth > 0) {
+      const pw = 52 * im.naturalWidth / im.naturalHeight;
+      ctx.drawImage(im, x - pw / 2, y, pw, 52);
+    } else {
+      ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
     }
-    drawText(TEXT.leads[k].name, x + 1, y + 58, 10, i === G.selIdx ? "#ffd97a" : "#f2ead8", "center");
+    drawText(TEXT.leads[k].name, x + 1, y + 58, 10, i === G.selIdx ? SELTXT : INK, "center");
   });
   const lead = TEXT.leads[LEAD_KEYS[G.selIdx]];
-  drawText(lead.name.toUpperCase(), 240, 148, 14, "#ffd97a", "center");
-  ctx.font = "11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
+  drawText(lead.name.toUpperCase(), 240, 148, 14, ACCENT, "center");
+  ctx.font = "11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 172 + i * 14));
   wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 216 + i * 14));
-  drawText(TEXT.select.hint, 240, 262, 10, "#cdbf9f", "center");
-  drawText(TEXT.misc.chooseLead, 240, 278, 10, "#cdbf9f", "center");
+  drawText(TEXT.select.hint, 240, 262, 10, DIMTXT, "center");
+  drawText(TEXT.misc.chooseLead, 240, 278, 10, DIMTXT, "center");
 }
 function drawControlsBody() {
-  drawText(TEXT.controls.heading, 240, 40, 16, "#ffd97a", "center");
-  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
+  drawText(TEXT.controls.heading, 240, 40, 16, ACCENT, "center");
+  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, 92, 76 + i * 20));
   const m = TEXT.controls.music + ": " + (Music.on ? TEXT.controls.on : TEXT.controls.off);
-  ctx.fillStyle = G.ctrlSel === 0 ? "#ffd97a" : "#f2ead8";
+  ctx.fillStyle = G.ctrlSel === 0 ? SELTXT : INK;
   ctx.fillText((G.ctrlSel === 0 ? "> " : "  ") + m, 92, 76 + TEXT.controls.lines.length * 20 + 8);
-  ctx.fillStyle = G.ctrlSel === 1 ? "#ffd97a" : "#f2ead8";
+  ctx.fillStyle = G.ctrlSel === 1 ? SELTXT : INK;
   ctx.fillText((G.ctrlSel === 1 ? "> " : "  ") + TEXT.controls.back, 92, 76 + TEXT.controls.lines.length * 20 + 32);
 }
 function drawControls() {
   ctx.fillStyle = "#1d2b1a"; ctx.fillRect(0, 0, 480, 320);
-  drawPanel(60, 24, 360, 272);
+  drawBox(60, 24, 360, 272);
   drawControlsBody();
 }
 
@@ -1448,6 +1548,7 @@ function startBattle(foeKey, opts) {
   const mult = 1 + progress * 0.8 + rescuedCount() * 0.03;
   G.battle = {
     foe: foeKey, def: TEXT.foes[foeKey], boss: !!opts.boss,
+    foeLv: Math.max(2, Math.round(3 + progress * 7 + (opts.boss ? 4 : 0))), // plate display only
     foeHp: Math.round(base.hp * mult), foeMax: Math.round(base.hp * mult),
     foeAtk: Math.round(base.atk * (1 + progress * 0.5)),
     xpVal: base.xp + Math.round(progress * 8),
@@ -1676,54 +1777,55 @@ function drawBattle() {
     ctx.fillStyle = "#7a4a8e"; ctx.fillRect(290 + shakeX, 50, 80, 80);
   }
   ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, 134, 52, 8, 0, 0, 7); ctx.fill();
-  // lead + Alvin
-  const lspr = CHAR_SPRITES[G.lead][0];
-  ctx.drawImage(lspr, 56, 196, lspr.width * 3, lspr.height * 3);
-  const aspr = ALVIN_SPRITES[0];
-  ctx.drawImage(aspr, 108, 218, aspr.width * 5, aspr.height * 5);
-  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(140, 264, 46, 7, 0, 0, 7); ctx.fill();
-  // foe panel
-  drawPanel(14, 12, 190, 40);
-  drawText(B.def.name, 22, 17, 12, B.boss ? "#ffd97a" : "#f2ead8");
-  ctx.fillStyle = "#3a2a22"; ctx.fillRect(22, 36, 170, 7);
-  ctx.fillStyle = "#c93a2e"; ctx.fillRect(22, 36, 170 * clamp(B.foeHp / B.foeMax, 0, 1), 7);
-  // Alvin panel
-  drawPanel(268, 196, 198, 44);
-  drawText("Alvin  Lv " + G.lv, 276, 201, 12);
-  ctx.fillStyle = "#3a2a22"; ctx.fillRect(276, 219, 180, 7);
-  const frac = clamp(G.hp / alvinMaxHp(), 0, 1);
-  ctx.fillStyle = frac > 0.3 ? "#69b34c" : "#c93a2e";
-  ctx.fillRect(276, 219, 180 * frac, 7);
-  drawText("HP " + Math.max(0, G.hp) + " / " + alvinMaxHp(), 276, 229, 9, "#cdbf9f");
-  // message / menus
-  drawPanel(10, 246, 460, 66);
-  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#f2ead8";
+  // lead + Alvin — the cast-sheet characters, scaled up
+  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(128, 265, 66, 7, 0, 0, 7); ctx.fill();
+  drawCastChar(ctx, G.lead, 76, 250, 58, {});
+  drawCastChar(ctx, "alvin", 152, 263, 68, { bob: -Math.abs(Math.sin(G.time / 130)) * 1.5 });
+  // foe info plate (top-left): name, Lv, HP bar
+  drawBox(10, 10, 208, 48);
+  drawText(B.def.name, 22, 17, 12, B.boss ? SELTXT : INK);
+  drawText("Lv " + B.foeLv, 206, 17, 11, INK, "right");
+  drawText("HP", 22, 35, 9, "#e8a020");
+  drawHpBar(42, 35, 164, B.foeHp / B.foeMax);
+  // Alvin info plate (bottom-right): name, Lv, HP bar + numeric HP
+  drawBox(262, 184, 208, 56);
+  drawText("Alvin", 274, 191, 13, INK);
+  drawText("Lv " + G.lv, 458, 191, 12, INK, "right");
+  drawText("HP", 274, 210, 9, "#e8a020");
+  drawHpBar(294, 210, 164, G.hp / alvinMaxHp());
+  drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 10, DIMTXT, "right");
+  // message / command box
+  drawBox(10, 246, 460, 66);
+  ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   if (B.phase === "msg") {
     const cur = B.msgQueue[0] || "";
     const shown = cur.substring(0, Math.min(cur.length, (B.chars || 0) | 0));
-    wrapText(shown, 54).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 20, 254 + i * 16));
+    wrapText(shown, 54).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 22, 256 + i * 16));
+    if ((B.chars || 0) >= cur.length && cur.length > 0) {
+      if (((G.time / 400) | 0) % 2 === 0) drawText("▼", 448, 294, 11, SELTXT);
+    }
   } else if (B.phase === "menu") {
-    ctx.fillText(TEXT.battle.alvinTurn, 20, 254);
+    ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
     TEXT.battle.menu.forEach((m, i) => {
-      const x = 300 + (i % 2) * 82, y = 252 + ((i / 2) | 0) * 20;
-      if (i === B.sel) { ctx.fillStyle = "#ffd97a"; ctx.fillText(">", x - 12, y); }
-      ctx.fillStyle = i === B.sel ? "#ffd97a" : "#f2ead8";
+      const x = 300 + (i % 2) * 82, y = 254 + ((i / 2) | 0) * 20;
+      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
+      ctx.fillStyle = INK;
       ctx.fillText(m, x, y);
     });
   } else if (B.phase === "fight") {
-    ctx.fillText(TEXT.battle.alvinTurn, 20, 254);
+    ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
     knownMoves().forEach((m, i) => {
-      const y = 252 + i * 13;
-      if (i === B.sel) { ctx.fillStyle = "#ffd97a"; ctx.fillText(">", 288, y); }
-      ctx.fillStyle = i === B.sel ? "#ffd97a" : "#f2ead8";
+      const y = 254 + i * 13;
+      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", 288, y); }
+      ctx.fillStyle = INK;
       ctx.fillText(TEXT.alvin.moves[m.id], 302, y);
     });
   } else if (B.phase === "bag") {
-    ctx.fillText(TEXT.battle.alvinTurn, 20, 254);
+    ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
     usableBagItems().forEach((k, i) => {
-      const y = 252 + i * 13;
-      if (i === B.sel) { ctx.fillStyle = "#ffd97a"; ctx.fillText(">", 288, y); }
-      ctx.fillStyle = i === B.sel ? "#ffd97a" : "#f2ead8";
+      const y = 254 + i * 13;
+      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", 288, y); }
+      ctx.fillStyle = INK;
       ctx.fillText(TEXT.items[k].name + " x" + G.bag[k], 302, y);
     });
   }
@@ -1770,28 +1872,28 @@ function updateShop(dt) {
 }
 function drawShop() {
   const S = G.shop; if (!S) return;
-  drawPanel(28, 22, 424, 276);
-  drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, 44, 32, 15, "#ffd97a");
-  drawText(G.berries + " " + TEXT.shop.berries, 436, 34, 12, "#ffd97a", "right");
+  drawBox(28, 22, 424, 276);
+  drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, 44, 32, 15, ACCENT);
+  drawText(G.berries + " " + TEXT.shop.berries, 436, 34, 12, ACCENT, "right");
   if (!S.isBarn) {
-    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#cdbf9f";
+    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
     wrapText(TEXT.shop.keeperLine, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 44, 54 + i * 12));
   }
   S.rows.forEach((row, i) => {
     const y = 84 + i * 17;
-    if (i === S.sel) { ctx.fillStyle = "#ffd97a"; drawText(">", 40, y, 12, "#ffd97a"); }
-    if (row.type === "rest") { drawText(TEXT.shop.restRow, 58, y, 11, i === S.sel ? "#ffd97a" : "#f2ead8"); return; }
-    if (row.type === "leave") { drawText(TEXT.shop.leave, 58, y, 11, i === S.sel ? "#ffd97a" : "#f2ead8"); return; }
+    if (i === S.sel) { drawText(">", 40, y, 12, SELTXT); }
+    if (row.type === "rest") { drawText(TEXT.shop.restRow, 58, y, 11, INK); return; }
+    if (row.type === "leave") { drawText(TEXT.shop.leave, 58, y, 11, INK); return; }
     const def = TEXT.items[row.key];
     const im = IMG.items[row.key];
     if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, 56, y - 2, 16, 16);
-    drawText(def.name + (G.bag[row.key] ? " x" + G.bag[row.key] : ""), 78, y, 11, i === S.sel ? "#ffd97a" : "#f2ead8");
+    drawText(def.name + (G.bag[row.key] ? " x" + G.bag[row.key] : ""), 78, y, 11, INK);
     const right = (def.kind !== "food" && hasItem(row.key)) ? TEXT.shop.owned : shopPrice(row.key) + " " + TEXT.shop.berries;
-    drawText(right, 436, y, 11, "#cdbf9f", "right");
+    drawText(right, 436, y, 11, DIMTXT, "right");
   });
   const selRow = S.rows[S.sel];
   if (selRow && selRow.type === "item") {
-    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#cdbf9f";
+    ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
     wrapText(TEXT.items[selRow.key].desc, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 44, 84 + S.rows.length * 17 + 6 + i * 12));
   }
 }
@@ -1971,32 +2073,32 @@ function doWine() {
 // ---------------- overlays: pause / register / controls ----------------
 function drawPause() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
-  drawPanel(150, 78, 180, 158);
-  drawText(TEXT.pause.heading, 240, 88, 14, "#ffd97a", "center");
+  drawBox(150, 78, 180, 158);
+  drawText(TEXT.pause.heading, 240, 88, 14, ACCENT, "center");
   const opts = [TEXT.pause.resume, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
   opts.forEach((o, i) => {
     const y = 118 + i * 26;
-    if (i === G.pauseSel) drawText(">", 168, y, 12, "#ffd97a");
-    drawText(o, 182, y, 12, i === G.pauseSel ? "#ffd97a" : "#f2ead8");
+    if (i === G.pauseSel) drawText(">", 168, y, 12, SELTXT);
+    drawText(o, 182, y, 12, INK);
   });
 }
 function drawRegister() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
-  drawPanel(52, 22, 376, 276);
-  drawText(TEXT.register.heading, 240, 32, 14, "#ffd97a", "center");
-  drawText(rescuedCount() + " " + TEXT.register.count, 240, 52, 11, "#cdbf9f", "center");
+  drawBox(52, 22, 376, 276);
+  drawText(TEXT.register.heading, 240, 32, 14, ACCENT, "center");
+  drawText(rescuedCount() + " " + TEXT.register.count, 240, 52, 11, DIMTXT, "center");
   TEXT.plants.forEach((p, i) => {
     const y = 76 + i * 16;
     const got = !!G.rescues[p.name];
-    drawText(p.name, 70, y, 11, got ? "#ffd97a" : "#f2ead8");
-    drawText("'" + p.variety + "'", 170, y, 11, "#cdbf9f");
-    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, 412, y, 10, got ? "#69b34c" : "#a89a7a", "right");
+    drawText(p.name, 70, y, 11, got ? ACCENT : INK);
+    drawText("'" + p.variety + "'", 170, y, 11, DIMTXT);
+    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, 412, y, 10, got ? "#3e8e3e" : "#a0a0a0", "right");
   });
-  drawText(TEXT.register.hint, 240, 278, 10, "#cdbf9f", "center");
+  drawText(TEXT.register.hint, 240, 278, 10, DIMTXT, "center");
 }
 function drawControlsOverlay() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
-  drawPanel(60, 24, 360, 272);
+  drawBox(60, 24, 360, 272);
   drawControlsBody();
 }
 function handleControlsInput(exitFn) {
