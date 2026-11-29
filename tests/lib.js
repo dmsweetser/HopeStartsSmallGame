@@ -16,7 +16,10 @@ let _hook = null;
 function hookSource() {
   if (_hook) return _hook;
   const src = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
-  const expose = '\n;window.__HSS = { G, Input, Music, startBattle, startIntro, endIntro, loadGame, saveGame, newGame, isSolidTile, tileAt, playerTile, xpNext, alvinMaxHp, alvinAtk, knownMoves, shopRows, shopPrice, openShop, doSleep, doWine, seasonKey, fieldTilesList, boxSolid, tryInteract, collectWild, rescuedCount, wildFoundCount, totalGather, areaKeyAt, hasItem };\n';
+  // TEXT is a top-level const in text.js (a lexical global, not a window
+  // property), so the served copy also pins it to window.TEXT for the
+  // tests that read prices/labels from it. Production files untouched.
+  const expose = '\n;window.__HSS = { G, Input, Music, startBattle, startIntro, endIntro, loadGame, saveGame, newGame, isSolidTile, tileAt, playerTile, xpNext, alvinMaxHp, alvinAtk, knownMoves, shopRows, shopPrice, openShop, doSleep, doWine, seasonKey, fieldTilesList, boxSolid, tryInteract, collectWild, rescuedCount, wildFoundCount, totalGather, areaKeyAt, hasItem, startDialogue, advanceDialogue, TEXT };\nwindow.TEXT = TEXT;\n';
   _hook = src.replace(/\}\)\(\);\s*$/, expose + '})();');
   if (!_hook.includes('__HSS')) throw new Error('hook injection failed');
   return _hook;
@@ -200,10 +203,11 @@ async function fightBattle(page, strategy, maxTurns = 60) {
 
 // ---------- movement ----------
 // BFS path over the game's own collision (in-page), 4-directional.
-function computePath(page, tx, ty) {
-  return page.evaluate(([tx, ty]) => {
+function computePath(page, tx, ty, avoid) {
+  return page.evaluate(([tx, ty, avoid]) => {
     const H = window.__HSS, g = H.G;
     const W = g.cols, Hh = g.rows, N = W * Hh;
+    const avoidSet = new Set(avoid || []);
     const start = H.playerTile();
     const sIdx = start.y * W + start.x, tIdx = ty * W + tx;
     if (sIdx === tIdx) return [];
@@ -222,6 +226,7 @@ function computePath(page, tx, ty) {
         const ni = ny * W + nx;
         if (seen[ni]) continue;
         seen[ni] = 1;
+        if (avoidSet.has(nx + ',' + ny) && ni !== tIdx) continue;
         if (H.isSolidTile(nx, ny) && ni !== tIdx) continue;
         prev[ni] = cur; q.push(ni);
       }
@@ -232,16 +237,41 @@ function computePath(page, tx, ty) {
     while (cur !== sIdx && cur !== -1) { path.push({ x: cur % W, y: (cur / W) | 0 }); cur = prev[cur]; }
     path.reverse();
     return path;
-  }, [tx, ty]);
+  }, [tx, ty, avoid ? [...avoid] : []]);
 }
 // Walk the real map tile-by-tile. Stops early if a battle/dialogue/shop/choice opens.
 // Returns 'arrived' | 'blocked' | 'battle' | 'dialogue' | 'choice' | 'shop' | 'timeout'
+// centre one axis on the tile centre (within 3px). The 12px-tall
+// collision box must sit fully inside its tile: a northward overshoot
+// leaves py within 12px of the tile top, so the box straddles the row
+// above and a solid there (water at 464,192) pins sideways moves.
+async function centreAxis(page, tx, ty, axis) {
+  const s = await st(page);
+  const target = axis === 'x' ? tx * 48 + 24 : ty * 48 + 24;
+  const v = axis === 'x' ? s.px : s.py;
+  if (Math.abs(v - target) <= 3) return true;
+  const key = axis === 'x' ? (v < target ? 'ArrowRight' : 'ArrowLeft') : (v < target ? 'ArrowDown' : 'ArrowUp');
+  await page.keyboard.down(key);
+  const t1 = Date.now();
+  let ok = false;
+  while (Date.now() - t1 < 600) {
+    await sleep(25);
+    const s2 = await st(page);
+    if (s2.battle || s2.dialogue || s2.choice || s2.shop) break;
+    const v2 = axis === 'x' ? s2.px : s2.py;
+    if ((key === 'ArrowRight' && v2 >= target - 3) || (key === 'ArrowLeft' && v2 <= target + 3) || (key === 'ArrowDown' && v2 >= target - 3) || (key === 'ArrowUp' && v2 <= target + 3)) { ok = true; break; }
+  }
+  await page.keyboard.up(key);
+  return ok;
+}
+
 async function walkTo(page, tx, ty, opts = {}) {
   const timeout = opts.timeout || 120000;
   const t0 = Date.now();
+  const pins = new Set(); // tiles that pinned us: replan around them
   let path = await computePath(page, tx, ty);
-  if (path === null) return 'blocked';
-  let stuckSince = Date.now(), lastPos = '';
+  if (path === null) { const s0 = await st(page); console.log('INFO walkTo: no BFS path from ' + s0.tx + ',' + s0.ty + ' to ' + tx + ',' + ty); return 'blocked'; }
+  let stuckSince = Date.now(), lastPos = '', prevKey = '';
   while (Date.now() - t0 < timeout) {
     const s = await st(page);
     if (s.battle) return 'battle';
@@ -252,13 +282,24 @@ async function walkTo(page, tx, ty, opts = {}) {
     // find current position in remaining path
     let idx = path.findIndex(p => p.x === s.tx && p.y === s.ty);
     if (idx === -1) { // drifted off path: replan
-      path = await computePath(page, tx, ty);
+      path = await computePath(page, tx, ty, pins);
+      if (path === null) path = await computePath(page, tx, ty);
       if (path === null) return 'blocked';
       idx = -1;
     }
     const next = path[idx + 1];
     if (!next) return 'arrived';
     const key = next.x > s.tx ? 'ArrowRight' : next.x < s.tx ? 'ArrowLeft' : next.y > s.ty ? 'ArrowDown' : 'ArrowUp';
+    // Centre BOTH axes at a turn only: a poll-lag overshoot (or an offset
+    // left by a wiggle) matters exactly when the direction changes — the
+    // box then grazes a neighbouring solid and pins the new step. Straight
+    // runs need no centring, and centring every step doubles the run time.
+    if (prevKey && key !== prevKey) {
+      const sc = await st(page);
+      await centreAxis(page, sc.tx, sc.ty, 'x');
+      const sc2 = await st(page);
+      await centreAxis(page, sc2.tx, sc2.ty, 'y');
+    }
     await page.keyboard.down(key);
     // poll until we are near the CENTRE of the next tile (or something interrupts)
     // NOTE (probe-straddle): stopping the instant the tile changes leaves the
@@ -271,7 +312,7 @@ async function walkTo(page, tx, ty, opts = {}) {
     const t1 = Date.now();
     let moved = false;
     while (Date.now() - t1 < 3000) {
-      await sleep(60);
+      await sleep(25);
       const s2 = await st(page);
       if (s2.battle || s2.dialogue || s2.choice || s2.shop) { await page.keyboard.up(key); return s2.battle ? 'battle' : s2.dialogue ? 'dialogue' : s2.choice ? 'choice' : 'shop'; }
       const pastCentre = key === 'ArrowLeft' ? s2.px <= cx + 6 : key === 'ArrowRight' ? s2.px >= cx - 6
@@ -282,12 +323,44 @@ async function walkTo(page, tx, ty, opts = {}) {
     await page.keyboard.up(key);
     const posKey = s.tx + ',' + s.ty;
     if (!moved) {
-      if (posKey === lastPos && Date.now() - stuckSince > 4000) {
-        path = await computePath(page, tx, ty);
-        if (path === null) return 'blocked';
-        if (Date.now() - stuckSince > 12000) return 'blocked';
+      if (posKey === lastPos && Date.now() - stuckSince > 2000) {
+        // pinned (usually the 12px box grazing a solid in the next
+        // column/row: e.g. px 16px east of centre puts the box 1px into
+        // column 669, whose water at (669,215) blocks northward moves).
+        // Wiggle toward the tile centre first (fixes the offset), then
+        // each direction; on freeing, mark the pin tile and replan
+        // AROUND it so we do not walk straight back into the same pin.
+        const s3 = await st(page);
+        const ccx = s3.tx * 48 + 24, ccy = s3.ty * 48 + 24;
+        const toward = [];
+        if (Math.abs(s3.px - ccx) > 4) toward.push(s3.px < ccx ? 'ArrowRight' : 'ArrowLeft');
+        if (Math.abs(s3.py - ccy) > 4) toward.push(s3.py < ccy ? 'ArrowDown' : 'ArrowUp');
+        let freed = false;
+        for (const k of [...toward, 'ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']) {
+          const before = await st(page);
+          await page.keyboard.down(k);
+          await sleep(250);
+          await page.keyboard.up(k);
+          const after = await st(page);
+          if (after.battle || after.dialogue || after.choice || after.shop) return after.battle ? 'battle' : after.dialogue ? 'dialogue' : after.choice ? 'choice' : 'shop';
+          if (Math.abs(after.px - before.px) > 8 || Math.abs(after.py - before.py) > 8 || after.tx !== before.tx || after.ty !== before.ty) { freed = true; break; }
+        }
+        if (freed) {
+          pins.add(posKey);
+          console.log('INFO walkTo: unpinned at ' + posKey + ' (wiggle freed the player; avoiding that tile)');
+          stuckSince = Date.now();
+          path = await computePath(page, tx, ty, pins);
+          if (path === null) { pins.clear(); path = await computePath(page, tx, ty); }
+          if (path === null) { console.log('INFO walkTo: no BFS path from ' + posKey + ' to ' + tx + ',' + ty); return 'blocked'; }
+        } else if (Date.now() - stuckSince > 12000) {
+          console.log('INFO walkTo: stuck 12s at ' + posKey + ' px=' + Math.round(s3.px) + ' py=' + Math.round(s3.py) + ' heading ' + tx + ',' + ty);
+          return 'blocked';
+        }
       }
-    } else { stuckSince = Date.now(); }
+    } else {
+      stuckSince = Date.now();
+      prevKey = key;
+    }
     lastPos = posKey;
   }
   return 'timeout';
@@ -348,8 +421,92 @@ async function newGameViaUI(page, leadIdx = 0) {
   return st(page);
 }
 
+// ---------- battle strategy (plays like a real player) ----------
+// Damage first (full XP — CALM wins pay half, and a CALM-heavy trek
+// starves Alvin of levels: run 3 reached NAOMI at L2 and lost the
+// chokeweed and frost trials). CALM is the finisher / safety valve, not
+// the opener: bosses are CALM-gated below 35% HP, trials end cheaply
+// below 25%, and Frank's LEAD (+40% HP) / Oma's pie carry a hurt Alvin
+// through a long fight. Best damage move is Bound from L5, else Bark.
+function smartStrategy(s) {
+  const B = s.battle; if (!B) return null;
+  const usable = ['blueberries', 'basket', 'pie', 'honey', 'compost', 'shears'].filter(k => (s.bag[k] || 0) > 0);
+  const heal = ['pie', 'honey', 'basket', 'blueberries'].find(k => (s.bag[k] || 0) > 0);
+  // bosses: CALM only once worn below 35% (the gate). Trials are
+  // finished with DAMAGE — a CALM win pays half XP, and the half-XP
+  // beetle/deer wins left the trek at L2 for NAOMI, where the 26-HP
+  // chokeweed flags Alvin by 2 HP (run 8). CALM is a desperation move
+  // only (no heal, about to be flagged, foe not killable this turn).
+  if (B.boss && B.foeHp <= B.foeMax * 0.35) return { menu: 3 };
+  if (s.lead === 'constance') return { menu: 1 }; // super-CALM every turn
+  if (s.lead === 'lily' && (!B.boss || B.foeHp <= B.foeMax * 0.35)) return { menu: 1 }; // 50% instant relent
+  // hurt: heal first
+  if (s.hp <= Math.round(s.maxHp * 0.45)) {
+    if (s.lead === 'frank') return { menu: 1 }; // Good Dirt: +40% HP
+    if (s.lead === 'oma') return { menu: 1 }; // pie: full heal, once per battle
+    if (heal) return { bag: usable.indexOf(heal) };
+    if (!B.boss && s.hp <= Math.round(s.maxHp * 0.2) && B.foeHp > (s.lv >= 5 ? 11 : 6)) return { menu: 3 }; // desperation CALM
+    if (B.boss) return { move: s.lv >= 8 ? 3 : 0 }; // Guard if known, else Bark
+  }
+  if (s.lead === 'jeremiah' && s.berries >= 6) return { menu: 1 }; // Berry Toss: big damage
+  return { move: s.lv >= 5 ? 2 : 0 }; // Bound (index 2) from L5, else Bark
+}
+async function fightSmart(page, maxTurns = 90) {
+  const r = await fightBattle(page, smartStrategy, maxTurns);
+  await clearDialogue(page);
+  const s = await st(page);
+  if (r.result !== 'ended' || s.battle) {
+    console.log('INFO fightSmart: result=' + r.result + ' battleStillOpen=' + !!s.battle + ' hp=' + s.hp + ' foe=' + (s.battle ? s.battle.foe + ' ' + s.battle.foeHp + '/' + s.battle.foeMax : 'none'));
+    // last resort: RUN from a random encounter rather than hang the trek
+    if (s.battle && !s.battle.boss) {
+      const ph = await battleToMenu(page, 8000);
+      if (ph === 'menu') { await battleMenuPick(page, 4); await battleToMenu(page, 8000); }
+      await clearDialogue(page);
+      const s2 = await st(page);
+      console.log('INFO fightSmart: after RUN attempt battleStillOpen=' + !!s2.battle);
+    }
+  }
+  return r;
+}
+// Rest at the nearest stand (full heal + rest point moves there). Walks the
+// real map; fights through a boss crossing or random battle on the way.
+async function restAtNearestStand(page) {
+  const stands = await standsList(page);
+  const s0 = await st(page);
+  let best = null, bestD = 1e9;
+  for (const sd of stands) { const d = Math.abs(sd.x - s0.tx) + Math.abs(sd.y - s0.ty); if (d < bestD) { bestD = d; best = sd; } }
+  if (!best) return false;
+  const spots = [[best.x, best.y + 1], [best.x + 1, best.y + 1], [best.x, best.y - 1], [best.x - 1, best.y]];
+  for (const [x, y] of spots) {
+    const free = await ev(page, ([ax, ay]) => { const H = window.__HSS; return !H.isSolidTile(ax, ay) && !H.boxSolid(ax * 48 + 24, ay * 48 + 47); }, [x, y]);
+    if (!free) continue;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await walkTo(page, x, y, { timeout: 60000 });
+      if (r === 'battle') { await fightSmart(page); continue; }
+      if (r === 'dialogue') { await clearDialogue(page); continue; }
+      if (r !== 'arrived') break;
+      await tap(page, 'z', 250);
+      const s2 = await st(page);
+      if (s2.shop) {
+        for (let t = 0; t < 8; t++) {
+          const cur = await st(page);
+          if (!cur.shop) break;
+          if (cur.shop.sel === 0) { await tap(page, 'z', 200); break; }
+          await tap(page, 'ArrowUp', 120);
+        }
+        const s3 = await st(page);
+        if (!s3.shop && s3.hp === s3.maxHp) return true;
+        return false;
+      }
+      if (s2.dialogue) await clearDialogue(page);
+      break;
+    }
+  }
+  return false;
+}
 module.exports = {
   launch, check, info, summary, st, ev, sites, wildList, standsList, fieldTiles, bushes, saveRaw,
   tap, pressUntil, clearDialogue, choose, battleMenuPick, battleSubPick, battleToMenu, fightBattle,
   computePath, walkTo, teleport, approachTile, shot, shotPage, newGameViaUI, sleep, TILE,
+  smartStrategy, fightSmart, restAtNearestStand,
 };

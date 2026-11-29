@@ -213,19 +213,23 @@ async function cleanup(page) {
     }
     L.check('battle: CALM can end a trial without a fight', calmWon);
 
-    // CALM failure leaves the battle running and the foe acts (hp drops or foe message)
-    await L.ev(page, () => { const H = window.__HSS; H.G.hp = H.alvinMaxHp(); H.startBattle('chokeweed', {}); });
-    const ph = await L.battleToMenu(page);
-    L.check('battle: chokeweed battle reaches menu', ph === 'menu', ph);
-    const hpBeforeCalm = (await L.st(page)).hp;
-    await L.battleMenuPick(page, 3); // CALM (temper 0.3: may succeed; loop handled below)
-    let sAfterCalm = await L.st(page);
-    if (!sAfterCalm.battle) { L.info('calm succeeded first try on chokeweed; failure path not exercised here'); }
-    else {
-      const ph2 = await L.battleToMenu(page);
-      L.check('battle: failed CALM costs a turn (foe acts, back to menu)', ph2 === 'menu', ph2);
+    // CALM failure costs a turn: the foe acts and the battle returns to menu.
+    // (A single CALM can legitimately succeed at temper 0.3, so observe a
+    // failure across a bounded number of fresh attempts.)
+    let calmFailSeen = false, calmWinSeen = false;
+    for (let attempt = 0; attempt < 8 && !calmFailSeen; attempt++) {
+      await L.ev(page, () => { const H = window.__HSS; H.G.hp = H.alvinMaxHp(); H.startBattle('chokeweed', {}); });
+      const phA = await L.battleToMenu(page);
+      if (phA !== 'menu') break;
+      const hpBefore = (await L.st(page)).hp;
+      await L.battleMenuPick(page, 3); // CALM
+      const phB = await L.battleToMenu(page);
+      const sCalm = await L.st(page);
+      if (!sCalm.battle) { calmWinSeen = true; continue; } // it relented — try again
+      if (phB === 'menu' && sCalm.hp < hpBefore) calmFailSeen = true;
+      if (sCalm.battle) await L.fightBattle(page, async () => ({ menu: 4 }));
     }
-    await L.fightBattle(page, async () => ({ menu: 4 }));
+    L.check('battle: failed CALM costs a turn (foe acts, back to menu)', calmFailSeen, 'calmWinSeen=' + calmWinSeen);
 
     // BAG: compost throw damages the foe; blueberries heal (item granted as an assist)
     await L.ev(page, () => { const H = window.__HSS; H.G.bag['compost'] = 1; H.G.bag['blueberries'] = 1; H.G.hp = 10; H.startBattle('beetle', {}); });
