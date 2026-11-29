@@ -3240,11 +3240,16 @@ function textPages(text, maxChars) {
 function introWrapChars() {
   const v = stageView();
   const w = Math.min(448, (v.x1 - v.x0) - 32);
-  return clamp(Math.floor((w - 24) / 7.2), 24, 56);
+  // -3 reserves the box's bottom-right corner for the ▼ prompt, so
+  // the arrow can never sit on a line's tail (D-007: 4 intro lines
+  // wrapped long enough to reach it)
+  return clamp(Math.floor((w - 24) / 7.2), 24, 56) - 3;
 }
 function dialogueWrapChars() {
   const w = Math.min(VW - 16, 620);
-  return clamp(Math.floor((w - 24) / 7.2), 24, 54);
+  // -3 reserves the bottom-right corner for the ▼ prompt (D-007:
+  // 7 dialogue lines wrapped long enough to reach it)
+  return clamp(Math.floor((w - 24) / 7.2), 24, 54) - 3;
 }
 
 // ---------------- rescues ----------------
@@ -4419,7 +4424,12 @@ function updateShop(dt) {
 }
 function drawShop() {
   const S = G.shop; if (!S) return;
-  const w = Math.min(424, VW - 16), h = Math.min(276, VH - 16);
+  const w = Math.min(424, VW - 16);
+  // the box grows with its contents (D-007): at 12-13 rows the old
+  // fixed 276px height left "Leave the stand" half-clipped by the
+  // bottom border and the selected item's description outside the
+  // box entirely, unreadable on the grass
+  const h = Math.min(62 + S.rows.length * 17 + 6 + 24 + 14, VH - 16);
   const bx = (VW - w) / 2, by = (VH - h) / 2; // centered panel, capped to the screen
   drawBox(bx, by, w, h);
   drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, bx + 16, by + 10, 15, ACCENT);
