@@ -599,37 +599,60 @@ function walkMeta(key, im) {
   return meta;
 }
 const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
+// Step length: the distance the body travels per walk-frame change.
+// Was TILE*0.35 (16.8px): the art's feet sit ~25-31px apart in a step
+// frame, so the body advanced only ~2/3 of a stride per step and both
+// feet slid with it — and at 264px/s that meant 15.7 steps/s, a blur.
+// TILE*0.55 (26.4px) matches the stride the art implies, so the planted
+// foot stays planted, and the cadence drops to 10 steps/s.
+const STEP_LEN = TILE * 0.55;
 const WALK_SEQ = [1, 2]; // step A, step B only — the stand frame (col 0)
 // is idle-only. (Was [1,0,2,0]: the stand pose is an upright narrow
 // figure while the steps are wide running lunges, so alternating
 // through it bobbed the sprite's mass ~11px vertically twice a cycle
 // — the strong walk jitter. The two step frames sit at the same
 // height (centroids within ~1px), so alternating them is level.)
+// The sheets' two step frames are near-identical (the generator drew
+// the same leg forward in both), so alternating them never stepped —
+// the legs stayed frozen in a lunge while the body glided. The B step
+// is therefore synthesized at draw time: the torso from step A, the
+// legs below the hip line mirrored left-right — the other leg forward.
+// The hip cut (58% of the trimmed height) sits at the shirt hem /
+// belly, so the seam hides under the torso. (Verified visually for
+// Frank + Alvin: the mirror reads as a genuine alternate step.)
+const WALK_HIP = 0.58;
 // Smooth walk motion (D-003-safe): a gentle vertical bob + a whisper
 // of lean, both pure functions of distance walked — never of time —
-// so they can never jump between frames. One bob rise per full
-// two-step cycle (step = TILE*0.35 px, the same length that advances
-// the walk frame): the body is highest as weight transfers between
-// steps, and the lean peaks mid-step, alternating sides. A per-step
-// bob would pulse at ~10Hz at walk speed and read as a buzz; the
-// two-step swell is a relaxed glide. Idle stays perfectly still on
-// the stand frame.
-const WALK_BOB = 2, WALK_LEAN = 0.03;
+// so they can never jump between frames. The bob is one rise per STEP
+// (0 at the frame swaps, peak mid-step): a two-step bob peaks at one
+// swap and bottoms at the other, which reads as a limp once the legs
+// actually alternate. Amplitude is 1px (was 2) so the fastest
+// per-frame change stays ~0.5px. The lean already alternates sides
+// per step and is unchanged. Idle stays perfectly still on the stand
+// frame.
+const WALK_BOB = 1, WALK_LEAN = 0.03;
 function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
   const im = walkImg(key);
   if (!im) { drawCastChar(g, key, cx, feetY, widthPx, {}); return; } // static portrait glide
   const meta = walkMeta(key, im);
   const row = DIR_ROW[dir] || 0;
-  const col = moving ? WALK_SEQ[Math.floor(distPx / (TILE * 0.35)) % WALK_SEQ.length] : 0;
-  const sx = col * meta.cw + meta.l, sy = row * meta.ch + meta.t;
+  const col = moving ? WALK_SEQ[Math.floor(distPx / STEP_LEN) % WALK_SEQ.length] : 0;
+  // The B step is drawn from the A-step art with mirrored legs (see WALK_HIP).
+  const artCol = (moving && col === 2) ? 1 : col;
+  const sx = artCol * meta.cw + meta.l, sy = row * meta.ch + meta.t;
   const sw = meta.r - meta.l, sh = meta.b - meta.t;
   const dw = widthPx, dh = widthPx * sh / sw;
   if (!moving) { g.drawImage(im, sx, sy, sw, sh, cx - dw / 2, feetY - dh, dw, dh); return; }
-  const stepLen = TILE * 0.35;
-  const bob = WALK_BOB * (0.5 - 0.5 * Math.cos(2 * Math.PI * distPx / (2 * stepLen)));
-  const lean = WALK_LEAN * Math.sin(Math.PI * distPx / stepLen);
+  const bob = WALK_BOB * (0.5 - 0.5 * Math.cos(2 * Math.PI * distPx / STEP_LEN));
+  const lean = WALK_LEAN * Math.sin(Math.PI * distPx / STEP_LEN);
   g.save(); g.translate(cx, feetY - bob); g.rotate(lean);
-  g.drawImage(im, sx, sy, sw, sh, -dw / 2, -dh, dw, dh);
+  if (col === 2) {
+    const hipH = sh * WALK_HIP, hipDh = dh * WALK_HIP;
+    g.drawImage(im, sx, sy, sw, hipH, -dw / 2, -dh, dw, hipDh); // torso, as drawn
+    g.drawImage(im, sx, sy + hipH, sw, sh - hipH, dw / 2, -dh + hipDh, -dw, dh - hipDh); // legs, mirrored
+  } else {
+    g.drawImage(im, sx, sy, sw, sh, -dw / 2, -dh, dw, dh);
+  }
   g.restore();
 }
 // The down-facing stand frame of the walk sheet at a given height,
@@ -2723,9 +2746,9 @@ function drawWorld() {
     // Alvin's own distance walked (same step length as his bob), so
     // it rocks in phase with his steps and can never jump — when he
     // stops, the wagon simply rests at whatever small angle it had.
-    const wStep = TILE * 0.35;
+    const wStep = STEP_LEN;
     const wob = 0.04 * Math.sin(Math.PI * G.alvinDist / wStep);
-    const wobY = 0.5 - 0.5 * Math.cos(2 * Math.PI * G.alvinDist / (2 * wStep));
+    const wobY = 0.5 - 0.5 * Math.cos(2 * Math.PI * G.alvinDist / wStep); // one dip per step, like the bob
     ctx.save(); ctx.translate(G.ax - af * 33, G.ay - 36 + wobY); ctx.scale(3, 3);
     ctx.translate(0, 7); ctx.rotate(wob); ctx.translate(0, -7); // pivot at the wheelbase
     drawWagon(ctx, 0, 0, rescuedCount()); ctx.restore();

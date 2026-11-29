@@ -1,0 +1,21 @@
+--- walk RIGHT: frames=241
+INFO steady frames: 148
+INFO dpx range=[0..4.44] mean=4.36
+INFO frame runs=38 dwell mean=3.89 min=2 max=6
+INFO step rate=10.0 steps/s (stepLen 26.400000000000002px at 264px/s)
+INFO bob range=[0.03..0.97] maxDelta=0.48
+INFO lean range=[-0.030..0.030] maxDelta=0.015
+INFO alvin off range=[-57.2..-48.4]
+INFO alvinMoving=0 frames=26 of 148
+INFO planted-foot slide/step: Frank -1.6px (was 8.0px)
+--- walk DOWN: frames=258
+INFO steady frames: 188
+INFO dpy range=[4.36..4.44] mean=4.40
+INFO frame runs=36 dwell mean=5.22 min=2 max=6
+INFO step rate=10.0 steps/s (stepLen 26.400000000000002px at 264px/s)
+INFO bob range=[0.03..0.97] maxDelta=0.47
+INFO lean range=[-0.030..0.030] maxDelta=0.016
+INFO alvin off range=[-57.2..-48.3]
+INFO alvinMoving=0 frames=11 of 188
+INFO planted-foot slide/step: Frank -1.6px (was 8.0px)
+INFO errors=0 
