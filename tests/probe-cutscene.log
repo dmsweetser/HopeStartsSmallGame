@@ -1,0 +1,17 @@
+PASS cutscene: intro started
+INFO ride line 0: 149 chars; wraps phone(40)=4 lines, desktop(56)=3
+PASS cutscene: line 0 still typing
+SHOT probe-cutscene-typing.png
+PASS cutscene: one A press while typing completes page 0 WITHOUT advancing
+SHOT probe-cutscene-completed.png
+INFO READ probe-cutscene-completed.png: page 0 = first 3 wrapped lines of line 0?
+PASS cutscene: second A press turns to page 1 (line still 0)
+SHOT probe-cutscene-page1.png
+INFO READ probe-cutscene-page1.png: does the box show line 0 tail (4th wrapped line)?
+PASS cutscene: third A press completes page 1 WITHOUT advancing
+PASS cutscene: fourth A press advances to line 1
+PASS cutscene: line 1 still typing before touch-A
+PASS cutscene: one touch-A press while typing completes without advancing
+SHOT probe-cutscene-touch.png
+PASS cutscene: no page errors
+== probe-cutscene: 9 passed, 0 failed ==
