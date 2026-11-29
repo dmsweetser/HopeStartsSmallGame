@@ -1,0 +1,81 @@
+PASS phone-portrait: canvas sits inside the bezel/screen wrap
+PASS phone-portrait: portrait deck sits beneath the screen
+PASS phone-portrait: all controls are inside the viewport
+SHOT t08-phone-portrait-title.png
+PASS phone-portrait: intro starts on NEW GAME
+SHOT t08-phone-portrait-intro.png
+PASS phone-portrait: intro skips to select
+SHOT t08-phone-portrait-select.png
+PASS phone-portrait: game starts from select
+SHOT t08-phone-portrait-overworld.png
+SHOT t08-phone-portrait-battle.png
+PASS phone-portrait: shop opens at stand 0
+SHOT t08-phone-portrait-shop.png
+PASS phone-portrait: pause opens
+SHOT t08-phone-portrait-pause.png
+PASS phone-portrait: map opens from pause
+SHOT t08-phone-portrait-map.png
+FAIL phone-portrait: register opens with R
+SHOT t08-phone-portrait-register.png
+PASS phone-portrait: no errors (phone-portrait)
+PASS phone-landscape: canvas sits inside the bezel/screen wrap
+PASS phone-landscape: landscape deck flanks the screen (stick left, A/B right)
+PASS phone-landscape: all controls are inside the viewport
+SHOT t08-phone-landscape-title.png
+PASS phone-landscape: intro starts on NEW GAME
+SHOT t08-phone-landscape-intro.png
+PASS phone-landscape: intro skips to select
+SHOT t08-phone-landscape-select.png
+PASS phone-landscape: game starts from select
+SHOT t08-phone-landscape-overworld.png
+SHOT t08-phone-landscape-battle.png
+PASS phone-landscape: shop opens at stand 0
+SHOT t08-phone-landscape-shop.png
+PASS phone-landscape: pause opens
+SHOT t08-phone-landscape-pause.png
+PASS phone-landscape: map opens from pause
+SHOT t08-phone-landscape-map.png
+FAIL phone-landscape: register opens with R
+SHOT t08-phone-landscape-register.png
+PASS phone-landscape: no errors (phone-landscape)
+PASS small-portrait: canvas sits inside the bezel/screen wrap
+PASS small-portrait: portrait deck sits beneath the screen
+FAIL small-portrait: all controls are inside the viewport :: {"stick":{"x":22,"y":621,"w":128,"h":128},"btna":{"x":310,"y":633,"w":72,"h":72},"btnb":{"x":224,"y":665,"w":72,"h":72},"menubtn":{"x":150,"y":669,"w":74,"h":32},"vw":360,"vh":780}
+SHOT t08-small-portrait-title.png
+PASS small-portrait: intro starts on NEW GAME
+SHOT t08-small-portrait-intro.png
+PASS small-portrait: intro skips to select
+SHOT t08-small-portrait-select.png
+PASS small-portrait: game starts from select
+SHOT t08-small-portrait-overworld.png
+SHOT t08-small-portrait-battle.png
+PASS small-portrait: shop opens at stand 0
+SHOT t08-small-portrait-shop.png
+PASS small-portrait: pause opens
+SHOT t08-small-portrait-pause.png
+PASS small-portrait: map opens from pause
+SHOT t08-small-portrait-map.png
+FAIL small-portrait: register opens with R
+SHOT t08-small-portrait-register.png
+PASS small-portrait: no errors (small-portrait)
+PASS desktop: canvas sits inside the bezel/screen wrap
+PASS desktop: portrait deck sits beneath the screen
+PASS desktop: all controls are inside the viewport
+SHOT t08-desktop-title.png
+PASS desktop: intro starts on NEW GAME
+SHOT t08-desktop-intro.png
+PASS desktop: intro skips to select
+SHOT t08-desktop-select.png
+PASS desktop: game starts from select
+SHOT t08-desktop-overworld.png
+SHOT t08-desktop-battle.png
+PASS desktop: shop opens at stand 0
+SHOT t08-desktop-shop.png
+PASS desktop: pause opens
+SHOT t08-desktop-pause.png
+PASS desktop: map opens from pause
+SHOT t08-desktop-map.png
+FAIL desktop: register opens with R
+SHOT t08-desktop-register.png
+PASS desktop: no errors (desktop)
+== t08: 39 passed, 5 failed ==
