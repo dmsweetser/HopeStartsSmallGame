@@ -368,3 +368,60 @@ lives in `/tmp` (not committed). Nothing else touched.
 this pass's scope. The pause-menu map colours are still
 summer-locked; pass 18 (HUD/register/map) is the place to catch
 them.
+
+## Pass 7 — Stands and shops: the four farm stands — Nov 29, 2026
+
+**What changed** (`game.js`, stand prop only):
+- New `SEASON_STAND` table: per-season {awning, stripe, shade,
+  flower[3], snow}. Summer keeps the current red/cream awning
+  (`#b03a2e`/`#f2ead8`) and the counter exactly; spring is a soft
+  green awning (`#5a8a4a`/`#f2ead8`) with pastel blooms; fall is a
+  warm rust/ochre awning (`#a85a2a`/`#e8d8a8`); winter is a muted
+  blue-grey awning (`#5a6a7e`/`#d8dde2`) with snow on the top edge.
+  `TILE_COLORS` is untouched.
+- The stand is drawn directly every frame (not atlas-cached), so
+  the season is read live (`seasonKey()` / `darkness()`) — a season
+  change re-stocks every stand with no re-bake and no cache key,
+  same pattern as Pass 6's houses. New shared helpers: `standJar`
+  (amber honey / red preserves with lid + glint), `standBasket`
+  (brown weave heaped with blueberries), `standTray` (dark soil
+  tray with green sprouts), `standLantern` (dark frame, warm glow
+  halo at dusk/night, lit when `darkness() > 0.15` like Pass 6).
+- `drawStandProp` (now takes optional `season`, `lit`, like the
+  house/barn props) keeps the posts, the striped canopy, and the
+  counter in their exact places and adds: stitch shading on the
+  stripe seams, a hand-painted sign hanging under the canopy on
+  two strings (a blueberry cluster; a green wreath with a red
+  berry in winter), plank seams + shade under the wooden counter,
+  and seasonal stock on the counter — spring: seedling tray +
+  leafy greens + a pot of early flowers; summer: basket of
+  berries + heaped blueberries + honey jar + flower pot; fall:
+  pumpkin (reuses Pass 6's `pumpkin`) + squash + two honey jars;
+  winter: a bare counter with three jars of preserves and a
+  lantern that glows at dusk.
+- Footprint and collision are untouched: every addition sits
+  inside the drawn art (x px-3..px+35, y py-21..py+15); only the
+  counter row is solid, the awning row stays walkable. The barn
+  shop counter (inside the barn menu) is out of scope, as briefed.
+
+**Verification:** `node --check` passes. Rendered the REAL prop
+function (extracted from game.js) in all four seasons, day +
+dusk — `/tmp/stand-seasons.png` (harness
+`/tmp/render_stands.py`, `/tmp/shot_stands.js`): each stand at
+6× on grass with a red dashed outline of the original art box,
+plus an in-world-scale (3×) summer strip. The four seasons are
+clearly distinct (summer red awning with berries, fall rust
+awning with pumpkin + squash + honey, winter blue-grey awning
+with snow + wreath + lantern, spring green awning with seedlings
++ greens), the winter lantern glows at dusk with a warm halo,
+everything stays inside the art box, and the stand reads as a
+stocked market stall at game scale. No console errors.
+
+**Files touched:** `game.js` only (stand prop region). Render
+harness lives in `/tmp` (not committed). Nothing else touched.
+
+**Notes for later passes:** the 16px `makeTile` stand branch
+(title/select backdrops only) is still summer-locked — outside
+this pass's scope. The pause-menu map stand colours are still
+summer-locked; pass 18 (HUD/register/map) is the place to catch
+them.

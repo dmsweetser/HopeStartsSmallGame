@@ -1659,16 +1659,129 @@ function drawRescueBush(g, px, py, t) {
   const sx = px + [2, 13, 7, 12][s], sy = py + [3, 2, 0, 5][s];
   g.fillRect(sx, sy, 2, 2);
 }
-function drawStandProp(g, px, py) { // ~2.2 tiles wide; canopy top ~1.7x character height
+// Seasonal market-stand dressing (Pass 7 cosmetics). The game calls
+// the seasons "summer", "fall", "winter", "spring" (seasonKey()).
+// The stand is drawn directly every frame (not atlas-cached), so the
+// season is read live — a season change re-stocks every stand with
+// no re-bake and no per-frame cache cost. Footprint and collision
+// are untouched: every addition sits inside the drawn art
+// (x px-3..px+35, y py-21..py+15); only the counter row is solid.
+const SEASON_STAND = {
+  summer: { awning: "#b03a2e", stripe: "#f2ead8", shade: "#8a2a20", flower: ["#e86a8a", "#f2ead8", "#e8c832"], snow: false },
+  spring: { awning: "#5a8a4a", stripe: "#f2ead8", shade: "#42663a", flower: ["#f2a0c0", "#f2ead8", "#c9a0e8"], snow: false },
+  fall: { awning: "#a85a2a", stripe: "#e8d8a8", shade: "#7e421e", flower: ["#d97b2e", "#e8a83c", "#b85a2e"], snow: false },
+  winter: { awning: "#5a6a7e", stripe: "#d8dde2", shade: "#42505f", flower: [], snow: true },
+};
+// A jar on the counter: amber honey or red preserves, with a glint.
+function standJar(g, x, y, col) { // 3 wide x 5 tall at (x, y)
+  g.fillStyle = col; g.fillRect(x, y, 3, 5);
+  g.fillStyle = "#6f4525"; g.fillRect(x, y, 3, 1); // lid
+  g.fillStyle = "#fff3b0"; g.fillRect(x + 1, y + 2, 1, 2); // glint
+}
+// A basket heaped with berries: brown weave + a mound of dots.
+function standBasket(g, x, y) { // 9 wide x 3 tall, mound above
+  g.fillStyle = "#8a5a33"; g.fillRect(x, y, 9, 3);
+  g.fillStyle = "#6f4525"; g.fillRect(x, y + 2, 9, 1);
+  g.fillStyle = "#4a3a8e";
+  g.fillRect(x + 1, y - 2, 2, 2); g.fillRect(x + 4, y - 3, 2, 2); g.fillRect(x + 6, y - 2, 2, 2);
+  g.fillStyle = "#6a5ab0"; g.fillRect(x + 2, y - 2, 1, 1); g.fillRect(x + 5, y - 3, 1, 1);
+}
+// A seedling tray: dark soil tray with green sprouts.
+function standTray(g, x, y) { // 10 wide x 3 tall, sprouts above
+  g.fillStyle = "#5a3a20"; g.fillRect(x, y, 10, 3);
+  g.fillStyle = "#3f8f3a";
+  g.fillRect(x + 1, y - 2, 2, 2); g.fillRect(x + 4, y - 3, 2, 2); g.fillRect(x + 7, y - 2, 2, 2);
+  g.fillStyle = "#a5e878";
+  g.fillRect(x + 1, y - 2, 1, 1); g.fillRect(x + 5, y - 3, 1, 1); g.fillRect(x + 8, y - 2, 1, 1);
+}
+// A lantern on the counter: dark frame, warm glow at dusk/night.
+function standLantern(g, x, y, lit) { // 4 wide x 6 tall
+  if (lit) {
+    g.fillStyle = "rgba(255,190,80,0.35)";
+    g.fillRect(x - 2, y - 2, 8, 10);
+    g.fillStyle = "#ffd97a"; g.fillRect(x + 1, y + 1, 2, 4);
+  } else {
+    g.fillStyle = "#c9b083"; g.fillRect(x + 1, y + 1, 2, 4);
+  }
+  g.fillStyle = "#3a2a1a";
+  g.fillRect(x, y, 4, 1); g.fillRect(x, y + 5, 4, 1);
+  g.fillRect(x, y, 1, 6); g.fillRect(x + 3, y, 1, 6);
+}
+function drawStandProp(g, px, py, season, lit) { // ~2.2 tiles wide; canopy top ~1.7x character height
+  const seasonName = season || seasonKey();
+  const ss = SEASON_STAND[seasonName] || SEASON_STAND.summer;
+  const isLit = lit !== undefined ? lit : darkness() > 0.15;
   g.fillStyle = "#6f4a26";
   g.fillRect(px, py - 14, 2, 29); g.fillRect(px + 30, py - 14, 2, 29); // posts
-  g.fillStyle = "#b03a2e"; g.fillRect(px - 3, py - 21, 38, 6); // canopy
-  g.fillStyle = "#f2ead8"; for (let x = 1; x < 36; x += 8) g.fillRect(px - 3 + x, py - 21, 4, 6);
+  // striped awning, seasonal colours, with stitch shading on the stripe seams
+  g.fillStyle = ss.awning; g.fillRect(px - 3, py - 21, 38, 6);
+  g.fillStyle = ss.stripe; for (let x = 1; x < 36; x += 8) g.fillRect(px - 3 + x, py - 21, 4, 6);
+  g.fillStyle = ss.shade; for (let x = 0; x < 36; x += 8) g.fillRect(px - 3 + x, py - 21, 1, 6);
   g.fillStyle = "rgba(30,45,25,0.25)"; g.fillRect(px - 3, py - 15, 38, 1);
-  g.fillStyle = "#8a5a33"; g.fillRect(px - 1, py + 6, 34, 6); // counter
-  g.fillStyle = "#6f4525"; g.fillRect(px - 1, py + 11, 34, 1);
-  g.fillStyle = "#4a3a8e"; for (let x = 3; x < 30; x += 5) { g.fillRect(px + x, py + 3, 2, 2); }
-  g.fillStyle = "#e8c832"; g.fillRect(px + 26, py + 1, 3, 4); // honey jar glint
+  if (ss.snow) { // snow resting on the awning's top edge
+    g.fillStyle = "#eef2f6"; g.fillRect(px - 3, py - 21, 38, 2);
+    g.fillStyle = "#d5dde6"; g.fillRect(px - 3, py - 19, 38, 1);
+  }
+  // hand-painted sign hanging under the canopy: a berry cluster, or a wreath in winter
+  g.fillStyle = "#5a4632"; g.fillRect(px + 12, py - 15, 1, 1); g.fillRect(px + 20, py - 15, 1, 1); // strings
+  g.fillStyle = "#8a5a33"; g.fillRect(px + 11, py - 14, 11, 5);
+  g.strokeStyle = "#6f4525"; g.lineWidth = 1; g.strokeRect(px + 11.5, py - 13.5, 10, 4);
+  if (ss.snow) {
+    g.fillStyle = "#2c5a2c";
+    g.fillRect(px + 15, py - 13, 3, 1); g.fillRect(px + 15, py - 11, 3, 1);
+    g.fillRect(px + 14, py - 12, 1, 1); g.fillRect(px + 18, py - 12, 1, 1);
+    g.fillStyle = "#b03a2e"; g.fillRect(px + 16, py - 11, 1, 1);
+  } else {
+    g.fillStyle = "#4a3a8e";
+    g.fillRect(px + 14, py - 13, 2, 2); g.fillRect(px + 17, py - 13, 2, 2); g.fillRect(px + 15, py - 11, 2, 2);
+    g.fillStyle = "#6a5ab0"; g.fillRect(px + 15, py - 13, 1, 1);
+  }
+  // wooden counter with plank seams, and shade underneath it
+  g.fillStyle = "#8a5a33"; g.fillRect(px - 1, py + 6, 34, 6);
+  g.fillStyle = "#6f4525";
+  g.fillRect(px - 1, py + 11, 34, 1);
+  g.fillRect(px + 7, py + 6, 1, 5); g.fillRect(px + 15, py + 6, 1, 5); g.fillRect(px + 23, py + 6, 1, 5);
+  g.fillStyle = "rgba(30,45,25,0.25)"; g.fillRect(px + 2, py + 13, 28, 2);
+  // seasonal stock on the counter
+  if (seasonName === "spring") {
+    standTray(g, px + 1, py + 3); // seedling tray on the left
+    // leafy greens in the middle
+    g.fillStyle = "#3f8f3a";
+    g.fillRect(px + 13, py + 3, 3, 3); g.fillRect(px + 17, py + 2, 3, 4); g.fillRect(px + 21, py + 3, 3, 3);
+    g.fillStyle = "#a5e878";
+    g.fillRect(px + 14, py + 1, 2, 2); g.fillRect(px + 18, py, 2, 2); g.fillRect(px + 22, py + 1, 2, 2);
+    // early flowers in a pot on the right
+    g.fillStyle = "#8a5a33"; g.fillRect(px + 28, py + 3, 5, 3);
+    g.fillStyle = ss.flower[0]; g.fillRect(px + 29, py + 1, 2, 2);
+    g.fillStyle = ss.flower[2]; g.fillRect(px + 31, py, 2, 2);
+  } else if (seasonName === "fall") {
+    pumpkin(g, px + 1, py + 1); // pumpkin on the left
+    // squash in the middle
+    g.fillStyle = "#d97b2e"; g.fillRect(px + 11, py + 3, 9, 3);
+    g.fillStyle = "#b85a2e"; g.fillRect(px + 14, py + 3, 1, 3); g.fillRect(px + 17, py + 3, 1, 3);
+    g.fillStyle = "#7a5230"; g.fillRect(px + 15, py + 2, 1, 1);
+    // honey jars on the right
+    standJar(g, px + 23, py + 1, "#e8a83c");
+    standJar(g, px + 27, py + 1, "#c9842e");
+  } else if (seasonName === "winter") {
+    // bare counter: a few jars of preserves, and a lantern
+    standJar(g, px + 2, py + 1, "#e8a83c");
+    standJar(g, px + 6, py + 1, "#a83a2e");
+    standJar(g, px + 12, py + 1, "#e8a83c");
+    standLantern(g, px + 26, py, isLit);
+  } else { // summer: berries heaped high, flowers, bright awning
+    standBasket(g, px + 1, py + 3); // basket of berries on the left
+    // heaped blueberries in the middle
+    g.fillStyle = "#4a3a8e";
+    g.fillRect(px + 12, py + 3, 2, 2); g.fillRect(px + 15, py + 1, 2, 2); g.fillRect(px + 18, py + 3, 2, 2);
+    g.fillRect(px + 13, py + 5, 2, 1); g.fillRect(px + 17, py + 5, 2, 1);
+    g.fillStyle = "#6a5ab0"; g.fillRect(px + 16, py + 1, 1, 1); g.fillRect(px + 13, py + 3, 1, 1);
+    // honey jar + flowers in a pot on the right
+    standJar(g, px + 23, py + 1, "#e8a83c");
+    g.fillStyle = "#8a5a33"; g.fillRect(px + 28, py + 3, 5, 3);
+    g.fillStyle = ss.flower[0]; g.fillRect(px + 29, py + 1, 2, 2);
+    g.fillStyle = ss.flower[2]; g.fillRect(px + 31, py, 2, 2);
+  }
 }
 // Seasonal house/barn dressing (Pass 6 cosmetics). The game calls
 // the seasons "summer", "fall", "winter", "spring" (seasonKey()).
