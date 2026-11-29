@@ -34,6 +34,18 @@ The new game is being built from three sources:
 `index.html` is a placeholder page presenting these assets while the
 new game is built.
 
+## The world, to scale (`data/world.json`, `assets/world-scale.png`)
+
+The game world is rasterized from the real geography of the route
+(OpenStreetMap geometry — shapes only; no real place or street names
+are stored): **813 × 467 tiles at 25 meters a tile**, about
+20.3 × 11.7 km — the canal, the river, the road net, the woods and
+the towns all in their true places and proportions. Roads are drawn
+a little wide so they stay walkable; landforms are true scale.
+`data/world.json` holds the tile grid (grass, farmland, meadow,
+residential, commercial, wood, scrub, orchard, water, road, path),
+the legend, and the start (house) and end (barn land) tiles.
+
 ## The book
 
 - Audiobook: https://www.audible.com/pd/Hope-Starts-Small-Audiobook/B0DZPCHT4M
