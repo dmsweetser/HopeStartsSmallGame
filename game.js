@@ -2603,6 +2603,29 @@ function drawTitle() {
   if (!G.worldReady && !G.loadError) drawText(TEXT.title.growing, 240, 296, 11, "#cdbf9f", "center");
   if (G.loadError) drawText(TEXT.misc.noWorld, 240, 296, 11, "#e88", "center");
 }
+// Select-portrait height for a lead: its in-game height (every lead
+// draws at width 45 in play), scaled together so the tallest lead
+// fits the 52px portrait cell. At width 45 the sheet heights are
+// Frank 54, Constance 58, Jeremiah 72, Zoey 40, Lily 36, Oma 63,
+// so the scale is 52/72: Lily lands at ~63% of Constance and Zoey
+// at ~69%, and every portrait's feet share one baseline. A fixed
+// 52 for everyone made the children as tall as the adults here —
+// Lily and Zoey took up the full portrait height. Falls back to 52
+// while a sheet is still loading.
+function selectPortraitH(key) {
+  const im = walkImg(key);
+  if (!im) return 52;
+  const meta = walkMeta(key, im);
+  const at45 = 45 * (meta.b - meta.t) / (meta.r - meta.l);
+  let tallest = 0;
+  for (const k of LEAD_KEYS) {
+    const im2 = walkImg(k);
+    if (!im2) return 52;
+    const m2 = walkMeta(k, im2);
+    tallest = Math.max(tallest, 45 * (m2.b - m2.t) / (m2.r - m2.l));
+  }
+  return tallest > 0 ? at45 * 52 / tallest : 52;
+}
 function drawSelect() {
   // backdrop fills the whole screen, even where the zoomed stage
   // view extends past the 480x320 stage
@@ -2621,12 +2644,14 @@ function drawSelect() {
     const x = 240 + (colI - (cols - 1) / 2) * 82, y = row === 0 ? 46 : 118;
     if (i === G.selIdx) { ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - 27, y - 5, 54, 68); }
     // the portrait IS the in-game character: the walk sheet's
-    // down-facing stand frame (cast PNG only while it loads)
-    if (!drawWalkPortrait(ctx, k, x, y, 52)) {
+    // down-facing stand frame (cast PNG only while it loads), at
+    // true relative size and sharing the y+52 baseline
+    const ph = selectPortraitH(k);
+    if (!drawWalkPortrait(ctx, k, x, y + 52 - ph, ph)) {
       const im = IMG.cast[k];
       if (im && im.complete && im.naturalWidth > 0) {
-        const pw = 52 * im.naturalWidth / im.naturalHeight;
-        ctx.drawImage(im, x - pw / 2, y, pw, 52);
+        const pw = ph * im.naturalWidth / im.naturalHeight;
+        ctx.drawImage(im, x - pw / 2, y + 52 - ph, pw, ph);
       } else {
         ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
       }
