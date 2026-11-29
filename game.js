@@ -574,17 +574,18 @@ function tileCanvas32(ch, x, y, wframe) {
     const r = hash2(x * 7 + 3, y * 13 + 5) % 24;
     feat = r === 0 ? 1 : (r === 1 ? 2 : (r === 2 ? 3 : 0));
   }
-  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat;
-  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat);
+  const cleared = (ch === "W" || ch === "O") && isCleared(x, y);
+  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "");
+  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared);
   return TILE32_CACHE[key];
 }
-function makeTile32(ch, variant, wframe, mask, feat) {
+function makeTile32(ch, variant, wframe, mask, feat, cleared) {
   // Authored at 96px per tile (144 for the tree tiles) and drawn into
   // 48-unit destinations — a 2x supersample, so the in-game terrain
   // reads detailed and GBA-rich instead of flat and chunky.
   const TS = 96;
   const c = document.createElement("canvas"); c.width = TS;
-  c.height = (ch === "W" || ch === "O") ? TS * 1.5 : TS; // tree canopy overhangs the tile above
+  c.height = ((ch === "W" || ch === "O") && !cleared) ? TS * 1.5 : TS; // tree canopy overhangs the tile above; clearings are flat floor
   const g = c.getContext("2d");
   const P = TILE_COLORS[ch] || TILE_COLORS["."];
   const base = P[0], dark = P[1], light = P[2];
@@ -674,6 +675,13 @@ function makeTile32(ch, variant, wframe, mask, feat) {
     }
     flowers(5 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
     scatterProp(0);
+  } else if (ch === "W" && cleared) { // a carved clearing: shaded forest floor, no canopy
+    R(0, 0, TS, TS, "#265c1e");
+    grain(26, ["#1c4718", "#37802c"], 0, 4, TS, 94, 3);
+    for (let i = 0; i < 7; i++) tuft(rng() * TS, 60 + rng() * 34, 7 + rng() * 4, ["#1c4718", "#2f6126"]);
+    g.fillStyle = "rgba(16,38,12,0.35)"; // pooled shade, as at the canopy's hem
+    g.beginPath(); g.ellipse(48, 52, 44, 10, 0, 0, 7); g.fill();
+    leafSpeckle(30, 4, 8, 92, 92);
   } else if (ch === "W") { // wood: clustered canopy over a shaded floor, spilling over the tile above
     R(0, 48, TS, 96, "#265c1e");
     grain(26, ["#1c4718", "#37802c"], 0, 52, TS, 142, 3);
@@ -706,6 +714,10 @@ function makeTile32(ch, variant, wframe, mask, feat) {
       for (let i = 0; i < 9; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
       for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, ["#57a03a"]);
     }
+  } else if (ch === "O" && cleared) { // a carved clearing: orchard grass floor, no trees
+    R(0, 0, TS, TS, TILE_COLORS["."][0]);
+    softPatch(TILE_COLORS["."][1], 0.3, 3, 0, TS); softPatch(TILE_COLORS["."][2], 0.25, 2, 0, TS);
+    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 78, 7 + rng() * 4, [TILE_COLORS["."][1], "#4da336"]);
   } else if (ch === "O") { // orchard: two full trees in grass, bottom-anchored
     R(0, 48, TS, 96, TILE_COLORS["."][0]);
     softPatch(TILE_COLORS["."][1], 0.3, 3, 48, 144); softPatch(TILE_COLORS["."][2], 0.25, 2, 48, 144);
@@ -1006,7 +1018,7 @@ const G = {
   day: 1, clockMin: 8 * 60, playtime: 0, encCooldown: 0, stepAcc: 0,
   restX: 0, restY: 0, endgame: null, forageDay: {},
   sites: [], forage: [], stands: [], props: [], houseTile: null, barnTile: null,
-  wanderers: [], worldHouses: [],
+  wanderers: [], worldHouses: [], clearTiles: new Set(),
   wild: [], wildFound: {}, wildOrder: [], fullGatherDone: false,
   faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
 };
@@ -1022,6 +1034,7 @@ fetch("data/world.json").then(r => r.json()).then(w => {
   G.tiles = w.tiles; G.cols = w.cols; G.rows = w.rows;
   G.startTile = w.start; G.endTile = w.end;
   placeWorld();
+  computeClearings();
   G.worldReady = true;
 }).catch(() => { G.loadError = true; });
 
@@ -1037,14 +1050,44 @@ function standAt(tx, ty) {
   for (const s of G.stands) if (tx >= s.x && tx < s.x + 2 && ty === s.y) return s;
   return null;
 }
-function isSolidTile(tx, ty) {
-  if (tileAt(tx, ty) === "~") return true;
-  const p = propAt(tx, ty);
-  if (p) {
-    if (p.kind === "worldhouse" && tx === p.x + 1 && ty === p.y + 1) return false; // the doorstep
-    return true;
+// The tiles a prop's drawn art actually covers, for collision.
+// World-house art (~3 x ~2.6 tiles) spills its roof over the row
+// above the 3x2 footprint, and the barn's art (~5 x ~3.4 tiles)
+// spills over the row below its 5x3 footprint — the spill rows are
+// solid too, so a structure is solid on every tile it is drawn
+// over. The single opening is the barn's doorstep: the spill-row
+// tile in front of the big door. A world house's doorstep — the
+// tile in front of its door, just south of the footprint — was
+// never part of the footprint and stays walkable; the footprint's
+// own bottom-center tile is solid like the rest of the house.
+// (The start house's art fits its 4x3 footprint exactly.)
+function propSolidRect(p) {
+  if (p.kind === "worldhouse") return { x: p.x, y: p.y - 1, w: p.w, h: p.h + 1, door: null };
+  if (p.kind === "barn") return { x: p.x, y: p.y, w: p.w, h: p.h + 1, door: { x: p.x + 2, y: p.y + p.h } };
+  return { x: p.x, y: p.y, w: p.w, h: p.h, door: null };
+}
+function structSolidAt(tx, ty) {
+  for (const p of G.props) {
+    const r = propSolidRect(p);
+    if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) {
+      if (r.door && tx === r.door.x && ty === r.door.y) return false;
+      return true;
+    }
   }
-  if (standAt(tx, ty)) return true;
+  return !!standAt(tx, ty);
+}
+// Tiles carved out of the woodland at placement time (see
+// computeClearings): still 'W'/'O' in the grid, but they walk and
+// render as shaded forest floor so every target stays reachable
+// now that trees block.
+function isCleared(tx, ty) {
+  return !!G.clearTiles && G.clearTiles.has(ty * G.cols + tx);
+}
+function isSolidTile(tx, ty) {
+  const c = tileAt(tx, ty);
+  if (c === "~") return true;
+  if ((c === "W" || c === "O") && !isCleared(tx, ty)) return true; // trees block
+  if (structSolidAt(tx, ty)) return true;
   for (const s of G.sites) if (!s.done && s.x === tx && s.y === ty) return true;
   if (G.endgame) for (const b of G.endgame.bushes) if (b.x === tx && b.y === ty) return true;
   return false;
@@ -1099,7 +1142,7 @@ function placeWorld() {
     for (let y = t.y - 42; y <= t.y + 42; y++) for (let x = t.x - 42; x <= t.x + 42; x++) {
       const c = tileAt(x, y);
       if (".MFOS".indexOf(c) < 0) continue;
-      if (propAt(x, y) || standAt(x, y)) continue;
+      if (structSolidAt(x, y)) continue;
       let nearPath = false;
       for (let dy = -2; dy <= 2 && !nearPath; dy++) for (let dx = -2; dx <= 2; dx++) {
         const n = tileAt(x + dx, y + dy); if (n === "-" || n === "=") { nearPath = true; break; }
@@ -1118,6 +1161,7 @@ function placeWorld() {
     const x = 8 + ((rng() * (G.cols - 16)) | 0), y = 8 + ((rng() * (G.rows - 16)) | 0);
     const c = tileAt(x, y);
     if (".MW".indexOf(c) < 0) continue;
+    if (structSolidAt(x, y)) continue;
     let ok = true;
     for (const n of G.forage) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 7) { ok = false; break; }
     if (ok) for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 3) { ok = false; break; }
@@ -1134,7 +1178,7 @@ function placeWorld() {
     const x = 4 + ((wrng() * (G.cols - 8)) | 0), y = 4 + ((wrng() * (G.rows - 8)) | 0);
     const c = tileAt(x, y);
     if (".MWFS".indexOf(c) < 0) continue;
-    if (propAt(x, y) || standAt(x, y) || inFieldZone(x, y)) continue;
+    if (structSolidAt(x, y) || inFieldZone(x, y)) continue;
     if (Math.abs(x - st.x) + Math.abs(y - st.y) < 3) continue;
     let ok = true;
     for (const n of G.wild) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 6) { ok = false; break; }
@@ -1153,8 +1197,8 @@ function placeWorld() {
 // Houses at the characters' scale: a 3x2 block of residential (or
 // meadow) tiles, dry-footed, with a road or path just south of it.
 // Hash-gated and spaced ~6+ tiles apart, capped at 220. Deterministic
-// from the grid — no save data. The footprint is solid except the
-// doorstep tile (see isSolidTile).
+// from the grid — no save data. The whole drawn house is solid,
+// roof row included (see propSolidRect).
 function placeWorldHouses() {
   G.worldHouses = [];
   const rectsHit = (x, y, w, h, grow) => {
@@ -1189,12 +1233,177 @@ function placeWorldHouses() {
       for (let dy = 0; dy < 2 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
         if (propAt(x + dx, y + dy) || standAt(x + dx, y + dy)) ok = false;
       }
+      for (let dx = 0; dx < 3 && ok; dx++) {
+        if (standAt(x + dx, y - 1)) ok = false; // the solid roof row must not swallow a stand
+      }
       if (!ok || rectsHit(x, y, 3, 2, 2)) continue; // keep clear of the start house and barn
       const prop = { x: x, y: y, w: 3, h: 2, kind: "worldhouse", roof: hash2(x + 91, y + 47) % 3 };
       G.worldHouses.push(prop);
       G.props.push(prop);
     }
   }
+}
+// ---------------- clearings & reachability ----------------
+// Trees block (W/O are solid in isSolidTile), so once everything
+// is placed we make sure every critical target can still be
+// reached on foot from the spawn tile. Any target cut off by
+// woodland gets a clearing carved at placement time: the target's
+// own tile (a site on a tree tile renders as forest floor under
+// its bush) plus a minimal approach — a Dijkstra search from the
+// reached region where crossing a tree tile costs 1 and open
+// ground is free, so the carved path crosses as few trees as
+// possible. Carved tiles stay 'W'/'O' in the grid but walk and
+// render as shaded forest floor (isCleared / makeTile32).
+// Deterministic: fixed target order, fixed neighbour order,
+// strict-improvement relaxation with insertion-ordered ties.
+// Forage brambles that still end up unreachable are dropped —
+// they are a renewable extra, never a critical target.
+function computeClearings() {
+  const DIRS4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  const W = G.cols, H = G.rows, N = W * H;
+  const idx = (x, y) => y * W + x;
+  G.clearTiles = new Set();
+  // static solids, mirroring isSolidTile: water, structures
+  // (spill rows included, doorstep excluded), stands, and the
+  // rescue bushes themselves (you interact from alongside them)
+  const solid = new Uint8Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+    if (tileAt(x, y) === "~") solid[idx(x, y)] = 1;
+  for (const p of G.props) {
+    const r = propSolidRect(p);
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      if (r.door && x === r.door.x && y === r.door.y) continue;
+      solid[idx(x, y)] = 1;
+    }
+  }
+  for (const s of G.stands) for (let dx = 0; dx < 2; dx++) solid[idx(s.x + dx, s.y)] = 1;
+  for (const s of G.sites) solid[idx(s.x, s.y)] = 1;
+  const isTree = (x, y) => { const c = tileAt(x, y); return c === "W" || c === "O"; };
+  const walkable = (x, y) => x >= 0 && y >= 0 && x < W && y < H && !solid[idx(x, y)] &&
+    (!isTree(x, y) || G.clearTiles.has(idx(x, y)));
+  const spawn = { x: G.houseTile.x + 2, y: G.houseTile.y + G.houseTile.h };
+  const bfs = () => {
+    const seen = new Uint8Array(N);
+    const q = [idx(spawn.x, spawn.y)];
+    seen[q[0]] = 1;
+    for (let head = 0; head < q.length; head++) {
+      const cur = q[head], cx = cur % W, cy = (cur / W) | 0;
+      for (const d of DIRS4) {
+        const nx = cx + d[0], ny = cy + d[1];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = idx(nx, ny);
+        if (!seen[ni] && walkable(nx, ny)) { seen[ni] = 1; q.push(ni); }
+      }
+    }
+    return seen;
+  };
+  let reached = bfs();
+  const reachedAt = (x, y) => x >= 0 && y >= 0 && x < W && y < H && !!reached[idx(x, y)];
+  // Carve a minimal-tree path from the reached region to (tx, ty)
+  // and refresh the reached set. Returns false only if the tile is
+  // sealed off by water/structures alone (nothing carvable).
+  const carveTo = (tx, ty) => {
+    const dist = new Int32Array(N).fill(-1);
+    const prev = new Int32Array(N).fill(-1);
+    const heap = []; // [dist, seq, idx] — seq keeps ties deterministic
+    let seq = 0;
+    const push = (d, i) => {
+      heap.push([d, seq++, i]);
+      let c = heap.length - 1;
+      while (c > 0) {
+        const par = (c - 1) >> 1;
+        if (heap[par][0] < heap[c][0] || (heap[par][0] === heap[c][0] && heap[par][1] < heap[c][1])) break;
+        const t = heap[par]; heap[par] = heap[c]; heap[c] = t; c = par;
+      }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let c = 0;
+        for (;;) {
+          const l = 2 * c + 1, r = l + 1;
+          let m = c;
+          if (l < heap.length && (heap[l][0] < heap[m][0] || (heap[l][0] === heap[m][0] && heap[l][1] < heap[m][1]))) m = l;
+          if (r < heap.length && (heap[r][0] < heap[m][0] || (heap[r][0] === heap[m][0] && heap[r][1] < heap[m][1]))) m = r;
+          if (m === c) break;
+          const t = heap[m]; heap[m] = heap[c]; heap[c] = t; c = m;
+        }
+      }
+      return top;
+    };
+    // seed from the frontier: reached tiles beside unreached ground
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = idx(x, y);
+      if (!reached[i]) continue;
+      for (const d of DIRS4) {
+        const nx = x + d[0], ny = y + d[1];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        if (!reached[idx(nx, ny)] && !solid[idx(nx, ny)]) { dist[i] = 0; push(0, i); break; }
+      }
+    }
+    const target = idx(tx, ty);
+    if (dist[target] === 0) return true;
+    while (heap.length) {
+      const top = pop();
+      const d = top[0], cur = top[2];
+      if (d !== dist[cur]) continue;
+      if (cur === target) break;
+      const cx = cur % W, cy = (cur / W) | 0;
+      for (const dd of DIRS4) {
+        const nx = cx + dd[0], ny = cy + dd[1];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = idx(nx, ny);
+        if (solid[ni]) continue;
+        const nd = d + ((isTree(nx, ny) && !G.clearTiles.has(ni)) ? 1 : 0);
+        if (dist[ni] === -1 || nd < dist[ni]) { dist[ni] = nd; prev[ni] = cur; push(nd, ni); }
+      }
+    }
+    if (dist[target] < 0) return false;
+    let cur = target, guard = 0;
+    while (cur !== -1 && guard++ < N) {
+      if (isTree(cur % W, (cur / W) | 0)) G.clearTiles.add(cur);
+      cur = prev[cur];
+    }
+    reached = bfs();
+    return true;
+  };
+  // rescue sites: you stand alongside the bush (Manhattan 1)
+  for (const s of G.sites) {
+    if (isTree(s.x, s.y)) G.clearTiles.add(idx(s.x, s.y)); // forest floor under the bush
+    if (DIRS4.some(d => reachedAt(s.x + d[0], s.y + d[1]))) continue;
+    for (const d of DIRS4) {
+      const nx = s.x + d[0], ny = s.y + d[1];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || solid[idx(nx, ny)]) continue;
+      if (carveTo(nx, ny)) break;
+    }
+  }
+  // wild plants: you step onto the tile itself
+  for (const n of G.wild) {
+    if (!reachedAt(n.x, n.y)) carveTo(n.x, n.y);
+  }
+  // stands: any tile in the interact box (x-1..x+2, y-1..y+1)
+  for (const s of G.stands) {
+    let ok = false;
+    for (let dy = -1; dy <= 1 && !ok; dy++) for (let dx = -1; dx <= 2 && !ok; dx++)
+      if (reachedAt(s.x + dx, s.y + dy)) ok = true;
+    if (ok) continue;
+    for (let dy = -1; dy <= 1 && !ok; dy++) for (let dx = -1; dx <= 2 && !ok; dx++) {
+      const nx = s.x + dx, ny = s.y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || solid[idx(nx, ny)]) continue;
+      if (carveTo(nx, ny)) ok = true;
+    }
+  }
+  // the barn land: the end tile itself, and the barn's doorstep
+  if (!reachedAt(G.endTile.x, G.endTile.y)) carveTo(G.endTile.x, G.endTile.y);
+  const bd = propSolidRect(G.barnTile).door;
+  if (bd && !reachedAt(bd.x, bd.y)) carveTo(bd.x, bd.y);
+  // forage: keep only what you can stand on or beside
+  const before = G.forage.length;
+  G.forage = G.forage.filter(n => reachedAt(n.x, n.y) ||
+    DIRS4.some(d => reachedAt(n.x + d[0], n.y + d[1])));
+  G.forageDropped = before - G.forage.length;
 }
 function areaKeyAt(tx, ty) {
   const en = G.endTile;
@@ -1259,6 +1468,25 @@ function loadGame() {
     G.endgame.fieldTiles = fieldTilesList(); // deterministic from the grid
   }
   G.trail = [];
+  // Collision changed in fix pass 6 (trees and full structures are
+  // solid now): a position saved by an older build can sit inside a
+  // tile that blocks today. If the restored spot — or the rest
+  // spot Alvin wakes you at — is inside something solid, step out
+  // to the nearest tile with a free collision box.
+  const unstick = (x, y) => {
+    if (!boxSolid(x, y)) return [x, y];
+    const ctx0 = Math.floor(x / TILE), cty0 = Math.floor(y / TILE);
+    for (let r = 0; r <= 40; r++) {
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const nx = (ctx0 + dx) * TILE + 24, ny = (cty0 + dy) * TILE + 47;
+        if (!boxSolid(nx, ny)) return [nx, ny];
+      }
+    }
+    return [x, y];
+  };
+  [G.px, G.py] = unstick(G.px, G.py);
+  [G.restX, G.restY] = unstick(G.restX, G.restY);
   return true;
 }
 function newGame(lead) {
@@ -2309,7 +2537,7 @@ function fieldTilesList() {
     const row = [];
     for (let x = barn.x - 18; x <= barn.x + 21; x++) {
       const c = tileAt(x, y);
-      if (".FM".indexOf(c) < 0 || propAt(x, y) || standAt(x, y)) continue;
+      if (".FM".indexOf(c) < 0 || structSolidAt(x, y)) continue;
       if (G.sites.some(s => s.x === x && s.y === y)) continue;
       row.push({ x: x, y: y });
     }
