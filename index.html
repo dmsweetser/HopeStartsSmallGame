@@ -7,29 +7,18 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="shell">
-  <div id="bezel">
-    <canvas id="game" width="480" height="320"></canvas>
-    <div id="booklinks" class="hidden">
-      <a href="https://www.audible.com/pd/Hope-Starts-Small-Audiobook/B0DZPCHT4M" target="_blank" rel="noopener">Listen to the audiobook</a>
-      <span class="dot">·</span>
-      <a href="https://www.amazon.com/dp/B0DXVKQHZ2" target="_blank" rel="noopener">Read the book</a>
-    </div>
-    <div id="brand">HOPE STARTS SMALL</div>
-  </div>
-  <div id="deck">
-    <div id="dpad">
-      <button type="button" class="dbtn" id="dup" aria-label="Up">&#9650;</button>
-      <button type="button" class="dbtn" id="dleft" aria-label="Left">&#9664;</button>
-      <div id="dpadc"></div>
-      <button type="button" class="dbtn" id="dright" aria-label="Right">&#9654;</button>
-      <button type="button" class="dbtn" id="ddown" aria-label="Down">&#9660;</button>
-    </div>
-    <button id="menubtn" type="button">MENU</button>
-    <div id="abtns">
-      <button id="btnb" type="button">B</button>
-      <button id="btna" type="button">A</button>
-    </div>
+<canvas id="game" width="480" height="320"></canvas>
+<div id="booklinks" class="hidden">
+  <a href="https://www.audible.com/pd/Hope-Starts-Small-Audiobook/B0DZPCHT4M" target="_blank" rel="noopener">Listen to the audiobook</a>
+  <span class="dot">·</span>
+  <a href="https://www.amazon.com/dp/B0DXVKQHZ2" target="_blank" rel="noopener">Read the book</a>
+</div>
+<div id="touchui">
+  <div id="stick"><div id="knob"></div></div>
+  <button id="menubtn" type="button">MENU</button>
+  <div id="abtns">
+    <button id="btnb" type="button">B</button>
+    <button id="btna" type="button">A</button>
   </div>
 </div>
 <script src="text.js"></script>

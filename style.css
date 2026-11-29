@@ -1,124 +1,77 @@
-/* Hope Starts Small — handheld shell presentation.
-   Portrait: screen on top, Game Boy deck below.
-   Landscape (short screens): deck splits around the centered screen.
-   Desktop: the same handheld, centered. Sized in vmin so the whole
-   console fits 100dvh without scrolling. */
+/* Hope Starts Small — fullscreen presentation.
+   The canvas fills the whole viewport (100dvw x 100dvh); touch
+   controls float over it: an 8-way snap joystick bottom-left,
+   A / B buttons bottom-right, a MENU pill top-right. In portrait
+   they overlay the lower corners; in landscape the same corners
+   read as off to the sides of the play field. */
 :root {
-  --screenw: min(94vw, calc((100dvh - 38vmin) * 1.5), 760px);
-  --shell: #4a4468;
-  --shell-dark: #37324f;
-  --shell-edge: #5d5682;
-  --btn: #2e2a45;
-  --btn-edge: #191625;
-  --berry: #8e3a5e;
-  --berry-dark: #6e2a49;
+  --btn: rgba(46, 42, 69, 0.72);
+  --btn-edge: rgba(20, 17, 32, 0.8);
+  --berry: rgba(142, 58, 94, 0.78);
+  --berry-dark: rgba(110, 42, 73, 0.85);
   --cream: #f2ead8;
 }
 html, body {
-  margin: 0; padding: 0; background: #14230f; height: 100%;
+  margin: 0; padding: 0; background: #101410; height: 100%;
   font-family: Georgia, 'Times New Roman', serif; color: var(--cream);
   overflow: hidden; -webkit-user-select: none; user-select: none;
   touch-action: none; -webkit-tap-highlight-color: transparent;
 }
-body {
-  display: flex; align-items: center; justify-content: center;
-  min-height: 100dvh;
-}
-#shell {
-  display: flex; flex-direction: column; align-items: center;
-  gap: 1.6vmin; padding: 1.2vmin; box-sizing: border-box;
-}
-/* ---------- screen bezel ---------- */
-#bezel {
-  position: relative;
-  background: linear-gradient(160deg, var(--shell-edge), var(--shell) 45%, var(--shell-dark));
-  border-radius: 3vmin;
-  padding: 2vmin 2vmin 1.2vmin;
-  box-shadow: 0 1.2vmin 3vmin rgba(0, 0, 0, 0.55), inset 0 2px 3px rgba(255, 255, 255, 0.18);
-}
 canvas#game {
-  width: var(--screenw); height: auto; aspect-ratio: 3 / 2; display: block;
+  position: fixed; inset: 0;
+  width: 100dvw; height: 100dvh; display: block;
   image-rendering: pixelated; image-rendering: crisp-edges;
-  background: #20391a; border-radius: 1.2vmin;
-  box-shadow: inset 0 0 0 3px #141126, 0 0 0 2px rgba(0, 0, 0, 0.35);
-}
-#brand {
-  margin-top: 1vmin; text-align: center;
-  font-size: clamp(9px, 2vmin, 14px); letter-spacing: 0.42em; text-indent: 0.42em;
-  color: #cfc4e8; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-  font-family: 'Courier New', monospace; font-weight: bold;
+  background: #101410;
 }
 #booklinks {
-  position: absolute; left: 0; right: 0; bottom: 4.6vmin;
-  text-align: center; font-size: clamp(10px, 2.4vmin, 15px);
-  text-shadow: 0 1px 3px #000; z-index: 5;
+  position: fixed; left: 0; right: 0; bottom: 10px; z-index: 30;
+  text-align: center; font-size: clamp(11px, 2.6vmin, 15px);
+  text-shadow: 0 1px 3px #000; pointer-events: auto;
 }
 #booklinks a { color: #ffd97a; text-decoration: none; margin: 0 6px; }
 #booklinks a:hover { text-decoration: underline; }
 #booklinks .dot { color: #cdbf9f; }
 .hidden { display: none !important; }
-/* ---------- control deck (portrait: one row under the screen) ---------- */
-#deck {
-  display: flex; align-items: center; justify-content: space-between;
-  width: var(--screenw); padding: 0 1vmin; box-sizing: border-box;
+/* ---------- floating touch controls ---------- */
+#touchui { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+#touchui > * { pointer-events: auto; }
+#stick {
+  position: absolute; left: 18px; bottom: 18px;
+  width: 124px; height: 124px; border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, rgba(93, 86, 130, 0.5), rgba(46, 42, 69, 0.62) 70%);
+  border: 2px solid var(--btn-edge);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 2px 6px rgba(255, 255, 255, 0.15);
+  touch-action: none;
 }
-#dpad {
-  display: grid; flex: none;
-  width: min(27vmin, 156px); height: min(27vmin, 156px);
-  grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
-  filter: drop-shadow(0 0.6vmin 0.8vmin rgba(0, 0, 0, 0.45));
+#knob {
+  position: absolute; left: 50%; top: 50%;
+  width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, rgba(185, 178, 217, 0.95), rgba(76, 70, 112, 0.95) 68%);
+  border: 2px solid var(--btn-edge);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
 }
-.dbtn {
-  border: 2px solid var(--btn-edge); background: var(--btn); color: #b9b2d9;
-  font-size: min(4.2vmin, 20px); line-height: 1; cursor: pointer; padding: 0;
-  font-family: 'Courier New', monospace;
-}
-.dbtn.on, .dbtn:active { background: #4c4670; color: #fff; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6); }
-#dup    { grid-area: 1 / 2; border-radius: 1.2vmin 1.2vmin 0 0; border-bottom: none; }
-#dleft  { grid-area: 2 / 1; border-radius: 1.2vmin 0 0 1.2vmin; border-right: none; }
-#dpadc  { grid-area: 2 / 2; background: var(--btn); }
-#dright { grid-area: 2 / 3; border-radius: 0 1.2vmin 1.2vmin 0; border-left: none; }
-#ddown  { grid-area: 3 / 2; border-radius: 0 0 1.2vmin 1.2vmin; border-top: none; }
 #menubtn {
-  align-self: flex-end; margin-bottom: 1.6vmin;
-  background: var(--btn); color: #cfc4e8;
+  position: absolute; top: 12px; right: 12px;
+  background: var(--btn); color: #e6def7;
   border: 2px solid var(--btn-edge); border-radius: 999px;
   font-family: 'Courier New', monospace; font-weight: bold;
-  font-size: clamp(9px, 2vmin, 13px); letter-spacing: 0.22em; text-indent: 0.22em;
-  padding: 0.9vmin 2.4vmin; cursor: pointer;
-  box-shadow: 0 0.5vmin 0.9vmin rgba(0, 0, 0, 0.45);
+  font-size: 12px; letter-spacing: 0.22em; text-indent: 0.22em;
+  padding: 7px 14px; cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
 }
-#menubtn:active { background: #4c4670; color: #fff; }
-#abtns { display: flex; flex: none; align-items: flex-start; gap: 2.2vmin; }
+#menubtn:active { background: rgba(76, 70, 112, 0.9); color: #fff; }
+#abtns { position: absolute; right: 18px; bottom: 18px; display: flex; align-items: flex-start; gap: 14px; }
 #abtns button {
-  width: min(14.5vmin, 78px); height: min(14.5vmin, 78px); border-radius: 50%;
+  width: 72px; height: 72px; border-radius: 50%;
   border: 2px solid var(--berry-dark);
-  background: radial-gradient(circle at 35% 30%, #b04a76, var(--berry) 62%, var(--berry-dark));
+  background: radial-gradient(circle at 35% 30%, rgba(176, 74, 118, 0.85), var(--berry) 62%, var(--berry-dark));
   color: #ffe9f2; font-family: 'Courier New', monospace; font-weight: bold;
-  font-size: min(5vmin, 24px); cursor: pointer;
-  box-shadow: 0 0.7vmin 1.1vmin rgba(0, 0, 0, 0.5);
+  font-size: 22px; cursor: pointer;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+  touch-action: none;
 }
-#btnb { margin-top: 5vmin; }
+#btnb { margin-top: 32px; }
 #abtns button.on, #abtns button:active {
-  background: radial-gradient(circle at 35% 30%, #8e3a5e, #6e2a49 70%);
+  background: radial-gradient(circle at 35% 30%, rgba(142, 58, 94, 0.9), rgba(110, 42, 73, 0.95) 70%);
   box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.55);
-}
-/* ---------- landscape phones: deck splits around the screen ---------- */
-@media (orientation: landscape) and (max-height: 620px) {
-  :root { --screenw: min(calc((100dvh - 18vmin) * 1.5), 56vw); }
-  #shell {
-    display: grid;
-    grid-template-columns: auto auto auto;
-    grid-template-rows: auto auto;
-    grid-template-areas:
-      "dpad bezel ab"
-      "dpad menu ab";
-    column-gap: 2.4vmin; row-gap: 0.8vmin;
-    align-content: center; justify-content: center;
-  }
-  #deck { display: contents; }
-  #bezel { grid-area: bezel; }
-  #dpad { grid-area: dpad; align-self: center; }
-  #menubtn { grid-area: menu; justify-self: center; align-self: start; margin-bottom: 0; }
-  #abtns { grid-area: ab; align-self: center; }
 }

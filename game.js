@@ -9,13 +9,28 @@
 (function () {
 
 // ---------------- constants ----------------
-const TILE = 32, VIEW_W = 15, VIEW_H = 10;
-const WALK_SPEED = 176;              // ~5.5 tiles per second
+// World units are FIXED at 48px per tile; the camera display scale
+// (see drawWorld) decides how big a tile appears on screen, so the
+// game sits close to the character on any display.
+const TILE = 48;
+const WALK_SPEED = 264;              // ~5.5 tiles per second
 const SAVE_KEY = "hss-save-v1";
 const MUSIC_KEY = "hss-music";
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 ctx.imageSmoothingEnabled = false;
+// The canvas fills the whole viewport; its internal resolution
+// follows the window (capped at 1600px a side for perf). VW/VH are
+// the current canvas pixel size — all screen-space UI anchors to them.
+let VW = 480, VH = 320;
+function resizeCanvas() {
+  VW = Math.max(240, Math.min(window.innerWidth || 480, 1600));
+  VH = Math.max(240, Math.min(window.innerHeight || 320, 1600));
+  if (canvas.width !== VW) canvas.width = VW;
+  if (canvas.height !== VH) canvas.height = VH;
+}
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
 
 // ---------------- utils ----------------
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -82,27 +97,58 @@ const Input = {
     window.addEventListener("keydown", dn);
     window.addEventListener("keyup", up);
     window.addEventListener("pointerdown", () => Music.unlock(), { passive: true });
-    // handheld deck controls (always visible): the D-pad feeds the
-    // same held/pressed state as the arrow keys, so every menu and
-    // the overworld read it exactly like the keyboard. Multi-touch
-    // works because each button tracks its own pointer events.
-    const bindDir = (id, key) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const on = e => {
-        e.preventDefault(); Music.unlock();
-        if (!this.held[key]) this.pressed[key] = true;
-        this.held[key] = true; el.classList.add("on");
+    // Floating joystick (bottom-left): an 8-way SELECTOR, not a free
+    // analog stick. Past a small dead zone the angle snaps to the
+    // nearest 45 degrees and holds exactly those direction keys
+    // (diagonals hold two), feeding the same held/pressed state as
+    // the keyboard — so menus and the overworld read it identically.
+    // The knob parks at a fixed radius in the snapped direction.
+    // Its pointer is tracked by id, so A / B taps land independently
+    // (multi-touch).
+    const stick = document.getElementById("stick");
+    const knob = document.getElementById("knob");
+    if (stick && knob) {
+      const STICK_DIRS = [
+        ["arrowright"], ["arrowdown", "arrowright"], ["arrowdown"], ["arrowdown", "arrowleft"],
+        ["arrowleft"], ["arrowup", "arrowleft"], ["arrowup"], ["arrowup", "arrowright"],
+      ];
+      const BASE_R = 62, KNOB_TRAVEL = 35, DEAD = BASE_R * 0.18; // ~11px dead zone
+      let stickId = null, stickCX = 0, stickCY = 0;
+      const setDirs = dirs => {
+        for (const k of ["arrowup", "arrowdown", "arrowleft", "arrowright"]) {
+          const on = dirs.indexOf(k) >= 0;
+          if (on && !this.held[k]) this.pressed[k] = true;
+          this.held[k] = on;
+        }
       };
-      const off = () => { this.held[key] = false; el.classList.remove("on"); };
-      el.addEventListener("pointerdown", on);
-      el.addEventListener("pointerup", off);
-      el.addEventListener("pointercancel", off);
-      el.addEventListener("pointerleave", off);
-      el.addEventListener("contextmenu", e => e.preventDefault());
-    };
-    bindDir("dup", "arrowup"); bindDir("ddown", "arrowdown");
-    bindDir("dleft", "arrowleft"); bindDir("dright", "arrowright");
+      const placeKnob = (dx, dy) => { knob.style.transform = "translate(" + dx + "px, " + dy + "px)"; };
+      const onStickMove = e => {
+        if (e.pointerId !== stickId) return;
+        const dx = e.clientX - stickCX, dy = e.clientY - stickCY;
+        if (Math.hypot(dx, dy) < DEAD) { setDirs([]); placeKnob(0, 0); return; }
+        const idx = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+        setDirs(STICK_DIRS[idx]);
+        placeKnob(Math.round(Math.cos(idx * Math.PI / 4) * KNOB_TRAVEL),
+                  Math.round(Math.sin(idx * Math.PI / 4) * KNOB_TRAVEL));
+      };
+      const onStickEnd = e => {
+        if (e.pointerId !== stickId) return;
+        stickId = null; setDirs([]); placeKnob(0, 0);
+      };
+      stick.addEventListener("pointerdown", e => {
+        e.preventDefault(); Music.unlock();
+        if (stickId !== null) return;
+        stickId = e.pointerId;
+        const r = stick.getBoundingClientRect();
+        stickCX = r.left + r.width / 2; stickCY = r.top + r.height / 2;
+        try { stick.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety */ }
+        onStickMove(e);
+      });
+      stick.addEventListener("pointermove", onStickMove);
+      stick.addEventListener("pointerup", onStickEnd);
+      stick.addEventListener("pointercancel", onStickEnd);
+      stick.addEventListener("contextmenu", e => e.preventDefault());
+    }
     const bindBtn = (id, set) => {
       const el = document.getElementById(id);
       el.addEventListener("pointerdown", e => { e.preventDefault(); Music.unlock(); el.classList.add("on"); set(true); });
@@ -472,10 +518,11 @@ function tileCanvas(ch, x, y, wframe) {
   return TILE_CACHE[key];
 }
 
-// ---------------- detailed 32px overworld tile atlas ----------------
-// The overworld renders from this atlas (each world tile drawn at
-// 32 canvas px, in the spirit of assets/tileset.png). The 16px tiles
-// above remain in use for the title and select backdrops only.
+// ---------------- detailed overworld tile atlas ----------------
+// The overworld renders from this atlas (each world tile drawn into
+// a 48-unit destination — 48x72 for the tree tiles — in the spirit
+// of assets/tileset.png). The 16px tiles above remain in use for the
+// title and select backdrops only.
 // mask bits: 1=N, 2=E, 4=S, 8=W. For water it marks land neighbours
 // (shorelines); for residential it marks road neighbours (driveways).
 // feat: deterministic per-tile feature (scatter prop / house / block).
@@ -793,8 +840,9 @@ function drawBarnProp(g, px, py) { // 5 wide x ~3.4 tall tiles; big door ~1.6x c
   g.beginPath(); g.moveTo(px + 31, py + 19); g.lineTo(px + 49, py + 54); g.moveTo(px + 49, py + 19); g.lineTo(px + 31, py + 54); g.stroke();
   g.fillStyle = "#ffe9a0"; g.fillRect(px + 10, py + 24, 7, 7); g.fillRect(px + 63, py + 24, 7, 7);
 }
-// World houses (drawn in screen px): ~3 tiles wide x ~2.6 tiles tall,
-// bottom edge on the block's south side, roof color by hash.
+// World houses (art authored at 96x83, drawn x1.5 into world
+// units): ~3 tiles wide x ~2.6 tiles tall, bottom edge on the
+// block's south side, roof color by hash.
 const ROOF_COLORS = [["#9c5133", "#74381f"], ["#5a6a7e", "#42505f"], ["#4c6a4a", "#38543a"]];
 function drawWorldHouseProp(g, px, bottomY, roofIdx) {
   const rc = ROOF_COLORS[roofIdx % ROOF_COLORS.length];
@@ -1083,7 +1131,7 @@ function areaKeyAt(tx, ty) {
 // ---------------- save / load ----------------
 function saveGame(silent) {
   const data = {
-    zoom2: true, // positions saved in 32px-tile world units
+    zoom3: true, // positions saved in 48px-tile world units
     lead: G.lead, px: G.px, py: G.py, berries: G.berries, bag: G.bag,
     lv: G.lv, xp: G.xp, hp: G.hp, rescues: G.rescues, bosses: G.bosses,
     arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
@@ -1105,8 +1153,10 @@ function loadGame() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
   if (!d) return false;
-  if (!d.zoom2) { // migrate a pre-zoom save: world positions were 16px-tile units
-    d.px *= 2; d.py *= 2; d.restX = (d.restX || 0) * 2; d.restY = (d.restY || 0) * 2;
+  if (!d.zoom3) { // migrate older saves: zoom2 positions were 32px-tile
+    // units (x1.5 into 48px units); pre-zoom saves were 16px units (x3)
+    const f = d.zoom2 ? 1.5 : 3;
+    d.px *= f; d.py *= f; d.restX = (d.restX || 0) * f; d.restY = (d.restY || 0) * f;
   }
   G.lead = d.lead; G.px = d.px; G.py = d.py; G.berries = d.berries; G.bag = d.bag || {};
   G.lv = d.lv; G.xp = d.xp; G.hp = d.hp; G.rescues = d.rescues || {};
@@ -1135,7 +1185,7 @@ function loadGame() {
 function newGame(lead) {
   G.lead = lead;
   const hx = G.houseTile.x + 2, hy = G.houseTile.y + G.houseTile.h;
-  G.px = hx * TILE + 16; G.py = hy * TILE + 28;
+  G.px = hx * TILE + 24; G.py = hy * TILE + 42;
   G.restX = G.px; G.restY = G.py;
   G.berries = 8; G.bag = { "watering-can": 1 };
   G.lv = 1; G.xp = 0; G.hp = alvinMaxHp();
@@ -1146,7 +1196,7 @@ function newGame(lead) {
   G.faceDir = "down"; G.walkDist = 0; G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
-  G.trail = []; G.ax = G.px - 36; G.ay = G.py;
+  G.trail = []; G.ax = G.px - 54; G.ay = G.py;
   G.mode = "play";
   saveGame(true);
   startDialogue(TEXT.leads[lead].intro.slice(), null);
@@ -1279,8 +1329,8 @@ function restAtBarn() {
 
 // ---------------- movement & world update ----------------
 function boxSolid(nx, ny) {
-  const x0 = Math.floor((nx - 6) / TILE), x1 = Math.floor((nx + 6) / TILE);
-  const y0 = Math.floor((ny - 8) / TILE), y1 = Math.floor(ny / TILE);
+  const x0 = Math.floor((nx - 9) / TILE), x1 = Math.floor((nx + 9) / TILE);
+  const y0 = Math.floor((ny - 12) / TILE), y1 = Math.floor(ny / TILE);
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++)
     if (isSolidTile(tx, ty)) return true;
   return false;
@@ -1375,16 +1425,16 @@ function updatePlay(dt) {
 function updateAlvin(dt) {
   let target = null;
   for (const p of G.trail) {
-    if (Math.hypot(p.x - G.px, p.y - G.py) >= 32) { target = p; break; }
+    if (Math.hypot(p.x - G.px, p.y - G.py) >= 48) { target = p; break; }
   }
-  if (!target) target = G.trail[G.trail.length - 1] || { x: G.px - 32, y: G.py };
+  if (!target) target = G.trail[G.trail.length - 1] || { x: G.px - 48, y: G.py };
   // step aside when the player rests
-  if (!G.moving && Math.hypot(G.ax - G.px, G.ay - G.py) < 22) {
-    target = { x: G.px - G.face * 26, y: G.py + 14 };
+  if (!G.moving && Math.hypot(G.ax - G.px, G.ay - G.py) < 33) {
+    target = { x: G.px - G.face * 39, y: G.py + 21 };
   }
   const d = Math.hypot(target.x - G.ax, target.y - G.ay);
-  const sp = d > 140 ? 480 : 270;
-  if (d > 3) {
+  const sp = d > 210 ? 720 : 405;
+  if (d > 4.5) {
     const mx = (target.x - G.ax) / d, my = (target.y - G.ay) / d;
     const step = Math.min(d, sp * dt);
     G.ax += mx * step;
@@ -1420,7 +1470,7 @@ function startRandomBattle(pt) {
 
 // ---------------- drawing: world ----------------
 const tintCanvas = document.createElement("canvas");
-tintCanvas.width = 480; tintCanvas.height = 320;
+tintCanvas.width = VW; tintCanvas.height = VH; // re-synced to the canvas size in drawWorld
 function darkness() {
   const h = G.clockMin / 60;
   if (h >= 8 && h < 17) return 0;
@@ -1429,43 +1479,52 @@ function darkness() {
   return (1 - (h - 5) / 3) * 0.42; // 5..8 dawn
 }
 function drawWorld() {
-  const camX = clamp(G.px - 240, 0, Math.max(0, G.cols * TILE - 480));
-  const camY = clamp(G.py - 170, 0, Math.max(0, G.rows * TILE - 320));
+  // Camera: the world is drawn in world units (48px per tile) through
+  // a display transform. S targets ~8 tiles across (and ~6 down) and
+  // is capped so a tile never displays larger than 96px — the view
+  // stays close to the character on phones and desktops alike.
+  const S = clamp(Math.min(VW / (8 * TILE), VH / (6 * TILE)), 0.6, 2);
+  const viewW = VW / S, viewH = VH / S; // visible span, world units
+  const camX = clamp(G.px - viewW / 2, 0, Math.max(0, G.cols * TILE - viewW));
+  const camY = clamp(G.py - viewH / 2, 0, Math.max(0, G.rows * TILE - viewH));
   const wframe = ((G.time / 450) | 0) % 2;
+  ctx.setTransform(S, 0, 0, S, -camX * S, -camY * S);
   const tx0 = Math.floor(camX / TILE), ty0 = Math.floor(camY / TILE);
-  for (let ty = ty0; ty <= ty0 + VIEW_H; ty++) for (let tx = tx0; tx <= tx0 + VIEW_W; tx++) {
+  const tx1 = Math.floor((camX + viewW) / TILE), ty1 = Math.floor((camY + viewH) / TILE);
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
     const timg = tileCanvas32(tileAt(tx, ty), tx, ty, wframe);
-    // tree tiles are 48 tall: anchored to the tile's bottom, canopy over the tile above
-    ctx.drawImage(timg, tx * TILE - camX, ty * TILE - camY - (timg.height - TILE));
+    const th = timg.height * TILE / timg.width; // 48, or 72 for tree tiles
+    // tree tiles are taller: anchored to the tile's bottom, canopy over the tile above
+    ctx.drawImage(timg, tx * TILE, ty * TILE - (th - TILE), TILE, th);
   }
   // endgame field soil
   if (G.endgame) for (const b of G.endgame.bushes) {
-    ctx.drawImage(tileCanvas32("T", b.x, b.y, 0), b.x * TILE - camX, b.y * TILE - camY);
+    ctx.drawImage(tileCanvas32("T", b.x, b.y, 0), b.x * TILE, b.y * TILE, TILE, TILE);
   }
-  // forage brambles
+  const vis = (wx, wy, m) => wx > camX - m && wx < camX + viewW + m && wy > camY - m && wy < camY + viewH + m;
+  // forage brambles (prop art is authored at 16px-tile scale, drawn x3)
   for (const n of G.forage) {
     if (G.forageDay[n.id] === G.day) continue;
-    const sx = n.x * TILE - camX, sy = n.y * TILE - camY;
-    if (sx < -40 || sy < -40 || sx > 480 || sy > 320) continue;
-    ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2); drawBramble(ctx, 0, 0, G.time); ctx.restore();
+    if (!vis(n.x * TILE, n.y * TILE, TILE * 2)) continue;
+    ctx.save(); ctx.translate(n.x * TILE, n.y * TILE); ctx.scale(3, 3); drawBramble(ctx, 0, 0, G.time); ctx.restore();
   }
   // wild blueberry plants (one-time gathers)
   for (const n of G.wild) {
     if (G.wildFound[n.id]) continue;
-    const sx = n.x * TILE - camX, sy = n.y * TILE - camY;
-    if (sx < -40 || sy < -40 || sx > 480 || sy > 320) continue;
-    ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2); drawWildBush(ctx, 0, 0, G.time); ctx.restore();
+    if (!vis(n.x * TILE, n.y * TILE, TILE * 2)) continue;
+    ctx.save(); ctx.translate(n.x * TILE, n.y * TILE); ctx.scale(3, 3); drawWildBush(ctx, 0, 0, G.time); ctx.restore();
   }
-  // entities sorted by bottom edge (prop art is authored at 16px-tile
-  // scale and drawn at 2px per pixel to match the zoomed view)
+  // entities sorted by bottom edge, all in world units
   const ents = [];
   for (const p of G.props) {
     ents.push({ y: (p.y + p.h) * TILE, fn: () => {
-      if (p.kind === "worldhouse") { // drawn in screen px, bottom on the block's south side
-        drawWorldHouseProp(ctx, p.x * TILE - camX, (p.y + p.h) * TILE - camY, p.roof);
+      if (p.kind === "worldhouse") { // art is 96x83, drawn x1.5; bottom on the block's south side
+        ctx.save(); ctx.translate(p.x * TILE, (p.y + p.h) * TILE); ctx.scale(1.5, 1.5);
+        drawWorldHouseProp(ctx, 0, 0, p.roof);
+        ctx.restore();
         return;
       }
-      ctx.save(); ctx.translate(p.x * TILE - camX, p.y * TILE - camY); ctx.scale(2, 2);
+      ctx.save(); ctx.translate(p.x * TILE, p.y * TILE); ctx.scale(3, 3);
       if (p.kind === "house") drawHouseProp(ctx, 0, 0);
       else drawBarnProp(ctx, 0, 0);
       ctx.restore();
@@ -1473,61 +1532,63 @@ function drawWorld() {
   }
   for (const s of G.stands) {
     ents.push({ y: (s.y + 1) * TILE, fn: () => {
-      ctx.save(); ctx.translate(s.x * TILE - camX, s.y * TILE - camY); ctx.scale(2, 2);
+      ctx.save(); ctx.translate(s.x * TILE, s.y * TILE); ctx.scale(3, 3);
       drawStandProp(ctx, 0, 0); ctx.restore();
     } });
   }
   for (const s of G.sites) {
     if (s.done) continue;
     ents.push({ y: (s.y + 1) * TILE, fn: () => {
-      ctx.save(); ctx.translate(s.x * TILE - camX, s.y * TILE - camY); ctx.scale(2, 2);
+      ctx.save(); ctx.translate(s.x * TILE, s.y * TILE); ctx.scale(3, 3);
       drawRescueBush(ctx, 0, 0, G.time); ctx.restore();
     } });
   }
   if (G.endgame) {
     for (const b of G.endgame.bushes) {
       ents.push({ y: (b.y + 1) * TILE, fn: () => {
-        ctx.save(); ctx.translate(b.x * TILE - camX, b.y * TILE - camY); ctx.scale(2, 2);
+        ctx.save(); ctx.translate(b.x * TILE, b.y * TILE); ctx.scale(3, 3);
         drawPlantedBush(ctx, 0, 0, b, G.time); ctx.restore();
       } });
     }
     if (G.endgame.scarecrowPlaced) {
       const ft0 = G.endgame.fieldTiles && G.endgame.fieldTiles[0];
       const scTx = ft0 ? ft0.x - 1 : G.barnTile.x + 7, scTy = ft0 ? ft0.y : G.barnTile.y + 5;
-      const sx = scTx * TILE - camX, sy = scTy * TILE - camY;
       ents.push({ y: (scTy + 1) * TILE, fn: () => {
-        ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2);
+        ctx.save(); ctx.translate(scTx * TILE, scTy * TILE); ctx.scale(3, 3);
         drawScarecrowProp(ctx, 0, 0); ctx.restore();
       } });
     }
   }
   // wagon + Alvin (the cast-sheet Alvin, same art as the menu)
-  ents.push({ y: G.ay + 2, fn: () => {
+  ents.push({ y: G.ay + 3, fn: () => {
     const af = G.alvinFace || 1;
-    ctx.save(); ctx.translate(G.ax - af * 22 - camX, G.ay - 24 - camY); ctx.scale(2, 2);
+    ctx.save(); ctx.translate(G.ax - af * 33, G.ay - 36); ctx.scale(3, 3);
     drawWagon(ctx, 0, 0, rescuedCount()); ctx.restore();
-    drawWalkChar(ctx, "alvin", G.ax - camX, G.ay + 2 - camY, 34, G.alvinDir, G.alvinMoving, G.alvinDist);
+    drawWalkChar(ctx, "alvin", G.ax, G.ay + 3, 51, G.alvinDir, G.alvinMoving, G.alvinDist);
   } });
   // player (walk-sheet frames when the lead has one; feet on the tile point)
   ents.push({ y: G.py, fn: () => {
-    drawWalkChar(ctx, G.lead, G.px - camX, G.py + 2 - camY, G.lead === "lily" ? 24 : 30,
+    drawWalkChar(ctx, G.lead, G.px, G.py + 3, G.lead === "lily" ? 36 : 45,
       G.faceDir, G.moving, G.walkDist);
   } });
   ents.sort((a, b) => a.y - b.y);
   for (const e of ents) e.fn();
-  // night tint
+  ctx.setTransform(1, 0, 0, 1);
+  // night tint (screen space, so it always covers the real screen;
+  // the lantern hole tracks the player's screen position)
   const dark = darkness();
   if (dark > 0.02) {
+    if (tintCanvas.width !== VW || tintCanvas.height !== VH) { tintCanvas.width = VW; tintCanvas.height = VH; }
     const tg = tintCanvas.getContext("2d");
-    tg.clearRect(0, 0, 480, 320);
+    tg.clearRect(0, 0, VW, VH);
     tg.fillStyle = "rgba(8,10,40," + dark.toFixed(3) + ")";
-    tg.fillRect(0, 0, 480, 320);
+    tg.fillRect(0, 0, VW, VH);
     if (hasItem("lantern")) {
-      const px = G.px - camX, py = G.py - 16 - camY;
-      const grad = tg.createRadialGradient(px, py, 36, px, py, 148);
+      const px = (G.px - camX) * S, py = (G.py - TILE / 2 - camY) * S;
+      const grad = tg.createRadialGradient(px, py, 54 * S, px, py, 222 * S);
       grad.addColorStop(0, "rgba(0,0,0,0.95)"); grad.addColorStop(1, "rgba(0,0,0,0)");
       tg.globalCompositeOperation = "destination-out";
-      tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 148, 0, 7); tg.fill();
+      tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 222 * S, 0, 7); tg.fill();
       tg.globalCompositeOperation = "source-over";
     }
     ctx.drawImage(tintCanvas, 0, 0);
@@ -1594,17 +1655,17 @@ function drawHUD() {
   ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   ctx.fillRect(62, 27, 104 * frac, 7);
   drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
-  // objective
+  // objective (centered on the real screen)
   const obj = objectiveText();
   ctx.font = "bold 10px 'Courier New', monospace";
   const w = ctx.measureText(obj).width + 16;
-  drawPanel(240 - w / 2, 6, w, 18);
-  drawText(obj, 240, 10, 10, "#f2ead8", "center");
-  // day / clock
+  drawPanel(VW / 2 - w / 2, 6, w, 18);
+  drawText(obj, VW / 2, 10, 10, "#f2ead8", "center");
+  // day / clock (top-right)
   const hh = String(Math.floor(G.clockMin / 60)).padStart(2, "0");
   const mm = String(Math.floor(G.clockMin % 60)).padStart(2, "0");
-  drawPanel(396, 6, 78, 18);
-  drawText("Day " + (G.endgame ? G.endgame.day : G.day) + " " + hh + ":" + mm, 435, 10, 10, "#cdbf9f", "center");
+  drawPanel(VW - 84, 6, 78, 18);
+  drawText("Day " + (G.endgame ? G.endgame.day : G.day) + " " + hh + ":" + mm, VW - 45, 10, 10, "#cdbf9f", "center");
   // area toast
   if (G.time < G.areaToastT && G.areaKey) {
     ctx.font = "bold 22px Georgia, serif";
@@ -1612,43 +1673,48 @@ function drawHUD() {
     ctx.fillStyle = "rgba(10,16,8,0.55)";
     const name = TEXT.areas[G.areaKey];
     const tw = ctx.measureText(name).width;
-    ctx.fillRect(240 - tw / 2 - 14, 44, tw + 28, 34);
-    ctx.fillStyle = "#f2ead8"; ctx.fillText(name, 240, 50);
+    ctx.fillRect(VW / 2 - tw / 2 - 14, 44, tw + 28, 34);
+    ctx.fillStyle = "#f2ead8"; ctx.fillText(name, VW / 2, 50);
   }
-  // toast
+  // toast (anchored to the real bottom edge)
   if (G.toast && G.time < G.toast.until && !G.dialogue) {
     ctx.font = "bold 11px 'Courier New', monospace";
     const tw = ctx.measureText(G.toast.text).width + 20;
-    drawPanel(240 - tw / 2, 282, tw, 20);
-    drawText(G.toast.text, 240, 287, 11, "#ffd97a", "center");
+    drawPanel(VW / 2 - tw / 2, VH - 38, tw, 20);
+    drawText(G.toast.text, VW / 2, VH - 33, 11, "#ffd97a", "center");
   }
 }
 function drawDialogue() {
   const d = G.dialogue; if (!d) return;
-  drawBox(10, 246, 460, 66);
+  const w = Math.min(VW - 16, 620), h = 66;
+  const bx = (VW - w) / 2, by = VH - h - 10; // real bottom edge, centered
+  drawBox(bx, by, w, h);
   const line = d.lines[d.i];
   const shown = line.substring(0, Math.min(line.length, d.chars | 0));
-  const wrapped = wrapText(shown, 54);
+  const maxChars = clamp(Math.floor((w - 24) / 7.2), 24, 54);
+  const wrapped = wrapText(shown, maxChars);
   ctx.font = "12px 'Courier New', monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
-  wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 22, 256 + i * 16));
+  wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
   if (d.chars >= line.length) { // blinking down-arrow: more waits
-    if (((G.time / 400) | 0) % 2 === 0) drawText("▼", 448, 294, 11, SELTXT);
+    if (((G.time / 400) | 0) % 2 === 0) drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT);
   }
 }
 function drawChoice() {
   const c = G.choice; if (!c) return;
-  drawBox(90, 196, 300, 44 + c.options.length * 16);
+  const w = Math.min(300, VW - 16), h = 44 + c.options.length * 16;
+  const bx = (VW - w) / 2, by = Math.max(8, VH - h - 86); // floats just above the dialogue zone
+  drawBox(bx, by, w, h);
   const wrapped = wrapText(c.prompt, 34);
   ctx.font = "bold 11px 'Courier New', monospace";
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = ACCENT;
-  wrapped.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 104, 206 + i * 13));
+  wrapped.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 14, by + 10 + i * 13));
   ctx.font = "12px 'Courier New', monospace";
   c.options.forEach((o, i) => {
-    const y = 206 + wrapped.length * 13 + 4 + i * 16;
-    if (i === c.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", 104, y); }
+    const y = by + 10 + wrapped.length * 13 + 4 + i * 16;
+    if (i === c.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", bx + 14, y); }
     ctx.fillStyle = INK;
-    ctx.fillText(o, 118, y);
+    ctx.fillText(o, bx + 28, y);
   });
 }
 
@@ -1725,20 +1791,20 @@ function drawSelect() {
   drawText(TEXT.select.hint, 240, 262, 10, DIMTXT, "center");
   drawText(TEXT.misc.chooseLead, 240, 278, 10, DIMTXT, "center");
 }
-function drawControlsBody() {
-  drawText(TEXT.controls.heading, 240, 40, 16, ACCENT, "center");
+function drawControlsBody(bx, by) { // body of the 360x272 controls box, at its origin
+  drawText(TEXT.controls.heading, bx + 180, by + 16, 16, ACCENT, "center");
   ctx.font = "12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
-  TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, 92, 76 + i * 20));
+  TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, bx + 32, by + 52 + i * 20));
   const m = TEXT.controls.music + ": " + (Music.on ? TEXT.controls.on : TEXT.controls.off);
   ctx.fillStyle = G.ctrlSel === 0 ? SELTXT : INK;
-  ctx.fillText((G.ctrlSel === 0 ? "> " : "  ") + m, 92, 76 + TEXT.controls.lines.length * 20 + 8);
+  ctx.fillText((G.ctrlSel === 0 ? "> " : "  ") + m, bx + 32, by + 52 + TEXT.controls.lines.length * 20 + 8);
   ctx.fillStyle = G.ctrlSel === 1 ? SELTXT : INK;
-  ctx.fillText((G.ctrlSel === 1 ? "> " : "  ") + TEXT.controls.back, 92, 76 + TEXT.controls.lines.length * 20 + 32);
+  ctx.fillText((G.ctrlSel === 1 ? "> " : "  ") + TEXT.controls.back, bx + 32, by + 52 + TEXT.controls.lines.length * 20 + 32);
 }
 function drawControls() {
   ctx.fillStyle = "#1d2b1a"; ctx.fillRect(0, 0, 480, 320);
   drawBox(60, 24, 360, 272);
-  drawControlsBody();
+  drawControlsBody(60, 24);
 }
 
 // ---------------- battles ----------------
@@ -1805,7 +1871,7 @@ function endBattleFlag() {
     G.berries = Math.floor(G.berries * 0.9);
     G.hp = alvinMaxHp();
     G.px = G.restX; G.py = G.restY; G.trail = [];
-    G.ax = G.px - 36; G.ay = G.py;
+    G.ax = G.px - 54; G.ay = G.py;
     G.encCooldown = 10;
   });
 }
@@ -2085,29 +2151,31 @@ function updateShop(dt) {
 }
 function drawShop() {
   const S = G.shop; if (!S) return;
-  drawBox(28, 22, 424, 276);
-  drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, 44, 32, 15, ACCENT);
-  drawText(G.berries + " " + TEXT.shop.berries, 436, 34, 12, ACCENT, "right");
+  const w = Math.min(424, VW - 16), h = Math.min(276, VH - 16);
+  const bx = (VW - w) / 2, by = (VH - h) / 2; // centered panel, capped to the screen
+  drawBox(bx, by, w, h);
+  drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, bx + 16, by + 10, 15, ACCENT);
+  drawText(G.berries + " " + TEXT.shop.berries, bx + w - 16, by + 12, 12, ACCENT, "right");
   if (!S.isBarn) {
     ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
-    wrapText(TEXT.shop.keeperLine, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 44, 54 + i * 12));
+    wrapText(TEXT.shop.keeperLine, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 16, by + 32 + i * 12));
   }
   S.rows.forEach((row, i) => {
-    const y = 84 + i * 17;
-    if (i === S.sel) { drawText(">", 40, y, 12, SELTXT); }
-    if (row.type === "rest") { drawText(TEXT.shop.restRow, 58, y, 11, INK); return; }
-    if (row.type === "leave") { drawText(TEXT.shop.leave, 58, y, 11, INK); return; }
+    const y = by + 62 + i * 17;
+    if (i === S.sel) { drawText(">", bx + 12, y, 12, SELTXT); }
+    if (row.type === "rest") { drawText(TEXT.shop.restRow, bx + 30, y, 11, INK); return; }
+    if (row.type === "leave") { drawText(TEXT.shop.leave, bx + 30, y, 11, INK); return; }
     const def = TEXT.items[row.key];
     const im = IMG.items[row.key];
-    if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, 56, y - 2, 16, 16);
-    drawText(def.name + (G.bag[row.key] ? " x" + G.bag[row.key] : ""), 78, y, 11, INK);
+    if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 28, y - 2, 16, 16);
+    drawText(def.name + (G.bag[row.key] ? " x" + G.bag[row.key] : ""), bx + 50, y, 11, INK);
     const right = (def.kind !== "food" && hasItem(row.key)) ? TEXT.shop.owned : shopPrice(row.key) + " " + TEXT.shop.berries;
-    drawText(right, 436, y, 11, DIMTXT, "right");
+    drawText(right, bx + w - 16, y, 11, DIMTXT, "right");
   });
   const selRow = S.rows[S.sel];
   if (selRow && selRow.type === "item") {
     ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
-    wrapText(TEXT.items[selRow.key].desc, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 44, 84 + S.rows.length * 17 + 6 + i * 12));
+    wrapText(TEXT.items[selRow.key].desc, 62).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, bx + 16, by + 62 + S.rows.length * 17 + 6 + i * 12));
   }
 }
 
@@ -2303,37 +2371,40 @@ function doWine() {
 
 // ---------------- overlays: pause / register / controls ----------------
 function drawPause() {
-  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
-  drawBox(150, 78, 180, 158);
-  drawText(TEXT.pause.heading, 240, 88, 14, ACCENT, "center");
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
+  const bx = (VW - 180) / 2, by = (VH - 158) / 2;
+  drawBox(bx, by, 180, 158);
+  drawText(TEXT.pause.heading, VW / 2, by + 10, 14, ACCENT, "center");
   const opts = [TEXT.pause.resume, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
   opts.forEach((o, i) => {
-    const y = 118 + i * 26;
-    if (i === G.pauseSel) drawText(">", 168, y, 12, SELTXT);
-    drawText(o, 182, y, 12, INK);
+    const y = by + 40 + i * 26;
+    if (i === G.pauseSel) drawText(">", bx + 18, y, 12, SELTXT);
+    drawText(o, bx + 32, y, 12, INK);
   });
 }
 function drawRegister() {
-  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
-  drawBox(52, 22, 376, 276);
-  drawText(TEXT.register.heading, 240, 32, 14, ACCENT, "center");
-  drawText(rescuedCount() + " " + TEXT.register.count, 240, 52, 11, DIMTXT, "center");
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
+  const bx = (VW - 376) / 2, by = (VH - 276) / 2;
+  drawBox(bx, by, 376, 276);
+  drawText(TEXT.register.heading, VW / 2, by + 10, 14, ACCENT, "center");
+  drawText(rescuedCount() + " " + TEXT.register.count, VW / 2, by + 30, 11, DIMTXT, "center");
   TEXT.plants.forEach((p, i) => {
-    const y = 66 + i * 14;
+    const y = by + 44 + i * 14;
     const got = !!G.rescues[p.name];
-    drawText(p.name, 70, y, 11, got ? ACCENT : INK);
-    drawText("'" + p.variety + "'", 170, y, 11, DIMTXT);
-    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, 412, y, 10, got ? "#3e8e3e" : "#a0a0a0", "right");
+    drawText(p.name, bx + 18, y, 11, got ? ACCENT : INK);
+    drawText("'" + p.variety + "'", bx + 118, y, 11, DIMTXT);
+    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, bx + 360, y, 10, got ? "#3e8e3e" : "#a0a0a0", "right");
   });
-  drawText(fmt(TEXT.register.wild, { n: wildFoundCount() }), 240, 240, 11, INK, "center");
-  drawText(fmt(TEXT.register.total, { n: totalGather() }), 240, 254, 11, ACCENT, "center");
-  if (totalGather() >= 96) drawText(TEXT.register.full, 240, 268, 10, "#3e8e3e", "center");
-  drawText(TEXT.register.hint, 240, 282, 10, DIMTXT, "center");
+  drawText(fmt(TEXT.register.wild, { n: wildFoundCount() }), VW / 2, by + 218, 11, INK, "center");
+  drawText(fmt(TEXT.register.total, { n: totalGather() }), VW / 2, by + 232, 11, ACCENT, "center");
+  if (totalGather() >= 96) drawText(TEXT.register.full, VW / 2, by + 246, 10, "#3e8e3e", "center");
+  drawText(TEXT.register.hint, VW / 2, by + 260, 10, DIMTXT, "center");
 }
 function drawControlsOverlay() {
-  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, 480, 320);
-  drawBox(60, 24, 360, 272);
-  drawControlsBody();
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
+  const bx = (VW - 360) / 2, by = (VH - 272) / 2;
+  drawBox(bx, by, 360, 272);
+  drawControlsBody(bx, by);
 }
 function handleControlsInput(exitFn) {
   if (Input.up() || Input.down()) G.ctrlSel = G.ctrlSel === 0 ? 1 : 0;
@@ -2426,15 +2497,24 @@ function update(dt) {
   setLinks(G.mode === "title" || (G.mode === "play" && G.paused));
   Input.endFrame();
 }
+// Title / select / controls / battle are authored on a 480x320
+// stage; they draw through a uniform scale-to-fit transform,
+// centered, with the letterbox showing the page-dark color.
+function stageTransform() {
+  const s = Math.min(VW / 480, VH / 320);
+  ctx.setTransform(s, 0, 0, s, (VW - 480 * s) / 2, (VH - 320 * s) / 2);
+}
+function resetTransform() { ctx.setTransform(1, 0, 0, 1); }
 function draw() {
-  if (G.mode === "title") drawTitle();
-  else if (G.mode === "select") drawSelect();
-  else if (G.mode === "controls") drawControls();
+  ctx.fillStyle = "#101410"; ctx.fillRect(0, 0, VW, VH); // page dark / letterbox
+  if (G.mode === "title") { stageTransform(); drawTitle(); resetTransform(); }
+  else if (G.mode === "select") { stageTransform(); drawSelect(); resetTransform(); }
+  else if (G.mode === "controls") { stageTransform(); drawControls(); resetTransform(); }
   else if (G.mode === "play") {
-    if (G.battle) drawBattle();
+    if (G.battle) { stageTransform(); drawBattle(); resetTransform(); }
     else {
       if (G.worldReady) drawWorld();
-      else { ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, 480, 320); drawText(TEXT.title.growing, 240, 150, 12, "#cdbf9f", "center"); }
+      else { ctx.fillStyle = "#20391a"; ctx.fillRect(0, 0, VW, VH); drawText(TEXT.title.growing, VW / 2, VH / 2 - 8, 12, "#cdbf9f", "center"); }
       if (G.dialogue) drawDialogue();
       if (G.choice) drawChoice();
       if (G.shop) drawShop();
