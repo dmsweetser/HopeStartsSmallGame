@@ -348,7 +348,7 @@ plants: [
 register: {
   heading: "THE REGISTER",
   rescued: "riding in the wagon",
-  awaiting: "still out there, westward",
+  awaiting: "out there, westward", // was "still out there, westward" — the 25-char status started inside the variety column at phone width (D-007)
   hint: "R or Esc to close",
   count: "of 12 rescued",
   wild: "Wild plants: {n}/84",

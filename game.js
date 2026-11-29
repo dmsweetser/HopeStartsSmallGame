@@ -2564,10 +2564,14 @@ function drawMap() {
       drawText(str, MX(tx), MY(ty), size || 11, "#f2ead8", "center");
       ctx.globalAlpha = 1;
     };
-    label(712, 168, TEXT.areas.deerbrook);
+    // Deerbrook sits up and clear of the HOME glyph (D-007: at
+    // (712,168) the area name landed on top of the HOME label)
+    label(712, 120, TEXT.areas.deerbrook);
     label(430, 52, TEXT.areas.towpath);
     label(520, 336, TEXT.areas.flats);
-    label(348, 352, TEXT.areas.fields);
+    // The Long Fields rides low so it clears The Flats (D-007: the
+    // two labels touched at the corner at (348,352))
+    label(348, 372, TEXT.areas.fields);
     label(242, 322, TEXT.areas.crossing);
     label(108, 352, TEXT.areas.berryhill);
     // home + barn markers: little drawn glyphs, always visible
@@ -2578,7 +2582,7 @@ function drawMap() {
       ctx.fillStyle = body; ctx.fillRect(x - 4.5, y - 2, 9, 7);
       ctx.strokeStyle = "#141a10"; ctx.lineWidth = 1; ctx.strokeRect(x - 4.5, y - 2, 9, 7);
       ctx.globalAlpha = 0.85;
-      drawText(str, x + 9, y - 5, 9, "#f2ead8");
+      drawText(str, x + 9, y - 5, 10, "#f2ead8");
       ctx.globalAlpha = 1;
     };
     if (G.houseTile) glyph(G.houseTile.x + 2, G.houseTile.y + 2, "#f0e4c8", "#9c5133", TEXT.map.house);
@@ -2603,17 +2607,25 @@ function drawMap() {
       ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.stroke();
       ctx.fillStyle = "#4a3a8e";
       ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
-      drawText(TEXT.map.you, clamp(x, 24, VW - 24), y - 15, 9, "#ffffff", "center");
+      drawText(TEXT.map.you, clamp(x, 24, VW - 24), y - 15, 10, "#ffffff", "center");
     }
   }
-  // legend: step the size down until the line fits the screen width
+  // legend: step the size down until the line fits; if it still
+  // won't fit at 8px, wrap to two lines (D-007: the tail "B: back"
+  // was clipped at the screen edge on a phone)
   let lsize = 10;
   ctx.font = "bold " + lsize + "px 'Courier New', monospace";
   while (ctx.measureText(TEXT.map.legend).width > VW - 12 && lsize > 8) {
     lsize -= 0.5;
     ctx.font = "bold " + lsize + "px 'Courier New', monospace";
   }
-  drawText(TEXT.map.legend, VW / 2, VH - 22, lsize, "#cdbf9f", "center");
+  if (ctx.measureText(TEXT.map.legend).width <= VW - 12) {
+    drawText(TEXT.map.legend, VW / 2, VH - 22, lsize, "#cdbf9f", "center");
+  } else {
+    const lmc = Math.max(10, Math.floor((VW - 12) / (lsize * 0.6)));
+    wrapText(TEXT.map.legend, lmc).slice(0, 2).forEach((ln, i) =>
+      drawText(ln, VW / 2, VH - 34 + i * 12, lsize, "#cdbf9f", "center"));
+  }
 }
 
 // ---------------- dialogue & choice ----------------
@@ -3123,7 +3135,7 @@ function drawHUD() {
   drawPanel(6, 6, 168, 40);
   ctx.fillStyle = "#4a3a8e"; ctx.beginPath(); ctx.arc(17, 17, 5, 0, 7); ctx.fill();
   ctx.fillStyle = "#6a55c9"; ctx.beginPath(); ctx.arc(15, 15, 2, 0, 7); ctx.fill();
-  drawText(G.berries + "", 27, 11, 12, "#ffd97a");
+  drawText(G.berries + "", 58, 11, 12, "#ffd97a", "right"); // right-aligned: a 5-digit count used to touch "Alvin Lv" (D-007)
   drawText("Alvin Lv " + G.lv, 62, 11, 11);
   // hp bar
   ctx.fillStyle = "#3a2a22"; ctx.fillRect(62, 27, 104, 7);
@@ -3131,8 +3143,11 @@ function drawHUD() {
   ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   ctx.fillRect(62, 27, 104 * frac, 7);
   drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
-  // objective (centered on the real screen; the font steps down
-  // until the chip fits the screen width, so it can never clip)
+  // objective — its own row under the top bar (D-007): on a phone
+  // the chip used to sit on the top row, where it covered the berry
+  // count and Alvin's level and ran under the clock, hiding the
+  // objective's own tail ("· Plants 0/96"). The font still steps
+  // down until the chip fits the screen width, so it can never clip.
   const obj = objectiveText();
   let osize = 10;
   ctx.font = "bold " + osize + "px 'Courier New', monospace";
@@ -3143,29 +3158,53 @@ function drawHUD() {
     w = ctx.measureText(obj).width + 16;
   }
   w = Math.min(w, VW - 12);
-  drawPanel(VW / 2 - w / 2, 6, w, 18);
-  drawText(obj, VW / 2, 10, osize, "#f2ead8", "center");
-  // day / clock (top-right)
+  drawPanel(VW / 2 - w / 2, 48, w, 18);
+  drawText(obj, VW / 2, 52, osize, "#f2ead8", "center");
+  // day / clock (top-right) — the size steps down for 3-digit days
+  // so "Day 123 23:59" still fits its panel (D-007)
   const hh = String(Math.floor(G.clockMin / 60)).padStart(2, "0");
   const mm = String(Math.floor(G.clockMin % 60)).padStart(2, "0");
+  const dayStr = "Day " + (G.endgame ? G.endgame.day : G.day) + " " + hh + ":" + mm;
+  let dsize = 10;
+  ctx.font = "bold " + dsize + "px 'Courier New', monospace";
+  while (ctx.measureText(dayStr).width > 70 && dsize > 8) {
+    dsize -= 1;
+    ctx.font = "bold " + dsize + "px 'Courier New', monospace";
+  }
   drawPanel(VW - 84, 6, 78, 18);
-  drawText("Day " + (G.endgame ? G.endgame.day : G.day) + " " + hh + ":" + mm, VW - 45, 10, 10, "#cdbf9f", "center");
-  // area toast
+  drawText(dayStr, VW - 45, 10, dsize, "#cdbf9f", "center");
+  // area toast — below the objective row now, so the two never stack (D-007)
   if (G.time < G.areaToastT && G.areaKey) {
     ctx.font = "bold 22px Georgia, serif";
     ctx.textAlign = "center"; ctx.textBaseline = "top";
     ctx.fillStyle = "rgba(10,16,8,0.55)";
     const name = TEXT.areas[G.areaKey];
     const tw = Math.min(ctx.measureText(name).width + 28, VW - 12);
-    ctx.fillRect(VW / 2 - tw / 2, 44, tw, 34);
-    ctx.fillStyle = "#f2ead8"; ctx.fillText(name, VW / 2, 50);
+    ctx.fillRect(VW / 2 - tw / 2, 70, tw, 34);
+    ctx.fillStyle = "#f2ead8"; ctx.fillText(name, VW / 2, 76);
   }
-  // toast (anchored to the real bottom edge)
+  // toast (anchored to the real bottom edge) — the size steps down,
+  // and a toast that still won't fit wraps to two lines in a taller
+  // panel, so long toasts never spill past the panel edge (D-007)
   if (G.toast && G.time < G.toast.until && !G.dialogue) {
-    ctx.font = "bold 11px 'Courier New', monospace";
-    const tw = Math.min(ctx.measureText(G.toast.text).width + 20, VW - 12);
-    drawPanel(VW / 2 - tw / 2, VH - 38, tw, 20);
-    drawText(G.toast.text, VW / 2, VH - 33, 11, "#ffd97a", "center");
+    let tsize = 11;
+    ctx.font = "bold " + tsize + "px 'Courier New', monospace";
+    let tw = ctx.measureText(G.toast.text).width + 20;
+    while (tw > VW - 12 && tsize > 9) {
+      tsize -= 1;
+      ctx.font = "bold " + tsize + "px 'Courier New', monospace";
+      tw = ctx.measureText(G.toast.text).width + 20;
+    }
+    if (tw <= VW - 12) {
+      drawPanel(VW / 2 - tw / 2, VH - 38, tw, 20);
+      drawText(G.toast.text, VW / 2, VH - 33, tsize, "#ffd97a", "center");
+    } else {
+      const mc = Math.max(10, Math.floor((VW - 12 - 20) / (tsize * 0.6)));
+      const tlines = wrapText(G.toast.text, mc).slice(0, 2);
+      const w2 = Math.min(VW - 12, Math.max(...tlines.map(l => l.length)) * tsize * 0.6 + 20);
+      drawPanel(VW / 2 - w2 / 2, VH - 52, w2, 34);
+      tlines.forEach((ln, i) => drawText(ln, VW / 2, VH - 47 + i * 13, tsize, "#ffd97a", "center"));
+    }
   }
 }
 function drawDialogue() {
@@ -3382,7 +3421,13 @@ function drawSelect() {
   LEAD_KEYS.forEach((k, i) => {
     const row = i < 4 ? 0 : 1, colI = row === 0 ? i : i - 4, cols = row === 0 ? 4 : 3;
     const x = 240 + (colI - (cols - 1) / 2) * 82, y = row === 0 ? 46 : 118;
-    if (i === G.selIdx) { ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - 27, y - 5, 54, 68); }
+    if (i === G.selIdx) {
+      // the box fits the lead's name: "Jeremiah" used to stick out
+      // past the sides and the bottom edge struck through it (D-007)
+      ctx.font = "bold 10px 'Courier New', monospace";
+      const nw = Math.max(54, ctx.measureText(TEXT.leads[k].name).width + 12);
+      ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - nw / 2, y - 5, nw, 74);
+    }
     // the portrait IS the in-game character: the walk sheet's
     // down-facing stand frame (cast PNG only while it loads), at
     // true relative size and sharing the y+52 baseline
@@ -3401,17 +3446,24 @@ function drawSelect() {
   const lead = TEXT.leads[LEAD_KEYS[G.selIdx]];
   drawText(lead.name.toUpperCase(), 240, 192, 14, ACCENT, "center");
   ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
-  wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 212 + i * 14));
-  wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, 52).forEach((ln, i) => ctx.fillText(ln, 240, 242 + i * 14));
+  // the wrap is derived from the box, not fixed: at 52 chars the
+  // lines overhung both box edges on a phone (D-007)
+  const selChars = Math.min(52, Math.floor((bw - 24) / 6.6));
+  wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, selChars).forEach((ln, i) => ctx.fillText(ln, 240, 212 + i * 14));
+  wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, selChars).forEach((ln, i) => ctx.fillText(ln, 240, 242 + i * 14));
   drawText(TEXT.select.hint, 240, 272, 10, DIMTXT, "center");
   drawText(TEXT.misc.chooseLead, 240, 286, 10, DIMTXT, "center");
 }
 function drawControlsBody(bx, by, bw) { // body of the controls box, at its origin; bw = box width
   drawText(TEXT.controls.heading, bx + bw / 2, by + 16, 16, ACCENT, "center");
   // the longest line is 46 chars: at the full 360px box it fits at
-  // 12px from bx+32; in a narrower box step down a size and margin
+  // 12px from bx+32; in a narrower box step down a size and margin.
+  // Measure it: the 12px line used to lose its last letter past the
+  // box's right edge on the title screen (D-007)
   const narrow = bw < 360;
-  const fsize = narrow ? 11 : 12, tx = bx + (narrow ? 20 : 32);
+  let fsize = narrow ? 11 : 12, tx = bx + (narrow ? 20 : 32);
+  const longest = Math.max(...TEXT.controls.lines.map(l => l.length));
+  if (longest * fsize * 0.6 > bw - (tx - bx) - 8) { fsize = 11; tx = bx + 20; }
   ctx.font = "bold " + fsize + "px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, tx, by + 52 + i * 20));
   const m = TEXT.controls.music + ": " + (Music.on ? TEXT.controls.on : TEXT.controls.off);
@@ -3641,8 +3693,9 @@ function updateBattle(dt) {
   }
   if (B.phase === "fight") {
     const moves = knownMoves();
-    if (Input.up()) B.sel = (B.sel + moves.length - 1) % moves.length;
-    if (Input.down()) B.sel = (B.sel + 1) % moves.length;
+    // two-column grid, linear like the main menu (D-007)
+    if (Input.up() || Input.left()) B.sel = (B.sel + moves.length - 1) % moves.length;
+    if (Input.down() || Input.right()) B.sel = (B.sel + 1) % moves.length;
     if (Input.back()) { B.phase = "menu"; B.sel = 0; return; }
     if (Input.confirm()) doMove(moves[B.sel].id);
     return;
@@ -3650,8 +3703,8 @@ function updateBattle(dt) {
   if (B.phase === "bag") {
     const items = usableBagItems();
     if (!items.length) { battleMsg(["The bag is empty of anything useful."], () => { B.phase = "menu"; }); return; }
-    if (Input.up()) B.sel = (B.sel + items.length - 1) % items.length;
-    if (Input.down()) B.sel = (B.sel + 1) % items.length;
+    if (Input.up() || Input.left()) B.sel = (B.sel + items.length - 1) % items.length;
+    if (Input.down() || Input.right()) B.sel = (B.sel + 1) % items.length;
     if (Input.back()) { B.phase = "menu"; B.sel = 0; return; }
     if (Input.confirm()) doBagItem(items[B.sel]);
     return;
@@ -3730,18 +3783,22 @@ function drawBattle() {
   } else if (B.phase === "fight") {
     ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
     knownMoves().forEach((m, i) => {
-      const y = 254 + i * 13;
-      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", 288, y); }
+      // two columns like the main menu (D-007): five moves in one
+      // column ran "Dig" out below the box
+      const x = 200 + (i % 2) * 130, y = 254 + ((i / 2) | 0) * 20;
+      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
       ctx.fillStyle = INK;
-      ctx.fillText(TEXT.alvin.moves[m.id], 302, y);
+      ctx.fillText(TEXT.alvin.moves[m.id], x, y);
     });
   } else if (B.phase === "bag") {
     ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
     usableBagItems().forEach((k, i) => {
-      const y = 254 + i * 13;
-      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", 288, y); }
+      // two columns like the main menu (D-007): six items in one
+      // column ran the last two out below the box
+      const x = 200 + (i % 2) * 130, y = 254 + ((i / 2) | 0) * 20;
+      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
       ctx.fillStyle = INK;
-      ctx.fillText(TEXT.items[k].name + " x" + G.bag[k], 302, y);
+      ctx.fillText(TEXT.items[k].name + " x" + G.bag[k], x, y);
     });
   }
 }
@@ -4540,7 +4597,7 @@ function drawIntro() {
   if (st.cardText && st.card === "timed" && I.t < 2.2) drawIntroCard(st.cardText);
   drawIntroDialogue();
   ctx.globalAlpha = 0.75;
-  drawText(TEXT.intro.skip, stageView().x1 - 8, 8, 9, "#f2ead8", "right");
+  drawText(TEXT.intro.skip, stageView().x1 - 8, 8, 10, "#f2ead8", "right");
   ctx.globalAlpha = 1;
 }
 
@@ -4567,8 +4624,15 @@ function drawRegister() {
     const y = by + 44 + i * 14;
     const got = !!G.rescues[p.name];
     drawText(p.name, bx + 18, y, 11, got ? ACCENT : INK);
-    drawText("'" + p.variety + "'", bx + 118, y, 11, DIMTXT);
-    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, bx + bw - 16, y, 10, got ? "#3e8e3e" : "#a0a0a0", "right");
+    // the variety column pulls left when the box narrows (D-007):
+    // at the phone width the 25-char status started inside the
+    // variety column on every row — the audit's pixel read of a
+    // 5-8px gap was wrong; the arithmetic (variety ends bx+190,
+    // status starts bx+134 at bw=300) and the fresh screenshot
+    // both show the overlap
+    const varX = bw < 340 ? bx + 84 : bx + 118;
+    drawText("'" + p.variety + "'", varX, y, 11, DIMTXT);
+    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, bx + bw - 16, y, 10, got ? "#3e8e3e" : "#7a7a7a", "right");
   });
   drawText(fmt(TEXT.register.wild, { n: wildFoundCount() }), VW / 2, by + 218, 11, INK, "center");
   drawText(fmt(TEXT.register.total, { n: totalGather() }), VW / 2, by + 232, 11, ACCENT, "center");
