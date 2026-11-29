@@ -2505,13 +2505,22 @@ function drawTitleScene() {
     ctx.fillStyle = "rgba(238,242,255,0.85)";
     ctx.beginPath(); ctx.ellipse(px, py, 3, 2, Math.sin(G.time + i) * 0.6, 0, 7); ctx.fill();
   }
-  // blueberry band along the bottom edge — clusters skip the
-  // centre strip where the book links overlay it on wide screens
-  ctx.fillStyle = "#2c5a2e"; ctx.fillRect(v.x0, 306, v.x1 - v.x0, 14);
+  // blueberry band along the bottom edge — anchored to the bottom
+  // of the stage view (not the 10-tile stage), so on tall screens
+  // it hugs the screen's bottom edge instead of floating mid-frame
+  // with grass below it. The yard's grass already extends to the
+  // view edge, so the band sits on the lawn at the bottom; on
+  // desktop v.y1 is 320, so the band stays exactly where it was.
+  // Clusters skip the centre strip where the book links overlay it.
+  const bandY = v.y1 - 14;
+  ctx.fillStyle = "#2c5a2e"; ctx.fillRect(v.x0, bandY, v.x1 - v.x0, 14);
   for (let x = Math.floor(v.x0 / 44) * 44; x < v.x1; x += 44) {
     const cx = x + 22;
     if (cx > 170 && cx < 310) continue;
-    drawBerryCluster(ctx, cx, 313, 1);
+    drawBerryCluster(ctx, cx, bandY + 5, 1); // +5, not +7: the cluster's
+    // berries overhang its centre by ~8.5 units, so centred at +7
+    // they would poke 1.5 units past the band's bottom edge — which
+    // is now the screen edge and would clip them
   }
 }
 function drawTitle() {
