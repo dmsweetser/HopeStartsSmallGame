@@ -667,6 +667,17 @@ const TILE_COLORS = {
   "-": ["#e8c98a", "#c6a15e", "#f6e0aa"],
   "T": ["#8a5f36", "#6b4726", "#a5763f"],
 };
+// Seasonal grass/meadow palettes (Pass 1 cosmetics). The game calls
+// the seasons "summer", "fall", "winter", "spring" (seasonKey()).
+// Summer is the current lush emerald, kept exact; the other three
+// seasons re-tint grass and meadow only — TILE_COLORS stays the
+// summer reference for everything else.
+const SEASON_GRASS = {
+  summer: { ".": ["#55cc45", "#2f9e33", "#95ec74"], "M": ["#68d654", "#3cab3e", "#aef091"] },
+  spring: { ".": ["#7ed957", "#46a848", "#c2f598"], "M": ["#8ce06a", "#57b957", "#d2f7b0"] },
+  fall: { ".": ["#cfa844", "#9c7c2e", "#eed68f"], "M": ["#dcbb58", "#ab8c33", "#f4e0a2"] },
+  winter: { ".": ["#a9bfa6", "#7e9a80", "#e2ede4"], "M": ["#b3c8ae", "#8aa585", "#e8f1e6"] },
+};
 function makeTile(ch, variant, wframe) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
   const g = c.getContext("2d");
@@ -749,11 +760,15 @@ function tileCanvas32(ch, x, y, wframe) {
   const nb = [nbCh(x, y - 1), nbCh(x + 1, y), nbCh(x, y + 1), nbCh(x - 1, y),
               nbCh(x + 1, y - 1), nbCh(x + 1, y + 1), nbCh(x - 1, y + 1), nbCh(x - 1, y - 1)].join("");
   const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
-  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey;
-  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb);
+  // Grass and meadow are seasonal (Pass 1): the season rides in the
+  // cache key so a season change re-bakes those tiles; other tiles
+  // are season-blind and share one cache entry across seasons.
+  const skey = (ch === "." || ch === "M") ? seasonKey() : "";
+  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "");
+  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
   return TILE32_CACHE[key];
 }
-function makeTile32(ch, variant, wframe, mask, feat, cleared, nb) {
+function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
   // Authored at 96px per tile (144 for the tree tiles) and drawn into
   // 48-unit destinations — a 2x supersample. Pass 7: painted in bold
   // shapes (soft patches, tuft clusters, canopy masses) with a lush,
@@ -763,7 +778,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb) {
   c.height = ((ch === "W" || ch === "O") && !cleared) ? TS * 1.5 : TS; // tree canopy overhangs the tile above; clearings are flat floor
   const g = c.getContext("2d");
   const P = TILE_COLORS[ch] || TILE_COLORS["."];
-  const base = P[0], dark = P[1], light = P[2];
+  // Seasonal grass/meadow (Pass 1): summer keeps the TILE_COLORS
+  // palette exactly; the other seasons swap in their own triad.
+  const SP = (ch === "." || ch === "M") ? (SEASON_GRASS[season] || SEASON_GRASS.summer)[ch] : null;
+  const base = SP ? SP[0] : P[0], dark = SP ? SP[1] : P[1], light = SP ? SP[2] : P[2];
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
   // ---- soft terrain edges: shared setup ----
   // nb holds the 8 neighbours' chars (N,E,S,W,NE,SE,SW,NW). The band
@@ -782,7 +800,13 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb) {
   for (let i = 0; i < nbSafe.length; i++) nbHash = (Math.imul(nbHash, 31) + nbSafe.charCodeAt(i)) | 0;
   const erng = mulberry32((variant * 7919 + ch.charCodeAt(0) * 131 + nbHash) >>> 0);
   const depth = 13; // px at the 96px scale (~6.5 world units)
-  const ncol = (cc) => (TILE_COLORS[cc] || TILE_COLORS["."])[0];
+  // Neighbour bands wear the neighbour's seasonal colour for grass
+  // and meadow, so a winter lawn doesn't bleed summer green into a
+  // path's edge (and vice versa).
+  const ncol = (cc) => {
+    if ((cc === "." || cc === "M") && SEASON_GRASS[season]) return SEASON_GRASS[season][cc][0];
+    return (TILE_COLORS[cc] || TILE_COLORS["."])[0];
+  };
   const wave = () => depth * (0.55 + erng() * 0.9);
   const bandPath = (side) => { // the wavy band's outline, as a path (not filled)
     g.beginPath();
@@ -832,6 +856,38 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb) {
     for (let i = 0; i < n; i++)
       flower(5 + rng() * (TS - 10), (y0 || 5) + rng() * ((y1 || TS - 5) - (y0 || 5)), cols[(rng() * cols.length) | 0]);
   }
+  // ---- Pass 1 ground detail (grass / meadow only) ----
+  // Fine blade texture: low-contrast single blades scattered over
+  // the lawn — lush at game zoom, never noisy enough to fight the
+  // characters standing on it.
+  function blades(n, cols) {
+    for (let i = 0; i < n; i++)
+      blade(rng() * TS, 6 + rng() * (TS - 6), 4 + rng() * 5, cols[(rng() * cols.length) | 0], light);
+  }
+  function clover(n) { // low three-leaf clover clusters
+    for (let i = 0; i < n; i++) {
+      const x = 8 + rng() * (TS - 16), y = 10 + rng() * (TS - 20);
+      g.fillStyle = dark;
+      for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3]]) { g.beginPath(); g.arc(x + dx, y + dy, 3, 0, 7); g.fill(); }
+      g.fillStyle = light; g.fillRect(x - 1, y - 1, 2, 2);
+    }
+  }
+  function blossomFleck(n) { // pale petals drifted onto spring grass
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = ["#ffffff", "#f7c8d8", "#f2ead8"][(rng() * 3) | 0];
+      g.fillRect(rng() * TS, rng() * TS, 2, 2);
+    }
+  }
+  function leafFleck(n) { // fallen leaves on autumn grass
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0];
+      g.fillRect(rng() * TS, rng() * TS, 3, 2);
+    }
+  }
+  function snowDust() { // frost: pale drifts + a dusting of snow flecks
+    softPatch("#eef4f8", 0.35, 2, 0, TS);
+    for (let i = 0; i < 14; i++) { g.fillStyle = i % 3 ? "#ffffff" : "#e8f0f4"; g.fillRect(rng() * TS, rng() * TS, 2, 2); }
+  }
   function canopyBlob(cx, cy, r, pal) { // layered leaf cluster with a dark outline base
     g.fillStyle = pal[0]; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
     g.fillStyle = pal[1]; g.beginPath(); g.arc(cx, cy, r - 3, 0, 7); g.fill();
@@ -865,21 +921,37 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb) {
       flowers(9, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"], y0 + 8, y0 + 88);
     }
   }
-  if (ch === ".") { // grass: big soft light/dark patches, distinct tuft clusters, sparse flowers
+  if (ch === ".") { // grass: layered tonal patches, blade texture, clover, seasonal flecks
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.32, 3, 0, TS); softPatch(light, 0.26, 3, 0, TS);
-    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, [dark, "#3cab3e"]);
-    if (variant === 1) flowers(3, ["#f2ead8", "#e8c832", "#e88bb0"]);
+    softPatch(light, 0.13, 2, 0, TS); // dappled light drifting over the lawn
+    const gTuft = season === "winter" ? [dark, "#9ab596"] : (season === "fall" ? [dark, "#a8a04e"] : [dark, "#3cab3e"]);
+    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, gTuft);
+    blades(26, [dark, light]);
+    clover(3);
+    if (season === "spring") { flowers(4 + variant, ["#ffffff", "#f7c8d8", "#f2ead8"]); blossomFleck(10); }
+    else if (season === "summer") { if (variant === 1) flowers(3, ["#f2ead8", "#e8c832", "#e88bb0"]); }
+    else if (season === "fall") { leafFleck(12); if (variant === 1) flowers(2, ["#e8a832", "#d97b2f"]); }
+    else if (season === "winter") { snowDust(); }
     scatterProp(0);
   } else if (ch === "M") { // meadow: taller tufts, seed heads, more flowers
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 3, 0, TS); softPatch(light, 0.3, 3, 0, TS);
-    for (let i = 0; i < 16; i++) tuft(rng() * TS, 18 + rng() * 76, 11 + rng() * 7, [dark, "#4cb84a", base]);
+    softPatch(light, 0.13, 2, 0, TS); // dappled light
+    const mTuft = season === "winter" ? [dark, "#a3b89e", base] : (season === "fall" ? [dark, "#8a7a3a", base] : [dark, "#4cb84a", base]);
+    for (let i = 0; i < 16; i++) tuft(rng() * TS, 18 + rng() * 76, 11 + rng() * 7, mTuft);
+    blades(30, [dark, light]);
+    clover(4);
+    const seedStem = (season === "fall" || season === "winter") ? "#a8894e" : "#4cb84a";
+    const seedHead = season === "winter" ? "#eef4f8" : "#e3d194";
     for (let i = 0; i < 6; i++) { // seed heads on stems
       const x = 4 + rng() * 88, y = 16 + rng() * 70;
-      R(x, y, 2, 9, "#4cb84a"); R(x - 1, y - 4, 4, 5, "#e3d194");
+      R(x, y, 2, 9, seedStem); R(x - 1, y - 4, 4, 5, seedHead);
     }
-    flowers(5 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+    if (season === "spring") flowers(7 + variant, ["#ffffff", "#f7c8d8", "#f2ead8", "#e88bb0"]);
+    else if (season === "summer") flowers(5 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+    else if (season === "fall") { flowers(3, ["#e8a832", "#d97b2f"]); leafFleck(10); }
+    else if (season === "winter") snowDust();
     scatterProp(0);
   } else if (ch === "W" && cleared) { // a carved clearing: shaded forest floor, no canopy
     R(0, 0, TS, TS, "#1f6426");
