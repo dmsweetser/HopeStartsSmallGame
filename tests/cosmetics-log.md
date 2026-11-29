@@ -425,3 +425,77 @@ harness lives in `/tmp` (not committed). Nothing else touched.
 this pass's scope. The pause-menu map stand colours are still
 summer-locked; pass 18 (HUD/register/map) is the place to catch
 them.
+
+## Pass 8 — Blueberry bushes: named rescues, wild plants, barn field — Nov 29, 2026
+
+**What changed** (`game.js`, bush drawing only):
+- New `SEASON_BUSH` table: per-season {leafDark, leaf, leafLight,
+  cane, berry, berryHi, bloom, bloomCore, frozen, snow}. Summer
+  is dense green (`#2f6126`/`#478f3a`/`#6fae4a`); spring is fresh
+  light green (`#5a9a3a`/`#7cc24a`/`#a5e878`); fall is red-orange
+  foliage (`#8a4a20`/`#c96a2e`/`#e8a83c`); winter has no leaves at
+  all — bare canes (`#5a4030`) with snow and pale frozen berries
+  (`#a8c8e8`).
+- The bushes are drawn directly every frame (not atlas-cached),
+  so the season is read live (`seasonKey()`, with an optional
+  `season` override on each draw function like Pass 7's stands)
+  — a season change re-dresses every bush with no re-bake and no
+  per-frame cache cost. New shared helpers: `bushBerry` (2x2
+  berry + 1x1 highlight), `bushCluster` (three berries, two up
+  and one hanging below), `bushBlossom` (white bloom, pink
+  centre), `bushCanes` (bare-cane fan inside the old leaf
+  footprint), `bushSnow` (two-row pale cap).
+- `drawWildBush`: layered leaves (dark mass, mid lobes, light
+  crown) instead of two flat arcs; summer carries two berry
+  clusters and a single (was five loose 2x2 dots); spring has
+  three blossoms and no fruit; fall keeps the last berries (one
+  cluster + one single); winter is bare canes with snow dusting
+  and two frozen berries. The pulsing glow ring is untouched in
+  every season, so the gather target still reads at a glance.
+- `drawRescueBush`: the cracked pot, dry twigs, and cycling
+  sparkle are untouched — the pot + glint are what mark a bush
+  as named. The single flat green arc is now layered leaves
+  (dark mass, mid lobes, light crown); summer adds a berry
+  cluster on the young bush; spring has three blossoms; fall has
+  two last berries; winter is bare canes out of the pot with
+  snow on the rim and two frozen berries.
+- `drawPlantedBush` (barn field): soil mound, stage-0 twigs,
+  and the weeds / needs-water / blanket overlays are untouched.
+  The canopy keeps its exact size per stage but wears seasonal
+  leaf colours; fruit follows stage × season — the stage says
+  how far along the plant is, the season says what time of year
+  it is: stage 2 blossoms in spring and summer; stage 3/4
+  blossom in spring, fruit in summer (stage markers unchanged),
+  keep the last berries in fall (1 / 2), and in winter the
+  canopy becomes bare canes with snow on the tips and two frozen
+  berries at stage 3+. Summer stage markers are pixel-identical
+  to before; only the canopy greens shift a touch (`#356b2a` /
+  `#4c8a3a` → `#2f6126` / `#478f3a`) to share the wild bushes'
+  palette.
+- Footprint, position, and pickup radius are untouched: every
+  addition sits inside the drawn 16x16 art (the field canopy's
+  pre-existing overhang is unchanged). The forage bramble
+  (`drawBramble`) is untouched — it is already the small young
+  thing, and the three-way distinction now reads clearly: potted
+  + sparkling = named rescue, glow ring + big + berried = mature
+  wild gather, small + few berries = forage bramble.
+
+**Verification:** `node --check` passes. Rendered the REAL bush
+functions (extracted from game.js) in all four seasons —
+`/tmp/bush-seasons.png` (harness `/tmp/render_bushes.py`,
+`/tmp/shot_bushes.js`): rescue, wild, forage bramble, and field
+stages 0/2/4 at 6x on grass with a red dashed outline of the
+original 16x16 art box, plus an in-world-scale (3x) summer
+strip. The four seasons are clearly distinct (summer dense green
+with blue clusters, fall red-orange with last berries, winter
+bare canes with snow + frozen berries, spring light green with
+white/pink blossoms and no fruit), the berries stay visible in
+every season, the named bushes read as special (pot + sparkle),
+and everything stays inside the art box. One correction during
+verification: the first winter field render put a flat snow bar
+floating above the canes — the snow now rests as small caps on
+the three cane tips, and the re-render confirms it. No console
+errors.
+
+**Files touched:** `game.js` only (bush region). Render harness
+lives in `/tmp` (not committed). Nothing else touched.

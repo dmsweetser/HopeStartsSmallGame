@@ -1627,6 +1627,56 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
 }
 
 // ---------------- props (code-drawn) ----------------
+// Seasonal blueberry bushes (Pass 8 cosmetics). The game calls the
+// seasons "summer", "fall", "winter", "spring" (seasonKey()).
+// Bushes are drawn directly every frame (not atlas-cached), so the
+// season is read live — a season change re-dresses every bush with
+// no re-bake and no per-frame cache cost. Summer is enriched by
+// design (fuller canes, berries in clusters) — the brief's ask —
+// but every bush keeps its exact footprint, position, and pickup
+// radius, and the glow ring / pot / sparkle that mark a bush as a
+// gather or rescue target stay in every season.
+const SEASON_BUSH = {
+  summer: { leafDark: "#2f6126", leaf: "#478f3a", leafLight: "#6fae4a", cane: "#6f4a26", berry: "#4a3a8e", berryHi: "#7a68e0", bloom: "#f6f0fa", bloomCore: "#e8a0c0", frozen: "#a8c8e8", snow: false },
+  spring: { leafDark: "#5a9a3a", leaf: "#7cc24a", leafLight: "#a5e878", cane: "#7a5a3a", berry: null, berryHi: null, bloom: "#f6f0fa", bloomCore: "#e8a0c0", frozen: null, snow: false },
+  fall: { leafDark: "#8a4a20", leaf: "#c96a2e", leafLight: "#e8a83c", cane: "#6f4525", berry: "#4a3a8e", berryHi: "#7a68e0", bloom: null, bloomCore: null, frozen: null, snow: false },
+  winter: { leafDark: null, leaf: null, leafLight: null, cane: "#5a4030", berry: null, berryHi: null, bloom: null, bloomCore: null, frozen: "#a8c8e8", snow: true },
+};
+// One blueberry: a 2x2 berry with a 1x1 highlight, so fruit reads at game scale.
+function bushBerry(g, x, y, berry, hi) {
+  g.fillStyle = berry; g.fillRect(x, y, 2, 2);
+  g.fillStyle = hi; g.fillRect(x, y, 1, 1);
+}
+// A cluster of three berries (two up, one hanging below), not single dots.
+function bushCluster(g, x, y, berry, hi) {
+  bushBerry(g, x, y, berry, hi);
+  bushBerry(g, x + 3, y + 1, berry, hi);
+  bushBerry(g, x + 1, y + 3, berry, hi);
+}
+// A white blossom: a 2x2 bloom with a pink centre.
+function bushBlossom(g, x, y, bloom, core) {
+  g.fillStyle = bloom; g.fillRect(x, y, 2, 2);
+  g.fillStyle = core; g.fillRect(x, y, 1, 1);
+}
+// Bare winter canes: thin strokes fanning from the base (px+8, baseY),
+// inside the same blob footprint the leaves occupied, so the
+// silhouette stays and the bush still reads as a bush.
+function bushCanes(g, px, py, cane, baseY) {
+  const by = baseY !== undefined ? baseY : py + 13;
+  g.strokeStyle = cane; g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(px + 8, by); g.lineTo(px + 4, by - 9);
+  g.moveTo(px + 8, by); g.lineTo(px + 8, by - 11);
+  g.moveTo(px + 8, by); g.lineTo(px + 12, by - 9);
+  g.moveTo(px + 8, by); g.lineTo(px + 6, by - 6);
+  g.moveTo(px + 8, by); g.lineTo(px + 10, by - 6);
+  g.stroke();
+}
+// Snow resting on a cane tip or leaf top: a pale cap, two rows.
+function bushSnow(g, x, y, w) {
+  g.fillStyle = "#eef2f6"; g.fillRect(x, y, w, 1);
+  g.fillStyle = "#d5dde6"; g.fillRect(x, y + 1, w, 1);
+}
 function drawBramble(g, px, py, t) {
   g.fillStyle = "#2f6126"; g.beginPath(); g.arc(px + 8, py + 10, 6, 0, 7); g.fill();
   g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(px + 5, py + 8, 4, 0, 7); g.arc(px + 11, py + 8, 4, 0, 7); g.fill();
@@ -1635,26 +1685,69 @@ function drawBramble(g, px, py, t) {
   g.fillRect(px + 4, py + 7, 2, 2); g.fillRect(px + 10, py + 6 + tw, 2, 2); g.fillRect(px + 7, py + 10, 2, 2);
   g.fillStyle = "#6a55c9"; g.fillRect(px + 5, py + 8, 1, 1); g.fillRect(px + 11, py + 7 + tw, 1, 1);
 }
-function drawWildBush(g, px, py, t) {
+function drawWildBush(g, px, py, t, season) {
   // a wild blueberry plant: bigger and berried-er than a forage
   // bramble, with a soft glow ring so it reads as a gather target
+  const seasonName = season || seasonKey();
+  const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
   const pulse = 0.32 + 0.18 * Math.sin(t / 350);
   g.strokeStyle = "rgba(255,240,170," + pulse.toFixed(3) + ")";
   g.lineWidth = 1.5;
   g.beginPath(); g.arc(px + 8, py + 9, 7.5, 0, 7); g.stroke();
-  g.fillStyle = "#2f6126"; g.beginPath(); g.arc(px + 8, py + 9, 6, 0, 7); g.fill();
-  g.fillStyle = "#478f3a"; g.beginPath(); g.arc(px + 5, py + 7, 4, 0, 7); g.arc(px + 11, py + 7, 4, 0, 7); g.fill();
-  g.fillStyle = "#4a3a8e";
-  g.fillRect(px + 4, py + 6, 2, 2); g.fillRect(px + 9, py + 5, 2, 2); g.fillRect(px + 7, py + 9, 2, 2); g.fillRect(px + 11, py + 10, 2, 2); g.fillRect(px + 3, py + 10, 2, 2);
-  g.fillStyle = "#7a68e0";
-  g.fillRect(px + 4, py + 6, 1, 1); g.fillRect(px + 9, py + 5, 1, 1); g.fillRect(px + 7, py + 9, 1, 1);
+  if (sb.snow) { // winter: bare canes with snow dusting, a few frozen berries
+    bushCanes(g, px, py, sb.cane);
+    bushSnow(g, px + 6, py + 2, 5);
+    bushSnow(g, px + 3, py + 4, 3);
+    bushBerry(g, px + 4, py + 8, sb.frozen, "#eef2f6");
+    bushBerry(g, px + 10, py + 6, sb.frozen, "#eef2f6");
+    return;
+  }
+  // layered leaves: dark mass, mid lobes, light crown
+  g.fillStyle = sb.leafDark; g.beginPath(); g.arc(px + 8, py + 9, 6, 0, 7); g.fill();
+  g.fillStyle = sb.leaf; g.beginPath(); g.arc(px + 5, py + 7, 4, 0, 7); g.arc(px + 11, py + 7, 4, 0, 7); g.fill();
+  g.fillStyle = sb.leafLight; g.beginPath(); g.arc(px + 8, py + 5, 2.5, 0, 7); g.fill();
+  if (seasonName === "spring") { // blossoms, no fruit yet
+    bushBlossom(g, px + 4, py + 6, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 9, py + 5, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 7, py + 10, sb.bloom, sb.bloomCore);
+  } else if (seasonName === "fall") { // the last berries: one cluster, one single
+    bushCluster(g, px + 4, py + 6, sb.berry, sb.berryHi);
+    bushBerry(g, px + 11, py + 9, sb.berry, sb.berryHi);
+  } else { // summer: heavy with berries — two clusters and a single
+    bushCluster(g, px + 3, py + 5, sb.berry, sb.berryHi);
+    bushCluster(g, px + 8, py + 9, sb.berry, sb.berryHi);
+    bushBerry(g, px + 11, py + 5, sb.berry, sb.berryHi);
+  }
 }
-function drawRescueBush(g, px, py, t) {
+function drawRescueBush(g, px, py, t, season) {
+  const seasonName = season || seasonKey();
+  const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
   g.fillStyle = "#8a5a33"; g.fillRect(px + 5, py + 10, 6, 5); // cracked pot
   g.fillStyle = "#6f4525"; g.fillRect(px + 5, py + 12, 6, 1);
-  g.fillStyle = "#7a9a4a"; g.beginPath(); g.arc(px + 8, py + 7, 5, 0, 7); g.fill();
-  g.fillStyle = "#a89a5e"; g.fillRect(px + 3, py + 5, 2, 1); g.fillRect(px + 11, py + 8, 2, 1); // dry twigs
-  const s = ((t / 300) | 0) % 4; // sparkle
+  if (sb.snow) { // winter: bare canes out of the pot, snow on the rim, frozen berries
+    bushCanes(g, px, py, sb.cane, py + 11);
+    bushSnow(g, px + 5, py + 10, 6);
+    bushBerry(g, px + 5, py + 6, sb.frozen, "#eef2f6");
+    bushBerry(g, px + 10, py + 5, sb.frozen, "#eef2f6");
+  } else {
+    // fuller canes: dark mass, mid lobes, light crown — the young
+    // rescued bush, still in its pot
+    g.fillStyle = sb.leafDark; g.beginPath(); g.arc(px + 8, py + 7, 5, 0, 7); g.fill();
+    g.fillStyle = sb.leaf; g.beginPath(); g.arc(px + 6, py + 6, 3.5, 0, 7); g.arc(px + 10, py + 6, 3.5, 0, 7); g.fill();
+    g.fillStyle = sb.leafLight; g.beginPath(); g.arc(px + 8, py + 4.5, 2, 0, 7); g.fill();
+    g.fillStyle = "#a89a5e"; g.fillRect(px + 3, py + 5, 2, 1); g.fillRect(px + 11, py + 8, 2, 1); // dry twigs
+    if (seasonName === "spring") { // blossoms, no fruit yet
+      bushBlossom(g, px + 4, py + 5, sb.bloom, sb.bloomCore);
+      bushBlossom(g, px + 9, py + 4, sb.bloom, sb.bloomCore);
+      bushBlossom(g, px + 7, py + 8, sb.bloom, sb.bloomCore);
+    } else if (seasonName === "fall") { // the last berries
+      bushBerry(g, px + 5, py + 8, sb.berry, sb.berryHi);
+      bushBerry(g, px + 10, py + 6, sb.berry, sb.berryHi);
+    } else { // summer: a cluster of berries on the young bush
+      bushCluster(g, px + 5, py + 6, sb.berry, sb.berryHi);
+    }
+  }
+  const s = ((t / 300) | 0) % 4; // sparkle — the named bush always glints
   g.fillStyle = "#fff6c9";
   const sx = px + [2, 13, 7, 12][s], sy = py + [3, 2, 0, 5][s];
   g.fillRect(sx, sy, 2, 2);
@@ -1995,19 +2088,61 @@ function drawWagon(g, px, py, count) {
   for (let i = 0; i < n; i++) { g.beginPath(); g.arc(px - 5 + i * 4, py + 2 - (i % 2), 2.6, 0, 7); g.fill(); }
   if (count > 0) { g.fillStyle = "#4a3a8e"; g.fillRect(px - 1, py, 2, 2); }
 }
-function drawPlantedBush(g, px, py, bush, t) {
+function drawPlantedBush(g, px, py, bush, t, season) {
   const stage = bush.stage;
+  const seasonName = season || seasonKey();
+  const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
   g.fillStyle = "#7a5230"; g.fillRect(px, py + 12, 16, 4); // soil mound
-  if (stage === 0) { // planted: twigs
-    g.strokeStyle = "#6f4a26"; g.lineWidth = 1;
+  if (stage === 0) { // planted: twigs (snow-dusted in winter)
+    g.strokeStyle = sb.cane; g.lineWidth = 1;
     g.beginPath(); g.moveTo(px + 8, py + 13); g.lineTo(px + 6, py + 7); g.moveTo(px + 8, py + 13); g.lineTo(px + 10, py + 6); g.stroke();
+    if (sb.snow) bushSnow(g, px + 6, py + 6, 4);
   } else {
     const r = 3 + stage * 1.3;
-    g.fillStyle = "#356b2a"; g.beginPath(); g.arc(px + 8, py + 11 - stage, r + 1.5, 0, 7); g.fill();
-    g.fillStyle = "#4c8a3a"; g.beginPath(); g.arc(px + 8, py + 10 - stage, r, 0, 7); g.fill();
-    if (stage === 2) { g.fillStyle = "#f6f0fa"; g.fillRect(px + 5, py + 7, 2, 2); g.fillRect(px + 10, py + 9, 2, 2); g.fillRect(px + 7, py + 5, 2, 2); }
-    if (stage === 3) { g.fillStyle = "#7a6ab0"; g.fillRect(px + 5, py + 7, 2, 2); g.fillRect(px + 10, py + 9, 2, 2); }
-    if (stage === 4) { g.fillStyle = "#3a2f7e"; g.fillRect(px + 4, py + 6, 2, 2); g.fillRect(px + 9, py + 5, 2, 2); g.fillRect(px + 11, py + 9, 2, 2); g.fillRect(px + 6, py + 10, 2, 2); }
+    const cy = py + 11 - stage;
+    if (sb.snow) { // winter: bare canes in the canopy's footprint, snow on top
+      g.strokeStyle = sb.cane; g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(px + 8, py + 13); g.lineTo(px + 8 - r, cy + 1);
+      g.moveTo(px + 8, py + 13); g.lineTo(px + 8, cy - r + 2);
+      g.moveTo(px + 8, py + 13); g.lineTo(px + 8 + r, cy + 1);
+      g.stroke();
+      // snow resting on the cane tips, not a floating bar
+      bushSnow(g, px + 8 - r - 1, cy, 3);
+      bushSnow(g, px + 7, cy - r + 1, 3);
+      bushSnow(g, px + 8 + r - 2, cy, 3);
+      if (stage >= 3) { // a few frozen berries still hang on
+        bushBerry(g, px + 5, py + 7, sb.frozen, "#eef2f6");
+        bushBerry(g, px + 10, py + 9, sb.frozen, "#eef2f6");
+      }
+    } else {
+      // seasonal canopy: dark mass + mid crown, same size as before
+      g.fillStyle = sb.leafDark; g.beginPath(); g.arc(px + 8, cy, r + 1.5, 0, 7); g.fill();
+      g.fillStyle = sb.leaf; g.beginPath(); g.arc(px + 8, cy - 1, r, 0, 7); g.fill();
+      // fruit: the growth stage says how far along the plant is,
+      // the season says what time of year it is — spring flowers,
+      // summer fruits, fall keeps the last berries.
+      if (stage === 2) {
+        if (seasonName === "spring" || seasonName === "summer") { g.fillStyle = "#f6f0fa"; g.fillRect(px + 5, py + 7, 2, 2); g.fillRect(px + 10, py + 9, 2, 2); g.fillRect(px + 7, py + 5, 2, 2); }
+      } else if (stage === 3) {
+        if (seasonName === "spring") {
+          bushBlossom(g, px + 5, py + 7, sb.bloom, sb.bloomCore);
+          bushBlossom(g, px + 10, py + 9, sb.bloom, sb.bloomCore);
+          bushBlossom(g, px + 7, py + 5, sb.bloom, sb.bloomCore);
+        } else if (seasonName === "summer") { g.fillStyle = "#7a6ab0"; g.fillRect(px + 5, py + 7, 2, 2); g.fillRect(px + 10, py + 9, 2, 2); }
+        else if (seasonName === "fall") { bushBerry(g, px + 7, py + 8, sb.berry, sb.berryHi); }
+      } else if (stage === 4) {
+        if (seasonName === "spring") {
+          bushBlossom(g, px + 5, py + 7, sb.bloom, sb.bloomCore);
+          bushBlossom(g, px + 10, py + 9, sb.bloom, sb.bloomCore);
+          bushBlossom(g, px + 7, py + 5, sb.bloom, sb.bloomCore);
+        } else if (seasonName === "summer") { g.fillStyle = "#3a2f7e"; g.fillRect(px + 4, py + 6, 2, 2); g.fillRect(px + 9, py + 5, 2, 2); g.fillRect(px + 11, py + 9, 2, 2); g.fillRect(px + 6, py + 10, 2, 2); }
+        else if (seasonName === "fall") {
+          bushBerry(g, px + 5, py + 7, sb.berry, sb.berryHi);
+          bushBerry(g, px + 10, py + 9, sb.berry, sb.berryHi);
+        }
+      }
+    }
   }
   if (bush.weeds) { g.fillStyle = "#8a9a3a"; g.fillRect(px + 1, py + 10, 2, 4); g.fillRect(px + 13, py + 9, 2, 5); g.fillRect(px + 6, py + 12, 2, 3); }
   if (bush.needsWater && stage > 0) { g.fillStyle = "#c9b083"; g.fillRect(px + 2, py + 13, 12, 2); }
