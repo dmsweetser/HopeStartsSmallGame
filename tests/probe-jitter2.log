@@ -1,0 +1,48 @@
+INFO cell centroids (x,y within cell, px): {"frank":[{"row":0,"col":0,"cx":105.69,"cy":133.11,"n":31744},{"row":0,"col":1,"cx":106.04,"cy":129.04,"n":30816},{"row":0,"col":2,"cx":104.37,"cy":131.14,"n":31376},{"row":1,"col":0,"cx":103.98,"cy":155.66,"n":15152},{"row":1,"col":1,"cx":105.15,"cy":167.1,"n":21888},{"row":1,"col":2,"cx":106.5,"cy":167.71,"n":21648},{"row":2,"col":0,"cx":107.02,"cy":155.72,"n":15168},{"row":2,"col":1,"cx":105.85,"cy":167.1,"n":21888},{"row":2,"col":2,"cx":104.5,"cy":167.71,"n":21648},{"row":3,"col":0,"cx":104.96,"cy":131.41,"n":32112},{"row":3,"col":1,"cx":99.4,"cy":129.91,"n":32048},{"row":3,"col":2,"cx":108.95,"cy":129.36,"n":32128}],"alvin":[{"row":0,"col":0,"cx":167.37,"cy":124.14,"n":42688},{"row":0,"col":1,"cx":173.44,"cy":120.3,"n":44384},{"row":0,"col":2,"cx":169.44,"cy":120.31,"n":44912},{"row":1,"col":0,"cx":175.96,"cy":153.59,"n":37888},{"row":1,"col":1,"cx":166.03,"cy":159.05,"n":41312},{"row":1,"col":2,"cx":167.4,"cy":155.17,"n":39568},{"row":2,"col":0,"cx":159.04,"cy":153.59,"n":37888},{"row":2,"col":1,"cx":168.15,"cy":159.01,"n":41392},{"row":2,"col":2,"cx":167.6,"cy":155.17,"n":39568},{"row":3,"col":0,"cx":167.23,"cy":125.57,"n":35360},{"row":3,"col":1,"cx":166.92,"cy":120.35,"n":36848},{"row":3,"col":2,"cx":165.36,"cy":113.87,"n":35216}]}
+INFO frames recorded: 190
+INFO player: frames=189 dpx range=[4.36..13.2] sign-reversals=0
+INFO walk frame columns seen while moving: [2,1] (want only 1,2)
+INFO alvin offx range=[-57.2..-23.2]
+INFO alvin: dax sign-reversals=0 of 189 frames; alvinMoving=0 frames=21
+INFO sample (i dpx dax offx offy am frame):
+  1 dpx=4.41 dax=5.95 offx=-27.84 offy=10.24 am=1 frame=2
+  2 dpx=4.38 dax=5.93 offx=-26.29 offy=7.05 am=1 frame=2
+  3 dpx=4.39 dax=5.92 offx=-24.76 offy=3.87 am=1 frame=2
+  4 dpx=4.4 dax=5.96 offx=-23.2 offy=0.67 am=1 frame=1
+  5 dpx=4.44 dax=1.24 offx=-26.4 offy=0 am=1 frame=1
+  6 dpx=4.38 dax=0 offx=-30.78 offy=0 am=0 frame=1
+  7 dpx=4.38 dax=0 offx=-35.16 offy=0 am=0 frame=1
+  8 dpx=4.41 dax=0 offx=-39.57 offy=0 am=0 frame=2
+  9 dpx=4.41 dax=0 offx=-43.98 offy=0 am=0 frame=2
+  10 dpx=4.38 dax=0 offx=-48.36 offy=0 am=0 frame=2
+  11 dpx=4.41 dax=4.38 offx=-48.39 offy=0 am=1 frame=2
+  12 dpx=4.41 dax=4.41 offx=-48.39 offy=0 am=1 frame=1
+  13 dpx=4.38 dax=4.38 offx=-48.39 offy=0 am=1 frame=1
+  14 dpx=4.41 dax=4.39 offx=-48.41 offy=0 am=1 frame=1
+  15 dpx=4.41 dax=4.4 offx=-48.42 offy=0 am=1 frame=1
+  16 dpx=4.38 dax=4.44 offx=-48.36 offy=0 am=1 frame=2
+  17 dpx=4.41 dax=4.38 offx=-48.39 offy=0 am=1 frame=2
+  18 dpx=4.41 dax=4.38 offx=-48.42 offy=0 am=1 frame=2
+  19 dpx=4.38 dax=4.41 offx=-48.39 offy=0 am=1 frame=2
+  20 dpx=4.41 dax=4.41 offx=-48.39 offy=0 am=1 frame=1
+  21 dpx=4.41 dax=4.38 offx=-48.42 offy=0 am=1 frame=1
+  22 dpx=4.38 dax=4.41 offx=-48.39 offy=0 am=1 frame=1
+  23 dpx=4.41 dax=4.41 offx=-48.39 offy=0 am=1 frame=2
+  24 dpx=4.41 dax=4.38 offx=-48.42 offy=0 am=1 frame=2
+  25 dpx=4.38 dax=4.41 offx=-48.39 offy=0 am=1 frame=2
+  26 dpx=4.41 dax=4.41 offx=-48.39 offy=0 am=1 frame=2
+  27 dpx=4.39 dax=4.38 offx=-48.4 offy=0 am=1 frame=1
+  28 dpx=4.43 dax=4.41 offx=-48.42 offy=0 am=1 frame=1
+  29 dpx=4.38 dax=4.41 offx=-48.39 offy=0 am=1 frame=1
+  30 dpx=4.41 dax=4.38 offx=-48.42 offy=0 am=1 frame=1
+  31 dpx=4.38 dax=4.41 offx=-48.39 offy=0 am=1 frame=2
+  32 dpx=4.41 dax=4.41 offx=-48.39 offy=0 am=1 frame=2
+  33 dpx=4.41 dax=4.38 offx=-48.42 offy=0 am=1 frame=2
+  34 dpx=4.38 dax=4.41 offx=-48.39 offy=0 am=1 frame=2
+  35 dpx=4.41 dax=4.41 offx=-48.39 offy=0 am=1 frame=1
+  36 dpx=4.39 dax=4.38 offx=-48.4 offy=0 am=1 frame=1
+  37 dpx=4.4 dax=4.41 offx=-48.39 offy=0 am=1 frame=1
+  38 dpx=4.41 dax=4.39 offx=-48.41 offy=0 am=1 frame=1
+  39 dpx=4.41 dax=4.43 offx=-48.39 offy=0 am=1 frame=2
+  40 dpx=4.38 dax=4.38 offx=-48.39 offy=0 am=1 frame=2
+INFO errors=0 

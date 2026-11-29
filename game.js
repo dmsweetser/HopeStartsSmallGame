@@ -599,13 +599,18 @@ function walkMeta(key, im) {
   return meta;
 }
 const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
-const WALK_SEQ = [1, 0, 2, 0]; // step A, stand, step B, stand
+const WALK_SEQ = [1, 2]; // step A, step B only — the stand frame (col 0)
+// is idle-only. (Was [1,0,2,0]: the stand pose is an upright narrow
+// figure while the steps are wide running lunges, so alternating
+// through it bobbed the sprite's mass ~11px vertically twice a cycle
+// — the strong walk jitter. The two step frames sit at the same
+// height (centroids within ~1px), so alternating them is level.)
 function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx) {
   const im = walkImg(key);
   if (!im) { drawCastChar(g, key, cx, feetY, widthPx, {}); return; } // static portrait glide
   const meta = walkMeta(key, im);
   const row = DIR_ROW[dir] || 0;
-  const col = moving ? WALK_SEQ[Math.floor(distPx / (TILE * 0.35)) % 4] : 0;
+  const col = moving ? WALK_SEQ[Math.floor(distPx / (TILE * 0.35)) % WALK_SEQ.length] : 0;
   const sx = col * meta.cw + meta.l, sy = row * meta.ch + meta.t;
   const sw = meta.r - meta.l, sh = meta.b - meta.t;
   const dw = widthPx, dh = widthPx * sh / sw;
@@ -720,11 +725,19 @@ function tileCanvas32(ch, x, y, wframe) {
     feat = r === 0 ? 1 : (r === 1 ? 2 : (r === 2 ? 3 : 0));
   }
   const cleared = (ch === "W" || ch === "O") && isCleared(x, y);
-  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "");
-  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared);
+  // Soft terrain edges (tile blending): the 8 neighbours' chars, so
+  // each tile can paint a wavy band of the neighbour's colour where
+  // the terrain changes instead of meeting at a hard square edge.
+  // Out of bounds counts as same-terrain (no band at the world edge).
+  const nbCh = (nx, ny) => (nx < 0 || ny < 0 || nx >= G.cols || ny >= G.rows) ? ch : tileAt(nx, ny);
+  const nb = [nbCh(x, y - 1), nbCh(x + 1, y), nbCh(x, y + 1), nbCh(x - 1, y),
+              nbCh(x + 1, y - 1), nbCh(x + 1, y + 1), nbCh(x - 1, y + 1), nbCh(x - 1, y - 1)].join("");
+  const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
+  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey;
+  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb);
   return TILE32_CACHE[key];
 }
-function makeTile32(ch, variant, wframe, mask, feat, cleared) {
+function makeTile32(ch, variant, wframe, mask, feat, cleared, nb) {
   // Authored at 96px per tile (144 for the tree tiles) and drawn into
   // 48-unit destinations — a 2x supersample. Pass 7: painted in bold
   // shapes (soft patches, tuft clusters, canopy masses) with a lush,
@@ -933,15 +946,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
     if (mask & 4) { const gr = g.createLinearGradient(0, TS, 0, TS - 15); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, TS - 15, TS, 15); foam(4); }
     if (mask & 8) { const gr = g.createLinearGradient(0, 0, 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, 0, 15, TS); foam(8); }
     if (mask & 2) { const gr = g.createLinearGradient(TS, 0, TS - 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(TS - 15, 0, 15, TS); foam(2); }
-  } else if (ch === "=") { // road: clean tan surface, soft shaded edges vs other terrain
+  } else if (ch === "=") { // road: clean tan surface; the soft edge vs other terrain is the wavy band step below
     R(0, 0, TS, TS, base);
     softPatch(light, 0.35, 4, 0, TS);
     softPatch(dark, 0.22, 2, 0, TS);
-    g.fillStyle = "rgba(122,102,70,0.35)"; // soft edge shading (was: strung pebbles + hard lines)
-    if (mask & 1) g.fillRect(0, 0, TS, 6);
-    if (mask & 4) g.fillRect(0, TS - 6, TS, 6);
-    if (mask & 8) g.fillRect(0, 0, 6, TS);
-    if (mask & 2) g.fillRect(TS - 6, 0, 6, TS);
     if (variant === 2) { // a crack wandering across
       g.strokeStyle = dark; g.lineWidth = 2;
       let cxp = 18, cyp = 12;
@@ -949,7 +957,7 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
       for (let i = 0; i < 4; i++) { cxp += 12 + ((rng() * 12) | 0); cyp += 15 + ((rng() * 12) | 0); g.lineTo(cxp, cyp); }
       g.stroke();
     }
-  } else if (ch === "-") { // path: clean dirt, grass fringe, edge line
+  } else if (ch === "-") { // path: clean dirt, grass fringe; the edge vs other terrain is the wavy band step below
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 4, 0, TS);
     softPatch(light, 0.22, 2, 0, TS);
@@ -961,10 +969,6 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
       if (rng() < 0.55) blade(5, y + 6, 5 + rng() * 4, "#3cab3e", "#8df07a");
       if (rng() < 0.55) blade(TS - 8, y + 6, 5 + rng() * 4, "#3cab3e", "#8df07a");
     }
-    if (mask & 1) R(0, 0, TS, 3, "#a37c46");
-    if (mask & 4) R(0, TS - 3, TS, 3, "#a37c46");
-    if (mask & 8) R(0, 0, 3, TS, "#a37c46");
-    if (mask & 2) R(TS - 3, 0, 3, TS, "#a37c46");
   } else if (ch === "T") { // tilled soil (endgame field overlay)
     R(0, 0, TS, TS, base);
     for (let y = 6; y < TS; y += 15) {
@@ -976,6 +980,61 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared) {
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 2, 0, TS); softPatch(light, 0.22, 2, 0, TS);
     for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 4, [dark]);
+  }
+  // ---- soft terrain edges (tile blending) ----
+  // Where a neighbour's terrain differs, paint a wavy band of that
+  // neighbour's base colour along the shared edge, so terrains edge
+  // into each other instead of meeting at a hard square line. The
+  // band lives inside this tile; the neighbour paints its own band
+  // back, so the boundary wobbles organically around the true line.
+  // Water keeps its own foam/sand shore and skips this step. Tree
+  // tiles paint their bands on the ground half only (y0 = 48), and
+  // skip the north band — the canopy overhang already softens that
+  // edge, and a band there would cut a slit through the canopy.
+  if (ch !== "~" && nb) {
+    const treeTile = ((ch === "W" || ch === "O") && !cleared);
+    const y0 = treeTile ? 48 : 0;
+    let nbHash = 0;
+    for (let i = 0; i < nb.length; i++) nbHash = (Math.imul(nbHash, 31) + nb.charCodeAt(i)) | 0;
+    const erng = mulberry32((variant * 7919 + ch.charCodeAt(0) * 131 + nbHash) >>> 0);
+    const depth = 13; // px at the 96px scale (~6.5 world units)
+    const ncol = (cc) => (TILE_COLORS[cc] || TILE_COLORS["."])[0];
+    const n = nb.charAt(0), e = nb.charAt(1), s = nb.charAt(2), w = nb.charAt(3);
+    const ne = nb.charAt(4), se = nb.charAt(5), sw = nb.charAt(6), nw = nb.charAt(7);
+    const wave = () => depth * (0.55 + erng() * 0.9);
+    const band = (side, col) => { // side: 1=N, 2=E, 4=S, 8=W
+      g.fillStyle = col;
+      g.beginPath();
+      if (side === 1) {
+        g.moveTo(0, y0); g.lineTo(TS, y0);
+        for (let x = TS; x > 0; x -= 12) g.lineTo(Math.max(0, x - 12), y0 + wave());
+      } else if (side === 4) {
+        g.moveTo(0, y0 + TS); g.lineTo(TS, y0 + TS);
+        for (let x = TS; x > 0; x -= 12) g.lineTo(Math.max(0, x - 12), y0 + TS - wave());
+      } else if (side === 2) {
+        g.moveTo(TS, y0); g.lineTo(TS, y0 + TS);
+        for (let y = y0 + TS; y > y0; y -= 12) g.lineTo(TS - wave(), Math.max(y0, y - 12));
+      } else {
+        g.moveTo(0, y0); g.lineTo(0, y0 + TS);
+        for (let y = y0 + TS; y > y0; y -= 12) g.lineTo(wave(), Math.max(y0, y - 12));
+      }
+      g.closePath(); g.fill();
+    };
+    if (n !== ch && !treeTile) band(1, ncol(n));
+    if (e !== ch) band(2, ncol(e));
+    if (s !== ch) band(4, ncol(s));
+    if (w !== ch) band(8, ncol(w));
+    // Rounded corners where two adjacent sides both differ: a disc
+    // of the diagonal neighbour's colour (or this tile's own colour
+    // when the diagonal matches) softens the square join.
+    const corner = (cx, cy, diag) => {
+      g.fillStyle = diag !== ch ? ncol(diag) : base;
+      g.beginPath(); g.arc(cx, cy, depth * 0.9, 0, 7); g.fill();
+    };
+    if (n !== ch && e !== ch && !treeTile) corner(TS, y0, ne);
+    if (e !== ch && s !== ch) corner(TS, y0 + TS, se);
+    if (s !== ch && w !== ch) corner(0, y0 + TS, sw);
+    if (w !== ch && n !== ch && !treeTile) corner(0, y0, nw);
   }
   return c;
 }
@@ -2050,7 +2109,12 @@ function updateAlvin(dt) {
   }
   const d = Math.hypot(target.x - G.ax, target.y - G.ay);
   const sp = d > 210 ? 720 : 405;
-  if (d > 4.5) {
+  // No dead zone: Alvin moves whenever he is off his trail target, and
+  // step is capped at the remaining distance, so he tracks it smoothly
+  // at the player's speed. (Was d > 4.5: the target advances 4.4px per
+  // frame, so Alvin lunged 6.8px, stopped, waited for the gap to exceed
+  // 4.5px, lunged again — a ~4.4px sawtooth at ~20Hz, the strong jitter.)
+  if (d > 0.5) {
     const mx = (target.x - G.ax) / d, my = (target.y - G.ay) / d;
     const step = Math.min(d, sp * dt);
     G.ax += mx * step;
