@@ -816,10 +816,18 @@ function makeTile(ch, variant, wframe) {
   const [base, dark, light] = TILE_COLORS[ch] || TILE_COLORS["."];
   g.fillStyle = base; g.fillRect(0, 0, 16, 16);
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17);
+  // D-008: no per-pixel speckle. The old painter baked 5 dark 2x1 dashes
+  // + 4 light 1x1 flecks into EVERY tile; the light flecks (#95ec74 on
+  // grass) read as white static across the whole menu yard and the
+  // select backdrop. The overworld's 96px atlas lost its speckle in
+  // pass 7 but this 16px painter — used only for the title, select and
+  // cutscene-yard backdrops — never did. Bold shapes instead, in the
+  // pass-7 spirit: one soft dark patch and one soft light patch per
+  // tile, seeded per variant.
   g.fillStyle = dark;
-  for (let i = 0; i < 5; i++) g.fillRect((rng() * 15) | 0, (rng() * 15) | 0, 2, 1);
+  g.fillRect((rng() * 10) | 0, (rng() * 11) | 0, 5, 3);
   g.fillStyle = light;
-  for (let i = 0; i < 4; i++) g.fillRect((rng() * 15) | 0, (rng() * 15) | 0, 1, 1);
+  g.fillRect((rng() * 10) | 0, (rng() * 11) | 0, 4, 2);
   if (ch === "F") { // crop rows
     g.fillStyle = dark; for (let y = 2; y < 16; y += 4) g.fillRect(0, y, 16, 1);
     g.fillStyle = light; for (let x = 1; x < 16; x += 4) { g.fillRect(x, 4, 1, 2); g.fillRect(x, 12, 1, 2); }

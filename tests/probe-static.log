@@ -1,0 +1,41 @@
+SHOT d008-360-title-a.png
+SHOT d008-360-title-b.png
+PASS d008 360: intro starts
+PASS d008 360: select after skip
+SHOT d008-360-select-a.png
+SHOT d008-360-select-b.png
+PASS d008 360: back to title
+PASS d008 360: controls overlay opens
+SHOT d008-360-controls-title-a.png
+SHOT d008-360-controls-title-b.png
+PASS d008 360: game starts
+PASS d008 360: pause opens
+SHOT d008-360-pause-a.png
+SHOT d008-360-pause-b.png
+PASS d008 360: map opens
+SHOT d008-360-map-a.png
+SHOT d008-360-map-b.png
+SHOT d008-360-controls-pause-a.png
+SHOT d008-360-controls-pause-b.png
+PASS d008 360: no page errors
+SHOT d008-390-title-a.png
+SHOT d008-390-title-b.png
+PASS d008 390: intro starts
+PASS d008 390: select after skip
+SHOT d008-390-select-a.png
+SHOT d008-390-select-b.png
+PASS d008 390: back to title
+PASS d008 390: controls overlay opens
+SHOT d008-390-controls-title-a.png
+SHOT d008-390-controls-title-b.png
+PASS d008 390: game starts
+PASS d008 390: pause opens
+SHOT d008-390-pause-a.png
+SHOT d008-390-pause-b.png
+PASS d008 390: map opens
+SHOT d008-390-map-a.png
+SHOT d008-390-map-b.png
+SHOT d008-390-controls-pause-a.png
+SHOT d008-390-controls-pause-b.png
+PASS d008 390: no page errors
+== probe-static: 16 passed, 0 failed ==
