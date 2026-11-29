@@ -818,3 +818,77 @@ committed). Nothing else touched. The untracked
 `tests/probe-*.js` / `tests/t0*.log` / `tests/e2e-runner.log`
 files in the tree are the playtest agent's, not this pass's — the
 parent selectively commits only the sky hunks for Pass 12.
+
+## Pass 13 — Weather — Nov 29, 2026
+
+**What changed** (`game.js`, weather draw layer only — a
+DRAW-TIME pass; no mechanic, clock, sleep, frost, or field
+rule changed, no PNG touched, and no new weather simulation
+was invented):
+- `SEASON_WEATHER` table + `dayWeather()` / `drawWeather()`,
+  placed right after `drawDayClouds`, called from `drawWorld`
+  on the tint canvas after the sky layer and the lantern hole —
+  so the rain shows in the lantern light too, and the HUD (drawn
+  after `drawWorld`) stays above it. Screen space, so the
+  particles fall across the view whatever the camera is doing.
+- The game's real rain lives in `doSleep` — a 30% roll each
+  night that waters the field, reported in the morning toast
+  ("Rain in the night"). That roll is untouched. This layer is
+  the current DAY's weather, a pure function of the day number
+  and the season: `dayWeather()` hashes the day
+  (`mulberry32(day * 2654435761 ^ 0x9e3779b9)`) and calls it a
+  precipitation day on a roll under 0.22 — about one day in
+  five, the same day the same sky on every load. The toast
+  describes the night just passed; this is the day now, as in
+  real life. Winter precipitation is snow; other seasons rain.
+- Rain: 26 slanted streaks (slant 0.14, crossing in ~0.5–0.8s),
+  y a pure function of `G.time` and the drop's seed, x following
+  y so the slant is continuous and the wrap happens off-screen;
+  splashes as expanding rings on the water tiles in view only
+  (phase a pure function of `G.time` and the tile — and the
+  in-bounds check is load-bearing, because `tileAt` returns `"~"`
+  out of bounds, so without it the world edge would ripple);
+  ground ~10% darker while it rains, scaled down as the night
+  tint deepens so the two together never pass the tint's 0.42
+  floor — at full night the rain adds nothing.
+- Snow: 30 slow drifting flakes (crossing in ~6–11s, swaying on
+  a sine of `G.time`) plus a gentle whitening toward the bottom
+  of the view — the near ground, where snow would lie — never
+  more than a whisper (0.07 alpha).
+- Ambient drift, rain or shine: spring 12 pale petals drifting
+  on the wind; fall 16 gold/red tumbling leaves. Sparse and
+  translucent by design — the player, Alvin, the sites, and the
+  paths always read through them.
+- Fireflies are NOT drawn here: Pass 12's `drawSkyLayer`
+  already puts them over the bushes on summer nights, and a
+  second set would double them. Verified in the night cell: the
+  only firefly-coloured pixels are the sky layer's.
+
+**Verification:** `node --check` passes. Rendered the REAL
+functions (extracted from game.js) — `/tmp/weather-seasons.png`
+(Grid: summer rain day, summer rain night with the real sky
+layer, summer dry, fall rain + leaves, fall dry, winter snow,
+winter dry, spring rain + petals, spring dry, plus a rain
+steadiness pair at t=0 vs t=2000) and 2× crops of the fall and
+spring rain cells. Harness `/tmp/shot_weather.js`. The four
+seasons are clearly distinct; the dry controls are clean except
+for their ambient drift (fall dry shows leaves only, spring dry
+petals only); the rain cell carries 2,769 streak pixels against
+6 in the dry control and is ~9% darker at midday; the snow cell
+lifts the bottom band by ~+11 RGB with no change at the top; the
+night cell shows the moon, stars, rain, and one set of fireflies
+(10 firefly-coloured pixels, all from the sky layer); the t=0 vs
+t=2000 pair shows the drops fallen, not scattered. Two
+corrections during verification: (1) the first leaves/petals
+were too small to read at game scale — leaves 12→16 at 5×3,
+petals 10→12 at 3.5×2.5; (2) two harness bugs (a missing
+`page.evaluate` argument and a duplicated close brace), both in
+the harness, never in the game. No console errors.
+
+**Files touched:** `game.js` only (weather block after
+`drawDayClouds`, 3-line hook in `drawWorld`). Render harness
+lives in `/tmp` (not committed). Nothing else touched. The
+untracked `tests/probe-*.js` / `tests/t0*.log` /
+`tests/e2e-runner.log` files in the tree are the playtest
+agent's, not this pass's — the parent selectively commits only
+the weather hunks for Pass 13.

@@ -3790,6 +3790,138 @@ function drawDayClouds(tg, sk) {
   }
   tg.globalAlpha = 1;
 }
+// ---------------- weather (Pass 13) ----------------
+// A visual layer only: no weather simulation, no mechanic
+// changes. The game's real rain lives in doSleep — a 30% roll
+// each night that waters the field, reported in the morning toast
+// ("Rain in the night"). That roll is untouched. This layer is the
+// current DAY's weather, a pure function of the day number and the
+// season: about one day in five brings precipitation (rain, or
+// snow in winter); spring always carries a few drifting petals
+// and fall a few tumbling leaves, rain or shine. Because it is
+// derived from the day, the same day always has the same sky —
+// it never flickers, never jumps when the frame rate varies, and
+// survives a reload. All motion is a pure function of G.time.
+// Fireflies are NOT drawn here: Pass 12's drawSkyLayer already
+// puts them over the bushes on summer nights, and a second set
+// would double them.
+const SEASON_WEATHER = {
+  summer: { precip: "rain", drop: "#b8c8d8", ambient: null },
+  fall: { precip: "rain", drop: "#b0bccd", ambient: "leaves" },
+  winter: { precip: "snow", drop: "#ffffff", ambient: null },
+  spring: { precip: "rain", drop: "#b8c8d8", ambient: "petals" },
+};
+// is today a precipitation day? Deterministic from the day
+// number alone — the same day, the same sky, every load.
+function dayWeather() {
+  const day = G.endgame ? G.endgame.day : G.day;
+  return mulberry32((day * 2654435761) ^ 0x9e3779b9)() < 0.22;
+}
+// everything the weather paints, in backing px on the tint
+// canvas, after the sky layer and the lantern hole — so the rain
+// shows in the lantern light too. Screen space: the particles
+// fall across the view whatever the camera is doing, and the
+// splashes find the water tiles in view.
+function drawWeather(tg, dark, camX, camY, viewW, viewH, S) {
+  const W = VW * RES, H = VH * RES, season = seasonKey();
+  const w = SEASON_WEATHER[season] || SEASON_WEATHER.summer;
+  const wet = dayWeather();
+  if (wet && w.precip === "rain") {
+    // slightly darker ground while it rains — scaled down as the
+    // night tint deepens, so the two together never pass the
+    // tint's 0.42 floor: at full night the rain adds nothing
+    const rainDark = 0.10 * (1 - dark / 0.42);
+    if (rainDark > 0.005) {
+      tg.fillStyle = "rgba(10,16,28," + rainDark.toFixed(3) + ")";
+      tg.fillRect(0, 0, W, H);
+    }
+    // slanted streaks. y is a pure function of G.time and the
+    // drop's seed; x follows y, so the slant is continuous and
+    // the wrap happens off-screen at the top/bottom edges.
+    const slant = 0.14;
+    tg.strokeStyle = w.drop; tg.lineWidth = 1 * RES; tg.lineCap = "round";
+    for (let i = 0; i < 26; i++) {
+      const seed = (hash2(i, 7) % 1000) / 1000;
+      const v = (0.9 + seed * 0.6) * H / 650; // px per ms: crosses in ~0.5-0.8s
+      const y = ((seed * (H + 40) + G.time * v) % (H + 40)) - 20;
+      const x0 = (hash2(i, 5) % 1000) / 1000 * W;
+      const x = x0 + slant * (y + 20);
+      const len = 13 * RES;
+      tg.globalAlpha = (0.22 + 0.16 * ((hash2(i, 11) % 100) / 100)).toFixed(3);
+      tg.beginPath(); tg.moveTo(x, y); tg.lineTo(x - slant * len, y - len); tg.stroke();
+    }
+    tg.globalAlpha = 1;
+    // splashes on the water tiles in view: one expanding ring
+    // per tile, phase a pure function of G.time and the tile.
+    // (tileAt returns "~" out of bounds, so the in-bounds check
+    // is load-bearing — without it the world edge would ripple.)
+    const tx0 = Math.floor(camX / TILE), ty0 = Math.floor(camY / TILE);
+    const tx1 = Math.floor((camX + viewW) / TILE), ty1 = Math.floor((camY + viewH) / TILE);
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      if (tx < 0 || ty < 0 || tx >= G.cols || ty >= G.rows || tileAt(tx, ty) !== "~") continue;
+      const cx = (tx * TILE + TILE / 2 - camX) * S * RES;
+      const cy = (ty * TILE + TILE / 2 - camY) * S * RES;
+      const ph = ((G.time / 1100 + (hash2(tx, ty) % 100) / 100) % 1);
+      tg.globalAlpha = ((1 - ph) * 0.45).toFixed(3);
+      tg.strokeStyle = "#cfe0f0"; tg.lineWidth = 1 * RES;
+      tg.beginPath(); tg.ellipse(cx, cy, ph * 9 * RES, ph * 4 * RES, 0, 0, 7); tg.stroke();
+    }
+    tg.globalAlpha = 1;
+  }
+  if (wet && w.precip === "snow") {
+    // gentle whitening toward the bottom of the view — the near
+    // ground, where snow would lie — never more than a whisper
+    const wg = tg.createLinearGradient(0, 0, 0, H);
+    wg.addColorStop(0, "rgba(255,255,255,0)"); wg.addColorStop(1, "rgba(255,255,255,0.07)");
+    tg.fillStyle = wg; tg.fillRect(0, 0, W, H);
+    // slow drifting flakes, swaying on a sine of G.time
+    tg.fillStyle = "#ffffff";
+    for (let i = 0; i < 30; i++) {
+      const seed = (hash2(i, 13) % 1000) / 1000;
+      const v = (0.7 + seed * 0.6) * H / 9000; // crosses in ~6-11s
+      const y = ((seed * (H + 20) + G.time * v) % (H + 20)) - 10;
+      const x = (((hash2(i, 17) % 1000) / 1000 * W + 9 * RES * Math.sin(G.time / 1600 + seed * 6.28)) % W + W) % W;
+      const r = (1.4 + seed * 1.6) * RES;
+      tg.globalAlpha = (0.55 + 0.35 * seed).toFixed(3);
+      tg.beginPath(); tg.arc(x, y, r, 0, 7); tg.fill();
+    }
+    tg.globalAlpha = 1;
+  }
+  // ambient seasonal drift, rain or shine — sparse, translucent,
+  // and small enough that the player, Alvin, the sites, and the
+  // paths always read through it
+  if (w.ambient === "petals") {
+    for (let i = 0; i < 12; i++) {
+      const seed = (hash2(i, 19) % 1000) / 1000;
+      const v = H / 14000; // slow: ~14s to cross
+      const y = ((seed * (H + 20) + G.time * v) % (H + 20)) - 10;
+      const x = (((hash2(i, 23) % 1000) / 1000 * W + G.time * 0.008 + 14 * RES * Math.sin(G.time / 1400 + seed * 6.28)) % W + W) % W;
+      tg.save();
+      tg.translate(x, y); tg.rotate(G.time / 500 + seed * 6.28);
+      tg.globalAlpha = 0.75;
+      tg.fillStyle = i % 2 ? "#fff8f0" : "#f6d8e0";
+      tg.beginPath(); tg.ellipse(0, 0, 3.5 * RES, 2.5 * RES, 0, 0, 7); tg.fill();
+      tg.restore();
+    }
+    tg.globalAlpha = 1;
+  }
+  if (w.ambient === "leaves") {
+    const cols = ["#d8a020", "#c85a20", "#b06a1e"];
+    for (let i = 0; i < 16; i++) {
+      const seed = (hash2(i, 29) % 1000) / 1000;
+      const v = H / 7000; // ~7s to cross, tumbling as it falls
+      const y = ((seed * (H + 20) + G.time * v) % (H + 20)) - 10;
+      const x = (((hash2(i, 31) % 1000) / 1000 * W + 12 * RES * Math.sin(G.time / 800 + seed * 6.28)) % W + W) % W;
+      tg.save();
+      tg.translate(x, y); tg.rotate(G.time / 350 + seed * 6.28);
+      tg.globalAlpha = 0.85;
+      tg.fillStyle = cols[i % 3];
+      tg.fillRect(-2.5 * RES, -1.5 * RES, 5 * RES, 3 * RES);
+      tg.restore();
+    }
+    tg.globalAlpha = 1;
+  }
+}
 function drawWorld() {
   // Camera: the world is drawn in world units (48px per tile) through
   // a display transform. S targets ~8 tiles across (and ~6 down) and
@@ -3924,6 +4056,9 @@ function drawWorld() {
       tg.fillStyle = grad; tg.beginPath(); tg.arc(px, py, 222 * S * RES, 0, 7); tg.fill();
       tg.globalCompositeOperation = "source-over";
     }
+    // weather, on the tint canvas after the lantern hole — the
+    // rain shows in the lantern light too (Pass 13)
+    drawWeather(tg, dark, camX, camY, viewW, viewH, S);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(tintCanvas, 0, 0);
     resetTransform();
