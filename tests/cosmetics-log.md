@@ -499,3 +499,74 @@ errors.
 
 **Files touched:** `game.js` only (bush region). Render harness
 lives in `/tmp` (not committed). Nothing else touched.
+
+## Pass 9 — Wild plants and forage: forage brambles + meadow scatter — Nov 29, 2026
+
+**What changed** (`game.js`, bramble + meadow-scatter regions only):
+- New species helpers in `makeTile32` (after `flowers`): `daisy`
+  (white petals, yellow centre), `buttercup` (yellow petals, orange
+  centre), `violet` (purple petals, pale centre), `aster`
+  (blue-violet petals, gold centre — the fall flower), `fern` (one
+  leaning stem with drooping leaflet pairs, ~20px tall at atlas
+  scale), `mushrooms` (two red-brown caps on short stems with pale
+  dots). All bold shapes, no speckle, same idiom as Pass 1's
+  `flower`/`tuft`.
+- Meadow scatter, appended AFTER the existing art in the grass
+  (`.`) and meadow (`M`) branches, so summer rng order is
+  untouched: grass gets 2–3 species flowers per season (spring
+  daisies + violets, summer daisies + buttercups + violets, fall
+  one aster + a mushroom cluster on variant 3, winter none);
+  meadow gets 3–4 species flowers plus a fern on variants 0–1 in
+  spring/summer (golden fern in fall), asters + mushrooms on
+  variants 1/3 in fall, and nothing flowering in winter. Winter
+  keeps its frosted tufts, seed heads, and snow dust — dormant,
+  no flowers, no mushrooms.
+- `scatterProp`'s feat-3 flower patch is now seasonal species
+  too (summer mix, spring daisies/violets, fall asters, winter
+  dormant frosted tufts) — it used to bloom generic colours
+  year-round, including in winter.
+- `drawBramble` (now takes an optional `season`, defaulting to
+  `seasonKey()`, like Pass 8's bushes) is seasonal and fuller:
+  layered leaves (dark mass, mid lobes, light crown) in
+  `SEASON_BUSH` colours, thin canes tucked inside the mass, and
+  fruit by season — summer four berries with highlights (was
+  three loose dots), spring three white blossoms and no fruit,
+  fall two last berries + a small straw seed head, winter bare
+  brown canes with frost caps and one frozen berry. The foliage
+  leans ±1px on a slow sine of `t` (~4.4s period, a pure function
+  of time), so the bramble sways without ever jumping. The
+  three-way distinction still reads: potted + sparkling = named
+  rescue, glow ring + big + berried = mature wild gather, small +
+  few berries = forage bramble. Footprint (16x16 art, drawn x3)
+  and pickup radius are untouched; no call-site change (the one
+  call site passes `G.time` only).
+- Sway note: atlas scatter is pre-baked, so its motion is
+  expressed as shape, not animation — ferns lean, tall tufts
+  lean, and only the direct-drawn bramble actually sways.
+
+**Verification:** `node --check` passes. Rendered the REAL
+functions (extracted from game.js) in all four seasons —
+`/tmp/wild-seasons.png` (harness `/tmp/render_wild.py`,
+`/tmp/shot_wild.js`): grass/meadow rows + 6×6 seamless blocks +
+96px atlas detail per season, bramble vs wild bush at 6x with a
+red dashed outline of the original 16x16 art box, a t=0 vs
+t=1100 sway pair, and a grass-beside-path strip. The four
+seasons are clearly distinct (summer full bloom with berries,
+fall asters + mushrooms + last berries, winter dormant canes and
+frost with no flowers, spring first daisies/violets and
+blossoms), the bramble stays small and distinct from the wild
+bush in every season, everything stays inside the art box, the
+sway pair shows a ±1px lean with no jump, and the path row stays
+clean dirt. Two corrections during verification: the first
+bramble canes stuck out past the foliage like arms (now tucked
+inside the mass) and the fall seed head was a chunky 3x3 pale
+block (now a 2x2 straw dot); the harness's first meadow-detail
+row never showed a fern because its coords all hashed to
+variants 2–3, so the detail row now uses coords chosen per
+variant (107/112/100/103 at y=80). No console errors.
+
+**Files touched:** `game.js` only (bramble + meadow-scatter
+regions). Render harness lives in `/tmp` (not committed).
+Nothing else touched. The `makeTile` (16px) hunks in the tree
+diff are the playtest agent's D-008 menu-static fix, not this
+pass's.

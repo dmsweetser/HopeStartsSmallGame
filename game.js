@@ -1007,6 +1007,47 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     for (let i = 0; i < n; i++)
       flower(5 + rng() * (TS - 10), (y0 || 5) + rng() * ((y1 || TS - 5) - (y0 || 5)), cols[(rng() * cols.length) | 0]);
   }
+  // ---- Pass 9 wildflower species / ferns / mushrooms (meadow scatter) ----
+  // Distinct species, not generic dots — a daisy (white petals, yellow
+  // centre), a buttercup (yellow petals, orange centre), a violet
+  // (purple petals, pale centre), an aster (blue-violet petals, gold
+  // centre — the fall flower). All bold shapes at atlas scale.
+  function daisy(x, y) { // white petals, yellow centre
+    R(x - 3, y, 3, 3, "#f6f0fa"); R(x + 2, y, 3, 3, "#f6f0fa"); R(x, y - 3, 3, 3, "#f6f0fa"); R(x, y + 2, 3, 3, "#f6f0fa");
+    R(x, y, 2, 2, "#e8c832");
+  }
+  function buttercup(x, y) { // yellow petals, orange centre
+    R(x - 3, y, 3, 3, "#e8c832"); R(x + 2, y, 3, 3, "#e8c832"); R(x, y - 3, 3, 3, "#e8c832"); R(x, y + 2, 3, 3, "#e8c832");
+    R(x, y, 2, 2, "#d97b2f");
+  }
+  function violet(x, y) { // purple petals, pale centre
+    R(x - 3, y, 3, 3, "#8a5ac9"); R(x + 2, y, 3, 3, "#8a5ac9"); R(x, y - 3, 3, 3, "#8a5ac9"); R(x, y + 2, 3, 3, "#8a5ac9");
+    R(x, y, 2, 2, "#f2ead8");
+  }
+  function aster(x, y) { // blue-violet petals, gold centre — the fall flower
+    R(x - 3, y, 3, 3, "#6a68c9"); R(x + 2, y, 3, 3, "#6a68c9"); R(x, y - 3, 3, 3, "#6a68c9"); R(x, y + 2, 3, 3, "#6a68c9");
+    R(x, y, 2, 2, "#e8c832");
+  }
+  // A fern: one leaning stem with arched leaflet pairs, ~20px tall.
+  // The lean is baked in (atlas tiles are pre-rendered), so ferns
+  // read as wind-bent even without motion.
+  function fern(x, yBase, h, col, colLight) {
+    g.strokeStyle = col; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x, yBase); g.quadraticCurveTo(x + 3, yBase - h * 0.6, x + 7, yBase - h); g.stroke();
+    for (let i = 0; i < 4; i++) { // leaflets droop outward-down, like a frond
+      const fy = yBase - 4 - i * (h - 6) / 4, fl = 10 - i * 1.5;
+      g.beginPath(); g.moveTo(x + 1 + i, fy); g.lineTo(x + 1 + i - fl, fy + 3); g.stroke();
+      g.beginPath(); g.moveTo(x + 2 + i, fy); g.lineTo(x + 2 + i + fl * 0.8, fy + 2); g.stroke();
+    }
+    g.fillStyle = colLight; g.fillRect(x + 6, yBase - h - 1, 2, 2);
+  }
+  // A mushroom cluster: two caps on short stems, red-brown with pale dots.
+  function mushrooms(x, yBase) {
+    g.fillStyle = "#f2ead8"; g.fillRect(x, yBase - 5, 2, 5); g.fillRect(x + 7, yBase - 4, 2, 4); // stems
+    g.fillStyle = "#b85a2e"; g.beginPath(); g.arc(x + 1, yBase - 5, 4, Math.PI, 0); g.fill(); // big cap
+    g.fillStyle = "#a84a26"; g.beginPath(); g.arc(x + 8, yBase - 4, 3, Math.PI, 0); g.fill(); // small cap
+    g.fillStyle = "#f2ead8"; g.fillRect(x - 1, yBase - 8, 1, 1); g.fillRect(x + 7, yBase - 6, 1, 1); // cap dots
+  }
   // ---- Pass 1 ground detail (grass / meadow only) ----
   // Fine blade texture: low-contrast single blades scattered over
   // the lawn — lush at game zoom, never noisy enough to fight the
@@ -1179,8 +1220,16 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
       R(39, y0 + 36, 24, 28, "#8a5a33"); R(39, y0 + 36, 6, 28, "#6f4525");
       R(39, y0 + 36, 24, 6, "#c9a06a"); R(44, y0 + 38, 14, 3, "#a87c4e"); R(48, y0 + 39, 6, 1, "#8a5a33");
       R(63, y0 + 48, 5, 16, "#6f4525");
-    } else if (feat === 3) { // flower patch
-      flowers(9, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"], y0 + 8, y0 + 88);
+    } else if (feat === 3) { // flower patch — seasonal species, never blooming in winter
+      if (season === "winter") { // dormant: frosted tufts where the flowers were
+        for (let i = 0; i < 4; i++) tuft(20 + rng() * 56, y0 + 20 + rng() * 60, 6 + rng() * 3, [dark, "#9ab596"]);
+      } else if (season === "fall") { // asters
+        for (let i = 0; i < 5; i++) aster(12 + rng() * 72, y0 + 14 + rng() * 66);
+      } else if (season === "spring") { // first daisies and violets
+        for (let i = 0; i < 5; i++) (rng() < 0.5 ? daisy : violet)(12 + rng() * 72, y0 + 14 + rng() * 66);
+      } else { // summer: the full mix
+        for (let i = 0; i < 6; i++) [daisy, buttercup, violet][(rng() * 3) | 0](12 + rng() * 72, y0 + 14 + rng() * 66);
+      }
     }
   }
   if (ch === ".") { // grass: layered tonal patches, blade texture, clover, seasonal flecks
@@ -1195,6 +1244,11 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     else if (season === "summer") { if (variant === 1) flowers(3, ["#f2ead8", "#e8c832", "#e88bb0"]); }
     else if (season === "fall") { leafFleck(12); if (variant === 1) flowers(2, ["#e8a832", "#d97b2f"]); }
     else if (season === "winter") { snowDust(); }
+    // ---- Pass 9 wildflowers (appended after the existing art, so
+    // summer rng order is untouched) ----
+    if (season === "spring") { daisy(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); }
+    else if (season === "summer") { daisy(10 + rng() * 76, 12 + rng() * 72); buttercup(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); }
+    else if (season === "fall") { aster(10 + rng() * 76, 12 + rng() * 72); if (variant === 3) mushrooms(14 + rng() * 60, 20 + rng() * 64); }
     scatterProp(0);
   } else if (ch === "M") { // meadow: taller tufts, seed heads, more flowers
     R(0, 0, TS, TS, base);
@@ -1214,6 +1268,18 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     else if (season === "summer") flowers(5 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
     else if (season === "fall") { flowers(3, ["#e8a832", "#d97b2f"]); leafFleck(10); }
     else if (season === "winter") snowDust();
+    // ---- Pass 9 meadow life: species flowers, ferns, mushrooms ----
+    // (appended after the existing art, so summer rng order is untouched)
+    if (season === "spring") {
+      daisy(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); buttercup(10 + rng() * 76, 12 + rng() * 72);
+      if (variant % 2 === 0) fern(12 + rng() * 72, 20 + rng() * 66, 16 + rng() * 6, "#3f8f3a", "#a5e878");
+    } else if (season === "summer") {
+      daisy(10 + rng() * 76, 12 + rng() * 72); buttercup(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); daisy(10 + rng() * 76, 12 + rng() * 72);
+      if (variant <= 1) fern(12 + rng() * 72, 20 + rng() * 66, 18 + rng() * 6, "#2f7a2e", "#6fae4a");
+    } else if (season === "fall") {
+      aster(10 + rng() * 76, 12 + rng() * 72); aster(10 + rng() * 76, 12 + rng() * 72);
+      if (variant === 1 || variant === 3) mushrooms(14 + rng() * 60, 20 + rng() * 64);
+    }
     scatterProp(0);
   } else if (ch === "W" && cleared) { // a carved clearing: shaded forest floor, no canopy
     R(0, 0, TS, TS, ST.floor);
@@ -1677,13 +1743,56 @@ function bushSnow(g, x, y, w) {
   g.fillStyle = "#eef2f6"; g.fillRect(x, y, w, 1);
   g.fillStyle = "#d5dde6"; g.fillRect(x, y + 1, w, 1);
 }
-function drawBramble(g, px, py, t) {
-  g.fillStyle = "#2f6126"; g.beginPath(); g.arc(px + 8, py + 10, 6, 0, 7); g.fill();
-  g.fillStyle = "#3e7d33"; g.beginPath(); g.arc(px + 5, py + 8, 4, 0, 7); g.arc(px + 11, py + 8, 4, 0, 7); g.fill();
-  g.fillStyle = "#4a3a8e";
-  const tw = ((t / 500) | 0) % 2;
-  g.fillRect(px + 4, py + 7, 2, 2); g.fillRect(px + 10, py + 6 + tw, 2, 2); g.fillRect(px + 7, py + 10, 2, 2);
-  g.fillStyle = "#6a55c9"; g.fillRect(px + 5, py + 8, 1, 1); g.fillRect(px + 11, py + 7 + tw, 1, 1);
+// Seasonal forage bramble (Pass 9 cosmetics). The game calls the
+// seasons "summer", "fall", "winter", "spring" (seasonKey()). The
+// bramble is drawn directly every frame (not atlas-cached), so the
+// season is read live, like Pass 8's bushes. It stays the small
+// young thing: 16x16 art, no glow ring (that is the wild bush's
+// mark), at most four berries — the three-way distinction reads:
+// potted + sparkling = named rescue, glow ring + big + berried =
+// mature wild gather, small + few berries = forage bramble. The
+// foliage leans ±1px on a slow sine of t, a pure function of time,
+// so the bramble sways without ever jumping between frames.
+function drawBramble(g, px, py, t, season) {
+  const seasonName = season || seasonKey();
+  const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
+  if (sb.snow) { // winter: dormant brown canes, frosted stems, one frozen berry
+    bushCanes(g, px, py, sb.cane);
+    bushSnow(g, px + 4, py + 4, 3);
+    bushSnow(g, px + 9, py + 3, 3);
+    bushBerry(g, px + 6, py + 8, sb.frozen, "#eef2f6");
+    return;
+  }
+  const sway = Math.sin(t / 700); // ±1px lean, ~4.4s period
+  g.save();
+  g.translate(sway, 0);
+  // fuller bramble: dark mass, mid lobes, light crown, thin canes poking out
+  g.fillStyle = sb.leafDark; g.beginPath(); g.arc(px + 8, py + 10, 6, 0, 7); g.fill();
+  g.fillStyle = sb.leaf; g.beginPath(); g.arc(px + 5, py + 8, 4, 0, 7); g.arc(px + 11, py + 8, 4, 0, 7); g.fill();
+  g.fillStyle = sb.leafLight; g.beginPath(); g.arc(px + 8, py + 6, 2.5, 0, 7); g.fill();
+  g.strokeStyle = sb.cane; g.lineWidth = 1; // a few thin canes tucked inside the mass
+  g.beginPath();
+  g.moveTo(px + 5, py + 9); g.lineTo(px + 3, py + 6);
+  g.moveTo(px + 11, py + 9); g.lineTo(px + 13, py + 6);
+  g.stroke();
+  if (seasonName === "spring") { // blossoms, no fruit yet
+    bushBlossom(g, px + 4, py + 7, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 10, py + 6, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 7, py + 10, sb.bloom, sb.bloomCore);
+  } else if (seasonName === "fall") { // the last berries + a seed head
+    bushBerry(g, px + 4, py + 7, sb.berry, sb.berryHi);
+    bushBerry(g, px + 10, py + 9, sb.berry, sb.berryHi);
+    g.strokeStyle = "#a8894e"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px + 13, py + 8); g.lineTo(px + 14, py + 3); g.stroke();
+    g.fillStyle = "#d9c27a"; g.fillRect(px + 13, py + 2, 2, 2);
+  } else { // summer: four berries with highlights (was three loose dots)
+    const tw = ((t / 500) | 0) % 2;
+    bushBerry(g, px + 4, py + 7, sb.berry, sb.berryHi);
+    bushBerry(g, px + 10, py + 6 + tw, sb.berry, sb.berryHi);
+    bushBerry(g, px + 7, py + 10, sb.berry, sb.berryHi);
+    bushBerry(g, px + 11, py + 10, sb.berry, sb.berryHi);
+  }
+  g.restore();
 }
 function drawWildBush(g, px, py, t, season) {
   // a wild blueberry plant: bigger and berried-er than a forage
