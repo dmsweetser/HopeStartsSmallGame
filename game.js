@@ -2763,7 +2763,9 @@ function drawPlantedBush(g, px, py, bush, t, season) {
   const stage = bush.stage;
   const seasonName = season || seasonKey();
   const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
-  g.fillStyle = "#7a5230"; g.fillRect(px, py + 12, 16, 4); // soil mound
+  const sf = SEASON_FARM[seasonName] || SEASON_FARM.summer; // the mound wears the tilled-soil season
+  g.fillStyle = seasonName === "summer" ? "#7a5230" : sf.T.base; g.fillRect(px, py + 12, 16, 4); // soil mound
+  g.fillStyle = sf.T.dark; g.fillRect(px, py + 15, 16, 1); // the furrow's shadowed base
   if (stage === 0) { // planted: twigs (snow-dusted in winter)
     g.strokeStyle = sb.cane; g.lineWidth = 1;
     g.beginPath(); g.moveTo(px + 8, py + 13); g.lineTo(px + 6, py + 7); g.moveTo(px + 8, py + 13); g.lineTo(px + 10, py + 6); g.stroke();
