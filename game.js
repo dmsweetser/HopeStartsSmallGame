@@ -5024,7 +5024,10 @@ function updateThief(t, dt) {
   if (Math.hypot(G.px - t.px, G.py - t.py) <= THIEF_CATCH_DIST + 0.5) {
     t.face = thiefFaceFor(G.px - t.px, G.py - t.py);
     t.state = "return"; // the chase is over; the trial decides the rest
-    startDialogue(TEXT.thieves.spot.slice(), () => startBattle("thief", {
+    // D-043: in a run Frank isn't there to speak — the thief's spot
+    // line stands alone, and the trial is the animal's alone.
+    const spot = G.run ? TEXT.thieves.spot.slice(0, 1) : TEXT.thieves.spot.slice();
+    startDialogue(spot, () => startBattle("thief", {
       onWin: () => { t.beaten = true; saveGame(true); startDialogue(TEXT.thieves.beaten.slice(), null); },
     }));
   }
@@ -5100,14 +5103,22 @@ function updatePlay(dt) {
   }
   markVisited(pt.x, pt.y); // light the map fog around wherever you walk
   // boss triggers (westward crossings)
+  // D-043: in a run the boss scenes use the animal's lines (no Frank,
+  // no wagon, no twelve bushes); the Barber's after lines are already
+  // Frank-free, so the run reuses them.
   const tx = Math.floor(G.px / TILE);
   if (!G.bosses.stag && prevTx > 245 && tx <= 245) {
-    startDialogue(TEXT.bosses.stag.before, () => startBattle("stag", {
-      boss: true, onWin: () => { G.bosses.stag = true; saveGame(true); startDialogue(TEXT.bosses.stag.after, null); },
+    const kind = G.run && G.run.animal;
+    const before = G.run ? TEXT.bosses.stag.beforeRun.map(l => fmt(l, { kind: kind })) : TEXT.bosses.stag.before;
+    const after = G.run ? TEXT.bosses.stag.afterRun : TEXT.bosses.stag.after;
+    startDialogue(before, () => startBattle("stag", {
+      boss: true, onWin: () => { G.bosses.stag = true; saveGame(true); startDialogue(after, null); },
     }));
   }
   if (!G.bosses.barber && prevTx > 215 && tx <= 215) {
-    startDialogue(TEXT.bosses.barber.before, () => startBattle("barber", {
+    const kind = G.run && G.run.animal;
+    const before = G.run ? TEXT.bosses.barber.beforeRun.map(l => fmt(l, { kind: kind })) : TEXT.bosses.barber.before;
+    startDialogue(before, () => startBattle("barber", {
       boss: true, onWin: () => { G.bosses.barber = true; saveGame(true); startDialogue(TEXT.bosses.barber.after, null); },
     }));
   }
@@ -5141,6 +5152,25 @@ function updatePlay(dt) {
   // novel plants from the book (D-046): step onto one to find it — not in a run
   if (!G.run) for (const n of G.novel) {
     if (!G.novelFound[n.id] && n.x === pt.x && n.y === pt.y) { collectNovel(n); break; }
+  }
+  // bramble eating (D-043): in a run the animal eats bramble berries
+  // to heal — no currency is paid, the berries are food. Walk within
+  // a tile of a bramble (the same reach as the journey's Z-forage)
+  // and, if hurt, it eats: +8 HP, once per bramble per run (a run is
+  // one day, and G.forageDay gates per day). At full HP it leaves the
+  // berries alone — no toast, no waste, the bramble waits for later.
+  // The journey's forage is untouched: it still pays berries through
+  // tryInteract, and this block never runs outside a run.
+  if (G.run && G.hp < animalMaxHp()) {
+    for (const n of G.forage) {
+      if (G.forageDay[n.id] === G.day) continue;
+      if (Math.abs(n.x - pt.x) + Math.abs(n.y - pt.y) <= 1) {
+        G.forageDay[n.id] = G.day;
+        G.hp = Math.min(animalMaxHp(), G.hp + BRAMBLE_HEAL);
+        toast(fmt(TEXT.run.eatBramble, { kind: TEXT.animals[G.run.animal].name.toLowerCase(), n: BRAMBLE_HEAL }), 2600);
+        break;
+      }
+    }
   }
   updateWildlife(dt); // ambient birds flush as you approach; butterflies and fish are pure time
   // random encounters
@@ -5327,7 +5357,7 @@ function startRun(kind) {
   G.px = hx * TILE + 24; G.py = hy * TILE + 42;
   G.restX = G.px; G.restY = G.py;
   G.berries = 0; G.bag = {};
-  G.lv = 1; G.xp = 0; G.hp = alvinMaxHp();
+  G.lv = 1; G.xp = 0; G.hp = animalMaxHp(kind); // D-043: the animal's own HP, not Alvin's 22
   G.rescues = {}; G.bosses = { stag: false, barber: false };
   G.arrived = false; G.day = 1; G.clockMin = 8 * 60; G.playtime = 0;
   G.endgame = null; G.forageDay = {};
@@ -6765,18 +6795,110 @@ const MOVE_DEFS = [
   { id: "bark", lv: 1 }, { id: "nudge", lv: 1 }, { id: "bound", lv: 5 },
   { id: "guard", lv: 8 }, { id: "dig", lv: 11 },
 ];
-function knownMoves() { return MOVE_DEFS.filter(m => m.lv <= G.lv); }
+function knownMoves() {
+  if (G.run) return ANIMAL_MOVE_DEFS[G.run.animal].filter(m => m.lv <= G.lv);
+  return MOVE_DEFS.filter(m => m.lv <= G.lv);
+}
+// ---------------- animal combat (D-043) ----------------
+// In a survival run the animal fights with its own moves, not
+// Alvin's. Same shape as Alvin's five (two at Lv 1, one at Lv 5
+// that startles, a utility at Lv 8, a heavy one at Lv 11) so the
+// fight menu, XP curve, and level gates all work unchanged — only
+// the names, hit lines (TEXT.animalMoves), and effects differ.
+// fx: "none" damage, "skip" damage + 30% foe loses its turn,
+// "guard" no damage, halve incoming for 2 turns, "heal" +8 HP.
+// Base HP per kind is the animal's honest sturdiness (a moose is
+// not a chicken); +3 per level, against Alvin's 22 + 8/3 per level.
+// calm is the kind's CALM bonus: sheep soothe, geese and moose do not.
+const ANIMAL_STATS = {
+  cow: { maxHp: 34, calm: 0.05 },
+  chicken: { maxHp: 24, calm: 0 },
+  sheep: { maxHp: 30, calm: 0.10 },
+  duck: { maxHp: 26, calm: 0.05 },
+  goose: { maxHp: 28, calm: -0.05 },
+  moose: { maxHp: 38, calm: -0.05 },
+};
+const ANIMAL_MOVE_DEFS = {
+  cow: [
+    { id: "low", lv: 1, base: 5, fx: "none" },
+    { id: "headbutt", lv: 1, base: 4, fx: "none" },
+    { id: "trample", lv: 5, base: 7, fx: "skip" },
+    { id: "steady", lv: 8, base: 0, fx: "guard" },
+    { id: "charge", lv: 11, base: 9, fx: "none" },
+  ],
+  chicken: [
+    { id: "peck", lv: 1, base: 5, fx: "none" },
+    { id: "scratch", lv: 1, base: 4, fx: "none" },
+    { id: "flutter", lv: 5, base: 7, fx: "skip" },
+    { id: "dustbath", lv: 8, base: 0, fx: "heal" },
+    { id: "spurkick", lv: 11, base: 9, fx: "none" },
+  ],
+  sheep: [
+    { id: "baa", lv: 1, base: 5, fx: "none" },
+    { id: "headbutt", lv: 1, base: 4, fx: "none" },
+    { id: "ram", lv: 5, base: 7, fx: "skip" },
+    { id: "woolshield", lv: 8, base: 0, fx: "guard" },
+    { id: "stampede", lv: 11, base: 9, fx: "none" },
+  ],
+  duck: [
+    { id: "quack", lv: 1, base: 5, fx: "none" },
+    { id: "peck", lv: 1, base: 4, fx: "none" },
+    { id: "splash", lv: 5, base: 7, fx: "skip" },
+    { id: "dive", lv: 8, base: 0, fx: "guard" },
+    { id: "wingbuffet", lv: 11, base: 9, fx: "none" },
+  ],
+  goose: [
+    { id: "honk", lv: 1, base: 5, fx: "none" },
+    { id: "bite", lv: 1, base: 4, fx: "none" },
+    { id: "wingslap", lv: 5, base: 7, fx: "skip" },
+    { id: "graze", lv: 8, base: 0, fx: "heal" },
+    { id: "wingrush", lv: 11, base: 9, fx: "none" },
+  ],
+  moose: [
+    { id: "bellow", lv: 1, base: 5, fx: "none" },
+    { id: "stomp", lv: 1, base: 4, fx: "none" },
+    { id: "antlersweep", lv: 5, base: 7, fx: "skip" },
+    { id: "antlerguard", lv: 8, base: 0, fx: "guard" },
+    { id: "trample", lv: 11, base: 9, fx: "none" },
+  ],
+};
+// Bramble healing (D-043): a bramble eaten in a run restores 8 HP —
+// the same as a heal move, about a quarter of a Lv 1 animal and a
+// sixth at Lv 5. Worth detouring for, never a full heal.
+const BRAMBLE_HEAL = 8;
+function animalMaxHp(kind) {
+  kind = kind || (G.run && G.run.animal);
+  return Math.round(ANIMAL_STATS[kind].maxHp + (G.lv - 1) * 3);
+}
+function animalAtk() { return Math.round(G.lv * 2 / 3); } // same rate as Alvin
+function fighterName() { return G.run ? TEXT.animals[G.run.animal].name : "Alvin"; }
+function fighterMaxHp() { return G.run ? animalMaxHp() : alvinMaxHp(); }
+function fighterTurn() {
+  return G.run ? fmt(TEXT.battle.animalTurn, { kind: TEXT.animals[G.run.animal].name.toLowerCase() }) : TEXT.battle.alvinTurn;
+}
+function moveName(id) {
+  return G.run ? TEXT.animalMoves[G.run.animal].moves[id] : TEXT.alvin.moves[id];
+}
 function startBattle(foeKey, opts) {
   opts = opts || {};
   const pt = playerTile();
   const progress = clamp((700 - pt.x) / 500, 0, 1);
   const base = FOE_STATS[foeKey];
   const mult = 1 + progress * 0.8 + rescuedCount() * 0.03;
+  // D-043: a run animal fights alone — no family LEAD moves, no bag,
+  // no Frank heal — against foes scaled for a journey Alvin WITH
+  // all of that. At 1.0 the Stag (83 HP, ~12 atk at the crossing)
+  // is a wall, not a threat: a Lv 5 moose (50 HP, ~10/round) would
+  // take ~48 before killing it. At 0.65 the Stag is 54 HP / 8 atk:
+  // six rounds, ~40 taken — winnable with a bramble beforehand, a
+  // guard, or a CALM finish below 35%. Thieves and random foes scale
+  // with it, so the whole run stays tense but passable.
+  const runScale = G.run ? 0.65 : 1;
   G.battle = {
     foe: foeKey, def: TEXT.foes[foeKey], boss: !!opts.boss,
     foeLv: Math.max(2, Math.round(3 + progress * 7 + (opts.boss ? 4 : 0))), // plate display only
-    foeHp: Math.round(base.hp * mult), foeMax: Math.round(base.hp * mult),
-    foeAtk: Math.round(base.atk * (1 + progress * 0.5)),
+    foeHp: Math.round(base.hp * mult * runScale), foeMax: Math.round(base.hp * mult * runScale),
+    foeAtk: Math.round(base.atk * (1 + progress * 0.5) * runScale),
     xpVal: base.xp + Math.round(progress * 8),
     phase: "msg", msgQueue: [], afterMsgs: null, sel: 0,
     guardTurns: 0, pieUsed: false, entangled: false, entangleSpent: false, foeSkip: false,
@@ -6799,12 +6921,15 @@ function endBattleWin(byCalm) {
   const B = G.battle; if (!B) return;
   let xp = byCalm ? Math.max(1, Math.round(B.xpVal / 2)) : B.xpVal;
   G.xp += xp;
-  const msgs = [fmt(TEXT.battle.xpGain, { xp: xp })];
+  // D-043: in a run the animal gains the XP and learns its own moves
+  const name = fighterName(), kind = G.run && G.run.animal;
+  const msgs = [fmt(G.run ? TEXT.battle.animalXpGain : TEXT.battle.xpGain, { name: name, xp: xp })];
   while (G.xp >= xpNext() && G.lv < 12) {
     G.xp -= xpNext(); G.lv++;
-    msgs.push(fmt(TEXT.battle.levelUp, { lv: G.lv }));
-    for (const m of MOVE_DEFS) if (m.lv === G.lv) msgs.push(fmt(TEXT.battle.learned, { move: TEXT.alvin.moves[m.id] }));
-    G.hp = Math.min(alvinMaxHp(), G.hp + 6);
+    msgs.push(fmt(G.run ? TEXT.battle.animalLevelUp : TEXT.battle.levelUp, { name: name, lv: G.lv }));
+    const defs = G.run ? ANIMAL_MOVE_DEFS[kind] : MOVE_DEFS;
+    for (const m of defs) if (m.lv === G.lv) msgs.push(fmt(G.run ? TEXT.battle.animalLearned : TEXT.battle.learned, { name: name, move: moveName(m.id) }));
+    G.hp = Math.min(fighterMaxHp(), G.hp + 6);
   }
   const onWin = B.onWin;
   battleMsg(msgs, () => { G.battle = null; G.encCooldown = 8; if (onWin) onWin(); });
@@ -6814,6 +6939,18 @@ function endBattleEscape() {
 }
 function endBattleFlag() {
   const B = G.battle;
+  // D-043: a run loss ends the run — there is no waking at a rest
+  // with berries to spill (a run has no berries, no rest). Back to
+  // the run screen on the select list; the journey save is untouched
+  // (saveGame already no-ops in a run).
+  if (G.run) {
+    const kind = G.run.animal;
+    battleMsg(TEXT.run.lost.map(l => fmt(l, { kind: TEXT.animals[kind].name.toLowerCase() })), () => {
+      G.battle = null; G.run = null; G.runWon = false;
+      G.mode = "select"; G.selectMode = "run"; G.selIdx = 0;
+    });
+    return;
+  }
   // D-038: a thief's win is a robbery, not just a spill — say so
   // before the wake line. The cut itself is the same 10% the flag
   // has always taken (floor of berries * 0.9), so the reset — wake
@@ -6841,15 +6978,16 @@ function foeAct() {
   }
   const msgs = [];
   let dmg = B.foeAtk + ((Math.random() * 4) | 0) - 1;
+  const kind = G.run && G.run.animal; // D-043: the foe's lines name the fighter
   if (B.foe === "goose" && Math.random() < 0.3) { msgs.push(TEXT.battle.foeHonk); dmg = Math.max(1, dmg - 2); }
-  else if (B.foe === "chokeweed" && !B.entangleSpent && Math.random() < 0.25) { msgs.push(TEXT.battle.foeEntangle); B.entangled = true; B.entangleSpent = true; }
-  else if (B.foe === "frost" && Math.random() < 0.3) { msgs.push(TEXT.battle.foeChill); dmg += 1; }
+  else if (B.foe === "chokeweed" && !B.entangleSpent && Math.random() < 0.25) { msgs.push(G.run ? fmt(TEXT.battle.animalEntangle, { kind: kind }) : TEXT.battle.foeEntangle); B.entangled = true; B.entangleSpent = true; }
+  else if (B.foe === "frost" && Math.random() < 0.3) { msgs.push(G.run ? fmt(TEXT.battle.animalChill, { kind: kind }) : TEXT.battle.foeChill); dmg += 1; }
   else msgs.push(fmt(TEXT.battle.foeHit, { foe: B.def.name }));
   if (B.foe === "frost" && hasItem("frost-blanket")) dmg = Math.ceil(dmg / 2);
   if (B.guardTurns > 0) { dmg = Math.ceil(dmg / 2); B.guardTurns--; }
   dmg = Math.max(1, dmg);
   G.hp -= dmg; B.shake = 6;
-  msgs.push(fmt(TEXT.battle.foeDamage, { dmg: dmg }));
+  msgs.push(fmt(G.run ? TEXT.battle.animalDamage : TEXT.battle.foeDamage, { name: fighterName(), dmg: dmg }));
   battleMsg(msgs, () => {
     if (G.hp <= 0) { endBattleFlag(); return; }
     if (B.entangled) {
@@ -6861,7 +6999,7 @@ function foeAct() {
       // (the choke matters), and the shears still end it outright
       // on the player's next turn, but the chain can never run away.
       B.entangled = false;
-      battleMsg([TEXT.battle.tangled], () => foeAct());
+      battleMsg([G.run ? fmt(TEXT.battle.animalTangled, { name: fighterName() }) : TEXT.battle.tangled], () => foeAct());
       return;
     }
     B.entangleSpent = false; // a new round may entangle again, but only once per round
@@ -6870,6 +7008,30 @@ function foeAct() {
 }
 function doMove(id) {
   const B = G.battle;
+  // D-043: the animal's own moves — same damage plumbing as Alvin's
+  // (base + atk, ±15% roll, shake), driven by ANIMAL_MOVE_DEFS.
+  if (G.run) {
+    const kind = G.run.animal;
+    const def = ANIMAL_MOVE_DEFS[kind].find(m => m.id === id);
+    const msgs = [TEXT.animalMoves[kind].hits[id]];
+    let dmg = 0;
+    if (def.fx === "guard") { B.guardTurns = 2; }
+    else if (def.fx === "heal") {
+      const h = 8;
+      G.hp = Math.min(animalMaxHp(), G.hp + h);
+      msgs.push(fmt(TEXT.battle.animalHeal, { name: fighterName(), n: h }));
+    } else {
+      dmg = def.base + animalAtk();
+      if (def.fx === "skip" && Math.random() < 0.3) B.foeSkip = true;
+    }
+    if (dmg > 0) {
+      dmg = Math.max(1, Math.round(dmg * (0.85 + Math.random() * 0.3)));
+      B.foeHp -= dmg; B.shake = 6;
+      msgs.push(fmt(TEXT.battle.landsFor, { n: dmg }));
+    }
+    battleMsg(msgs, () => foeAct());
+    return;
+  }
   let dmg = 0; const msgs = [];
   if (id === "bark") { dmg = 5 + alvinAtk(); msgs.push(TEXT.battle.barkHit); }
   else if (id === "nudge") { dmg = 4 + alvinAtk(); msgs.push(TEXT.battle.nudgeHit); }
@@ -6891,6 +7053,7 @@ function doCalm(bonus) {
   }
   let chance = B.def.temper + (bonus || 0) + (B.foeHp < B.foeMax * 0.5 ? 0.15 : 0);
   if (G.lead === "constance") chance += 0.1;
+  if (G.run) chance += ANIMAL_STATS[G.run.animal].calm; // D-043: sheep soothe, geese and moose do not
   if (Math.random() < chance) {
     battleMsg([TEXT.battle.calmTry, TEXT.battle.calmWin, B.def.relent], () => endBattleWin(true));
   } else {
@@ -6899,6 +7062,8 @@ function doCalm(bonus) {
 }
 function doLead() {
   const B = G.battle;
+  // D-043: in a run LEAD is the animal's signature (TEXT.battle.animalSig)
+  if (G.run) { doAnimalSig(); return; }
   const lead = G.lead;
   if (lead === "frank") {
     const heal = Math.round(alvinMaxHp() * 0.4);
@@ -6928,11 +7093,43 @@ function doLead() {
     battleMsg([TEXT.battle.sigText.oma, TEXT.battle.pieUsed], () => foeAct());
   }
 }
+// D-043: the animal's LEAD signature — one per kind, repeatable,
+// costs the turn like every LEAD. Cow grazes (heals 35% max),
+// chicken startles (foe loses its turn), sheep soothes (CALM with
+// a bonus), duck paddles away (always escapes, bosses excepted),
+// goose charges (heavy damage), moose stamps (damage + a startle
+// chance). All built from the existing mechanics, no new state.
+function doAnimalSig() {
+  const B = G.battle, kind = G.run.animal;
+  const line = TEXT.battle.animalSig[kind];
+  if (kind === "cow") {
+    const heal = Math.round(animalMaxHp() * 0.35);
+    G.hp = Math.min(animalMaxHp(), G.hp + heal);
+    battleMsg([line, fmt(TEXT.battle.animalHeal, { name: fighterName(), n: heal })], () => foeAct());
+  } else if (kind === "chicken") {
+    B.foeSkip = true;
+    battleMsg([line, fmt(TEXT.battle.foeStartled, { foe: B.def.name })], () => foeAct());
+  } else if (kind === "sheep") {
+    battleMsg([line], () => doCalm(0.35));
+  } else if (kind === "duck") {
+    if (B.boss) { battleMsg([line, TEXT.battle.runFail], () => foeAct()); return; }
+    battleMsg([line, TEXT.battle.animalRunWin], () => endBattleEscape());
+  } else if (kind === "goose") {
+    const dmg = Math.round((12 + G.lv * 1.5) * (0.9 + Math.random() * 0.2));
+    B.foeHp -= dmg; B.shake = 8;
+    battleMsg([line, fmt(TEXT.battle.landsFor, { n: dmg })], () => foeAct());
+  } else if (kind === "moose") {
+    const dmg = Math.round(8 + G.lv);
+    if (Math.random() < 0.3) B.foeSkip = true;
+    B.foeHp -= dmg; B.shake = 8;
+    battleMsg([line, fmt(TEXT.battle.landsFor, { n: dmg })], () => foeAct());
+  }
+}
 function doRun() {
   const B = G.battle;
   if (B.boss) { battleMsg([TEXT.battle.runFail], () => foeAct()); return; }
   const chance = G.lead === "zoey" ? 1 : 0.75;
-  if (Math.random() < chance) battleMsg([TEXT.battle.runWin], () => endBattleEscape());
+  if (Math.random() < chance) battleMsg([G.run ? TEXT.battle.animalRunWin : TEXT.battle.runWin], () => endBattleEscape());
   else battleMsg([TEXT.battle.runFail], () => foeAct());
 }
 function usableBagItems() {
@@ -7286,13 +7483,24 @@ function drawBattle() {
   ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, bg.waterRow0 ? 138 : 146, Math.max(22, foeW * 0.44), Math.max(4, 8 * foeW / 120), 0, 0, 7); ctx.fill();
   // lead + Alvin — the same walk-sheet frames the overworld plays
   // (drawWalkChar falls back to the cast portrait until a sheet loads)
-  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(128, 265, 66, 7, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(152, 268, 40, 6, 0, 0, 7); ctx.fill(); // Alvin's shadow (Pass 14)
-  drawWalkChar(ctx, G.lead, 76, 250, 58, "down", false, 0);
-  ctx.save();
-  ctx.translate(0, -Math.abs(Math.sin(G.time / 130)) * 1.5);
-  drawWalkChar(ctx, "alvin", 152, 263, 68, "down", false, 0);
-  ctx.restore();
+  if (G.run) {
+    // D-043: in a run the animal IS the fighter — no trainer, no
+    // Alvin. The animal stands in Alvin's spot, at Alvin's size,
+    // drawn from its own walk sheet; the lead shadow goes with it.
+    ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(152, 268, 40, 6, 0, 0, 7); ctx.fill();
+    ctx.save();
+    ctx.translate(0, -Math.abs(Math.sin(G.time / 130)) * 1.5);
+    drawWalkChar(ctx, G.run.animal, 152, 263, 68, "down", false, 0);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(128, 265, 66, 7, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(152, 268, 40, 6, 0, 0, 7); ctx.fill(); // Alvin's shadow (Pass 14)
+    drawWalkChar(ctx, G.lead, 76, 250, 58, "down", false, 0);
+    ctx.save();
+    ctx.translate(0, -Math.abs(Math.sin(G.time / 130)) * 1.5);
+    drawWalkChar(ctx, "alvin", 152, 263, 68, "down", false, 0);
+    ctx.restore();
+  }
   // the hour tint washes over backdrop and fighters alike
   // (Pass 12, as in the world) — the plates stay above it
   const dark = darkness();
@@ -7314,12 +7522,13 @@ function drawBattle() {
   drawText("HP", 22, 35, 11, "#e8a020", undefined, true);
   drawHpBar(42, 35, 164, B.foeHp / B.foeMax);
   // Alvin info plate (bottom-right): name, Lv, HP bar + numeric HP
+  // D-043: in a run the plate names the animal and its own max HP
   drawBox(262, 184, 208, 56);
-  drawText("Alvin", 274, 191, 15, INK, undefined, true); // D-022: 13 -> 15
+  drawText(fighterName(), 274, 191, 15, INK, undefined, true); // D-022: 13 -> 15
   drawText("Lv " + G.lv, 458, 191, 14, INK, "right", true);
   drawText("HP", 274, 210, 11, "#e8a020", undefined, true);
-  drawHpBar(294, 210, 164, G.hp / alvinMaxHp());
-  drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 12, DIMTXT, "right", true);
+  drawHpBar(294, 210, 164, G.hp / fighterMaxHp());
+  drawText(Math.max(0, G.hp) + " / " + fighterMaxHp(), 458, 225, 12, DIMTXT, "right", true);
   // message / command box
   drawBox(10, 246, 460, 66, true); // dialogue box: sprig in the corner (Pass 15)
   // D-022: battle text 12px -> 15px stage (12px stage renders ~8 CSS px on
@@ -7344,7 +7553,7 @@ function drawBattle() {
       if (((G.time / 400) | 0) % 2 === 0) { drawMoreMark(448, 294); drawText("▼", 448, 294, 12, SELTXT, undefined, true); }
     }
   } else if (B.phase === "menu") {
-    bfill(TEXT.battle.alvinTurn, 22, 256);
+    bfill(fighterTurn(), 22, 256);
     ctx.font = "bold 14px 'Courier New', monospace"; // menu items 14px; prompt (15px, 189px) ends at 211, col 1 at 300
     TEXT.battle.menu.forEach((m, i) => {
       const x = 300 + (i % 2) * 82, y = 254 + ((i / 2) | 0) * 20;
@@ -7353,7 +7562,7 @@ function drawBattle() {
       bfill(m, x, y);
     });
   } else if (B.phase === "fight") {
-    bfill(TEXT.battle.alvinTurn, 22, 256);
+    bfill(fighterTurn(), 22, 256);
     ctx.font = "bold 14px 'Courier New', monospace"; // moves 14px; cols 228/336: the 15px prompt (ends 211) must clear the ">" marker at col1-12 (216), and "Guard Stance" (101px) ends 329, col 2 at 336 ends 437
     knownMoves().forEach((m, i) => {
       // two columns like the main menu (D-007): five moves in one
@@ -7361,7 +7570,7 @@ function drawBattle() {
       const x = 228 + (i % 2) * 108, y = 254 + ((i / 2) | 0) * 20;
       if (i === B.sel) { ctx.fillStyle = SELTXT; bfill(">", x - 12, y); }
       ctx.fillStyle = INK;
-      bfill(TEXT.alvin.moves[m.id], x, y);
+      bfill(moveName(m.id), x, y);
     });
   } else if (B.phase === "bag") {
     // bag items 13px, not 14: the longest label ("Pruning Shears x9",
@@ -7371,7 +7580,7 @@ function drawBattle() {
     // ends 173 and the marker clears by ~15px. Col 1's longest
     // ("Blueberry Pie x9", 125px) ends 325, col 2 at 330 ends 463.
     ctx.font = "bold 12px 'Courier New', monospace";
-    bfill(TEXT.battle.alvinTurn, 22, 256);
+    bfill(fighterTurn(), 22, 256);
     ctx.font = "bold 13px 'Courier New', monospace";
     usableBagItems().forEach((k, i) => {
       // two columns like the main menu (D-007): six items in one

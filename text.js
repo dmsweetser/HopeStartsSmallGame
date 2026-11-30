@@ -148,6 +148,73 @@ animals: {
   goose: { name: "Goose", sound: "Honk.", runDesc: "A long-necked walker, watchful, bound for the barn." },
   moose: { name: "Moose", sound: "Bellow.", runDesc: "A tall, antlered walker, bound for the barn." },
 },
+// ---------- animal battle moves (D-043) ----------
+// Each kind's FIGHT moveset, keyed the same way as ANIMAL_MOVE_DEFS
+// in game.js (id -> name + hit line). Same shape as Alvin's five
+// moves: two at Lv 1, one at Lv 5 (startles), a utility at Lv 8
+// (guard or heal), a heavy one at Lv 11.
+animalMoves: {
+  cow: {
+    moves: { low: "Low", headbutt: "Headbutt", trample: "Trample", steady: "Steady Stance", charge: "Charge" },
+    hits: {
+      low: "The cow LOWS — a deep, fence-rattling sound!",
+      headbutt: "The cow lowers its head and BUTTS in close, all shoulder and patience.",
+      trample: "The cow TRAMPLES forward, steady and unstoppable.",
+      steady: "The cow plants its feet. Steady Stance — steady as a fencepost.",
+      charge: "The cow CHARGES, horns down, like a barn door coming off its hinges.",
+    },
+  },
+  chicken: {
+    moves: { peck: "Peck", scratch: "Scratch", flutter: "Flutter", dustbath: "Dust Bath", spurkick: "Spur Kick" },
+    hits: {
+      peck: "The chicken PECKS, quick as a needle, right where it counts.",
+      scratch: "The chicken SCRATCHES, claws flying, dirt everywhere.",
+      flutter: "The chicken FLUTTERS up in a burst of feathers, startling everyone.",
+      dustbath: "The chicken settles into a dust bath, shaking the road off its feathers.",
+      spurkick: "The chicken KICKS with both spurs, quick as a blink.",
+    },
+  },
+  sheep: {
+    moves: { baa: "Baa", headbutt: "Headbutt", ram: "Ram", woolshield: "Wool Shield", stampede: "Stampede" },
+    hits: {
+      baa: "The sheep BAAS — a low, woolly sound, full of complaint.",
+      headbutt: "The sheep lowers its head and BUTTS in close, all wool and stubbornness.",
+      ram: "The sheep RAMS forward, horns first, like a woolly battering ram.",
+      woolshield: "The sheep hunches into its wool. Wool Shield — thick as a winter coat.",
+      stampede: "The sheep STAMPEDES, hooves drumming, a whole flock in one small body.",
+    },
+  },
+  duck: {
+    moves: { quack: "Quack", peck: "Peck", splash: "Splash", dive: "Dive", wingbuffet: "Wing Buffet" },
+    hits: {
+      quack: "The duck QUACKS — loud, flat, and entirely unbothered.",
+      peck: "The duck PECKS, bill first, neat as a stitch.",
+      splash: "The duck SPLASHES, wings beating, water everywhere.",
+      dive: "The duck DIVES low, under the worst of it, and comes up shaking.",
+      wingbuffet: "The duck BUFFETS with both wings, hard as a barn door in the wind.",
+    },
+  },
+  goose: {
+    moves: { honk: "Honk", bite: "Bite", wingslap: "Wing Slap", graze: "Graze", wingrush: "Wing Rush" },
+    hits: {
+      honk: "The goose HONKS at a volume that should be illegal in a township.",
+      bite: "The goose BITES, quick as a snake, and does not apologize.",
+      wingslap: "The goose SLAPS with both wings, hard and honking.",
+      graze: "The goose lowers its neck and grazes, calm as a pond at dawn.",
+      wingrush: "The goose RUSHES in, wings beating, neck out like a battering ram.",
+    },
+  },
+  moose: {
+    moves: { bellow: "Bellow", stomp: "Stomp", antlersweep: "Antler Sweep", antlerguard: "Antler Guard", trample: "Trample" },
+    hits: {
+      bellow: "The moose BELLOWS — a sound that shakes the leaves off the trees.",
+      stomp: "The moose STOMPS, and the ground answers back.",
+      antlersweep: "The moose SWEEPS its antlers wide, clearing the air of everything.",
+      antlerguard: "The moose lowers its antlers into a guard. Antler Guard — a gate that walks.",
+      trample: "The moose TRAMPLES forward, tall and unstoppable.",
+    },
+  },
+},
 // The survival run (D-042): play as an unlocked animal, start at
 // the house, reach the barn alive — that is the win, and the animal
 // lives on the farm. No berry economy, no rescues in the run. The
@@ -166,6 +233,14 @@ run: {
     "You made it to the barn. The door stands open, and the farm is home.",
     "You are a {kind} on the farm now. This is where you live.",
   ],
+  // D-043: losing a run ends it — back to the run screen, journey
+  // save untouched. And the bramble eat: in a run a bramble heals
+  // instead of paying berries.
+  lost: [
+    "The {kind} flags — legs wobbling, tongue out. It gave everything it had.",
+    "The run is over. The road west will wait for another animal.",
+  ],
+  eatBramble: "The {kind} eats the bramble's berries. +{n} HP.",
 },
 
 // ---------- the family ----------
@@ -559,6 +634,31 @@ battle: {
   },
   sigNoBerries: "Not enough berries for a Berry Toss!",
   sigPieUsed: "The pie is spent for this trial. Oma packed exactly one.",
+  // D-043: the animal's own battle words — the fighter in a run is
+  // the animal, not Alvin, so every Alvin-named line has a run twin.
+  // {name} is the animal's name ("Cow"), {kind} its lowercase kind.
+  animalTurn: "What should the {kind} do?",
+  animalXpGain: "{name} gained {xp} XP!",
+  animalLevelUp: "{name} reached level {lv}!",
+  animalLearned: "{name} learned {move}!",
+  animalDamage: "{name} takes {dmg} damage.",
+  animalTangled: "{name} is tangled and can't move!",
+  animalEntangle: "The chokeweed's vines snatch the {kind}'s legs and hold it fast!",
+  animalChill: "The frost creeps into the {kind}'s coat, riming the fur white.",
+  animalHeal: "{name} recovers {n} HP.",
+  animalRunWin: "You slip away down the path.",
+  // D-043: each kind's LEAD signature — the one thing only that
+  // animal does in a trial. Cow grazes (heals), chicken startles,
+  // sheep soothes (calm), duck paddles away (escape), goose charges,
+  // moose stamps.
+  animalSig: {
+    cow: "The cow lowers its head and grazes, steady and unhurried.",
+    chicken: "The chicken flaps and squawks, wings everywhere, startling the foe.",
+    sheep: "The sheep lifts its head and baas, soft and low, like a lullaby.",
+    duck: "The duck paddles away, quick as a ripple, and does not look back.",
+    goose: "The goose lowers its neck and CHARGES, wings wide, hissing like a kettle.",
+    moose: "The moose rears its great head and stamps the ground, shaking the trees.",
+  },
 },
 
 // ---------- items ----------
@@ -639,6 +739,16 @@ bosses: {
       "The Stag steps aside. The crossing is yours, and the river sounds like it's laughing kindly.",
       "FRANK: Thank you. We'll plant where you can see them, come spring.",
     ],
+    // D-043: the run's Stag scene — no Frank, no wagon, no bushes;
+    // the animal alone, planting its feet at the toll.
+    beforeRun: [
+      "The river crossing. Mist on the water, and the far bank closer than it looks.",
+      "Then the treeline moves — and the Stag steps out, antlers wide, keeper of this crossing since before the road.",
+      "The {kind} plants its feet. The trial is the toll.",
+    ],
+    afterRun: [
+      "The Stag steps aside. The crossing is yours, and the river sounds like it's laughing kindly.",
+    ],
   },
   barber: {
     before: [
@@ -650,6 +760,14 @@ bosses: {
     after: [
       "THE BARBER: Hmph. Wild... but honest. There's a shape in them after all.",
       "He tips his hat and steps aside. Berryhill is just ahead.",
+    ],
+    // D-043: the run's Barber scene — no Frank, no dog, no twelve
+    // bushes; the animal alone in the lane. The after lines are
+    // already Frank-free, so the run reuses them.
+    beforeRun: [
+      "A man steps into the lane with shears like hedge gates, eyeing the wild animal in his way.",
+      "THE BARBER: Untrimmed. In my lane. Friend, everything out here gets a haircut.",
+      "The {kind} plants its feet. It has never feared a haircut in its life.",
     ],
   },
 },
