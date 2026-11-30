@@ -3283,13 +3283,19 @@ function findBlock(w, h, cx, cy, maxR, okChars) {
 }
 // ---------------- berry thieves (D-038) ----------------
 // Fixed posts along the journey west. Each thief watches a radius
-// of THIEF_RADIUS tiles around his post; step inside and he turns
-// toward you, warns you, and the trial begins. Posts sit ON the
-// carved route ('-' tiles from carved_tiles.json's route set),
-// clear of rescue sites (4+ tiles), stands (5+ tiles), the house,
-// the barn, and the two boss crossings (x=245 stag, x=215 barber),
-// so no thief can ambush a rescue, a rest, or a boss moment.
+// of THIEF_RADIUS tiles around his post; step inside and (D-039)
+// he turns and WALKS toward you — a touch slower than you, so
+// turning and running outruns him — and only when he catches you
+// (within a tile) does the warning sound and the trial begin. Leave
+// the radius before he catches you and he gives up and walks back
+// to his post. Posts sit ON the carved route ('-' tiles from
+// carved_tiles.json's route set), clear of rescue sites (4+ tiles),
+// stands (5+ tiles), the house, the barn, and the two boss crossings
+// (x=245 stag, x=215 barber), so no thief can ambush a rescue, a
+// rest, or a boss moment.
 const THIEF_RADIUS = 3; // tiles — visible on screen well before it triggers
+const THIEF_CHASE_SPEED = 160; // px/s — just under WALK_SPEED 192 (D-011), so a fleeing player outruns him
+const THIEF_CATCH_DIST = TILE; // px — adjacent (within 1 tile) is caught
 const THIEF_POSTS = [
   { x: 661, y: 213, face: "right" }, // east stretch, house to LAMPLIGHT
   { x: 575, y: 237, face: "right" }, // between VESPER and GIDEON
@@ -3382,8 +3388,15 @@ function placeWorld() {
   }
   placeCommercial();
   placeRouteBrambles();
-  // berry thieves (D-038): fixed posts; beaten state rides in the save
-  G.thieves = THIEF_POSTS.map(p => ({ x: p.x, y: p.y, face: p.face, beaten: false }));
+  // berry thieves (D-038): fixed posts; beaten state rides in the save.
+  // x/y are the POST (never moves); px/py are the live feet position
+  // (D-039: the chase walks him off the post), state is watch/chase/
+  // return. px/py/state are visual state only — a fresh load parks
+  // every thief back on his post, unbeaten or not.
+  G.thieves = THIEF_POSTS.map(p => ({
+    x: p.x, y: p.y, face: p.face, homeFace: p.face, beaten: false,
+    px: p.x * TILE + TILE / 2, py: (p.y + 1) * TILE, state: "watch",
+  }));
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
   G.wanderers = keys.map((k, i) => ({
@@ -3815,6 +3828,13 @@ function loadGame() {
   // D-038: beaten thieves stay beaten across loads; old saves carry
   // no thieves field and migrate with every thief present, unbeaten.
   (d.thieves || []).forEach((v, i) => { if (G.thieves[i]) G.thieves[i].beaten = !!v; });
+  // D-039: the chase is live state, never saved — a load parks every
+  // thief back on his post, watching, whatever he was doing when the
+  // save was made.
+  for (const t of G.thieves) {
+    t.px = t.x * TILE + TILE / 2; t.py = (t.y + 1) * TILE;
+    t.state = "watch"; t.face = t.homeFace;
+  }
   for (const s of G.sites) s.done = !!G.rescues[s.name];
   if (d.endgame) {
     G.endgame = {
@@ -3861,7 +3881,10 @@ function newGame(lead) {
   G.faceDir = "down"; G.walkDist = 0; G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
-  for (const t of G.thieves) t.beaten = false; // D-038: a new game meets every thief fresh
+  for (const t of G.thieves) { // D-038/D-039: a new game meets every thief fresh, back on his post
+    t.beaten = false; t.px = t.x * TILE + TILE / 2; t.py = (t.y + 1) * TILE;
+    t.state = "watch"; t.face = t.homeFace;
+  }
   G.trail = []; G.ax = G.px - 54; G.ay = G.py;
   G.visited = null; ensureVisited(); G._visCell = -1; // fresh map fog
   revealAround(Math.floor(G.px / TILE), Math.floor(G.py / TILE), 1);
@@ -4287,6 +4310,88 @@ function boxSolid(nx, ny) {
     if (isSolidTile(tx, ty)) return true;
   return false;
 }
+// ---------------- berry thieves: the chase (D-039) ----------------
+// The thief's face for a travel direction, four-way like the player.
+function thiefFaceFor(dx, dy) {
+  return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+}
+// Step the thief toward (tx, ty) in world px at chase speed, never
+// through a solid tile — the player's own model (free pixels,
+// axis-separated, boxSolid per axis), so houses, water, trees, and
+// rescue bushes all block him exactly as they block you. stopAt is
+// how close he is allowed to get to the target: the chase stops a
+// tile short of the player (the catch fires there), the walk home
+// stops on the post. Returns true when he is there (within 2px).
+function moveThiefToward(t, tx, ty, dt, stopAt) {
+  const dx = tx - t.px, dy = ty - t.py;
+  const d = Math.hypot(dx, dy);
+  // Arrived = within half a pixel of the stop distance. The slack
+  // MUST match the catch check's slack (THIEF_CATCH_DIST + 0.5):
+  // a looser arrival than the catch left a dead zone where the thief
+  // stopped just short of the player and never caught him.
+  if (d <= stopAt + 0.5) return true;
+  const step = Math.min(THIEF_CHASE_SPEED * dt, d - stopAt);
+  const nx = t.px + dx / d * step, ny = t.py + dy / d * step;
+  let moved = false;
+  if (Math.abs(nx - t.px) > 0.001 && !boxSolid(nx, t.py)) { t.px = nx; moved = true; }
+  if (Math.abs(ny - t.py) > 0.001 && !boxSolid(t.px, ny)) { t.py = ny; moved = true; }
+  if (!moved) {
+    // Direct step fully blocked (a corner pocket): sidestep
+    // perpendicular to the direct line, either way, to slide around
+    // the obstacle. If that is blocked too he waits where he stands
+    // — the catch still fires if you walk up to him, and he never
+    // clips through a wall to reach you.
+    const px = -dy / d * step, py = dx / d * step;
+    if (!boxSolid(t.px + px, t.py + py)) { t.px += px; t.py += py; moved = true; }
+    else if (!boxSolid(t.px - px, t.py - py)) { t.px -= px; t.py -= py; moved = true; }
+  }
+  if (moved) t.face = thiefFaceFor(dx, dy);
+  return false;
+}
+// One thief's chase state, run from updatePlay (so it only ever runs
+// while the world is live: update() never calls updatePlay while a
+// menu, dialogue, shop, or battle is up, and the caller gates on the
+// 8s post-battle grace exactly like D-038's detection did).
+// watch: at his post; the player inside the post's radius starts the
+//   chase from wherever he stands (also restarts one after a return).
+// chase: walks toward the player; the player leaving the post's
+//   radius makes him give up (return); reaching the player (within a
+//   tile) sounds the warning and starts the trial, exactly as D-038.
+//   The chase is over once the trial starts, so he is marked for
+//   return: win and he is beaten (never drawn again); lose or run
+//   and he walks home once the grace expires.
+// return: walks home; on arrival he snaps to the post and resumes
+//   his watch, facing the way he faced when placed.
+function updateThief(t, dt) {
+  const pt = playerTile();
+  const postDist = Math.hypot(pt.x - t.x, pt.y - t.y); // tiles, from the post
+  if (t.state === "watch" || t.state === "return") {
+    if (postDist <= THIEF_RADIUS) {
+      t.state = "chase";
+      t.face = thiefFaceFor(G.px - t.px, G.py - t.py);
+      return;
+    }
+    if (t.state === "return") {
+      const hx = t.x * TILE + TILE / 2, hy = (t.y + 1) * TILE;
+      if (moveThiefToward(t, hx, hy, dt, 0)) {
+        t.px = hx; t.py = hy; t.state = "watch"; t.face = t.homeFace;
+      }
+    }
+    return;
+  }
+  // state === "chase"
+  if (postDist > THIEF_RADIUS) { t.state = "return"; return; }
+  moveThiefToward(t, G.px, G.py, dt, THIEF_CATCH_DIST);
+  // Caught: within a tile (plus the half-pixel arrival slack — see
+  // moveThiefToward — so the thief's stop point and the catch agree).
+  if (Math.hypot(G.px - t.px, G.py - t.py) <= THIEF_CATCH_DIST + 0.5) {
+    t.face = thiefFaceFor(G.px - t.px, G.py - t.py);
+    t.state = "return"; // the chase is over; the trial decides the rest
+    startDialogue(TEXT.thieves.spot.slice(), () => startBattle("thief", {
+      onWin: () => { t.beaten = true; saveGame(true); startDialogue(TEXT.thieves.beaten.slice(), null); },
+    }));
+  }
+}
 function updatePlay(dt) {
   G.playtime += dt;
   // clock & day cycle
@@ -4369,28 +4474,21 @@ function updatePlay(dt) {
       boss: true, onWin: () => { G.bosses.barber = true; saveGame(true); startDialogue(TEXT.bosses.barber.after, null); },
     }));
   }
-  // berry thieves (D-038): a thief whose radius you step inside
-  // turns toward you, warns you, and starts the trial. Gated like
-  // random encounters — never while a menu, dialogue, shop, or
-  // battle is up (update returns early for all of those, and a boss
-  // trigger above can set dialogue in this same frame), and never
-  // right after a battle: encCooldown covers the boss crossings,
-  // so a stag or barber win can't chain straight into a thief.
-  // The thief does not follow you; win and he stays beaten, lose
-  // and you wake at the last rest (endBattleFlag).
+  // berry thieves (D-038/D-039): a thief whose radius you step
+  // inside turns and WALKS toward you (D-039 — he used to warn and
+  // start the trial on the spot); the trial only starts when he
+  // catches you, and he gives up and walks home if you leave the
+  // radius first. Gated like random encounters — never while a menu,
+  // dialogue, shop, or battle is up (update returns early for all of
+  // those, and a boss trigger above can set dialogue in this same
+  // frame), and never right after a battle: encCooldown covers the
+  // boss crossings, so a stag or barber win can't chain straight
+  // into a thief. Win and he stays beaten, lose and you wake at the
+  // last rest (endBattleFlag). updateThief holds the state machine.
   if (!G.arrived && G.encCooldown <= 0 && !G.dialogue) {
     for (const t of G.thieves) {
       if (t.beaten) continue;
-      if (Math.hypot(pt.x - t.x, pt.y - t.y) <= THIEF_RADIUS) {
-        // turn toward the player before the warning, so the step-out reads
-        const tcx = t.x * TILE + TILE / 2, tcy = t.y * TILE + TILE / 2;
-        t.face = Math.abs(G.px - tcx) > Math.abs(G.py - tcy)
-          ? (G.px < tcx ? "left" : "right") : (G.py < tcy ? "up" : "down");
-        startDialogue(TEXT.thieves.spot.slice(), () => startBattle("thief", {
-          onWin: () => { t.beaten = true; saveGame(true); startDialogue(TEXT.thieves.beaten.slice(), null); },
-        }));
-        break;
-      }
+      updateThief(t, dt);
     }
   }
   // arrival
@@ -5009,9 +5107,9 @@ function drawWorld() {
   }
   for (const t of G.thieves) {
     if (t.beaten) continue; // beaten thieves slink off for good (D-038)
-    if (!vis(t.x * TILE, t.y * TILE, TILE * 2)) continue;
-    ents.push({ y: (t.y + 1) * TILE, fn: () => {
-      drawThief(ctx, t.x * TILE + TILE / 2, (t.y + 1) * TILE, 52, t.face);
+    if (!vis(t.px - TILE / 2, t.py - TILE, TILE * 2)) continue;
+    ents.push({ y: t.py, fn: () => {
+      drawThief(ctx, t.px, t.py, 52, t.face);
     } });
   }
   if (G.endgame) {
