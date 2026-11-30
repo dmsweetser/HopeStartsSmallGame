@@ -26,11 +26,21 @@ title: {
 pause: {
   heading: "PAUSED",
   resume: "Resume",
+  bag: "Bag",
   map: "Map",
   register: "The Register",
   controls: "Controls",
   saveQuit: "Save & Quit",
   saved: "Saved.",
+},
+// ---------- the bag (used outside battle, from the pause menu) ----------
+bag: {
+  heading: "THE WAGON'S STORES",
+  empty: "The wagon's stores are bare — nothing to use.",
+  full: "Alvin is already at full strength. Save it for the road.",
+  battleOnly: "Only useful in a trial — save it for a fight.",
+  notUsable: "Carried for its own work, not used from the bag.",
+  hint: "Z: use · X: back",
 },
 controls: {
   heading: "CONTROLS",
@@ -196,9 +206,11 @@ intro: {
 // ---------- the valley map (pause menu) ----------
 map: {
   heading: "THE VALLEY",
-  legend: "Land you've walked shows lit. Home is east, the barn west. B: back",
+  legend: "Land you've walked shows lit. Home is east, the barn west. Gold square = farm stand. Purple dot = plant rescued, ring = still to rescue. B: back",
   you: "YOU",
   house: "HOME",
+  shops: "SHOPS — west to east",
+  barnShop: "Barn shop",
 },
 
 // ---------- areas ----------
@@ -384,7 +396,7 @@ battle: {
   digHit: "Alvin DIGS like the ground owes him money. Dirt flies everywhere.",
   guardUp: "Alvin plants his feet. Guard Stance — steady as a fencepost.",
   foeHit: "{foe} presses in!",
-  foeEntangle: "The chokeweed tangles Alvin's legs! He struggles free, losing the moment.",
+  foeEntangle: "The chokeweed's vines snatch Alvin's legs and hold him fast!",
   foeChill: "The frost creeps into Alvin's paws. He shakes it off, stamping.",
   foeHonk: "The goose HONKS at a volume that should be illegal in a township.",
   calmTry: "You speak calmly, the way you'd want to be spoken to.",

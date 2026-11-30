@@ -1652,11 +1652,20 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
   }
   const LEAF = ["#123d16", "#1f6426", "#2f9133", "#4cb84a", "#86e06e"];
   function softPatch(col, alpha, n, y0, y1) { // large low-contrast ground variation
+    // D-031: patches wrap around the tile edges (drawn at ±TS offsets
+    // in both axes), so no patch is ever sliced mid-shape by a tile
+    // boundary — the old clipped ellipses are what made fields read
+    // as a quilt of cut-off squares. Same rng count per patch as
+    // before, so the art after this helper is pixel-identical.
+    const h = (y1 || TS) - (y0 || 0);
     g.fillStyle = col; g.globalAlpha = alpha;
     for (let i = 0; i < n; i++) {
-      g.beginPath();
-      g.ellipse(rng() * TS, (y0 || 0) + rng() * ((y1 || TS) - (y0 || 0)), 14 + rng() * 20, 9 + rng() * 13, 0, 0, 7);
-      g.fill();
+      const cx = rng() * TS, cy = (y0 || 0) + rng() * h, rx = 12 + rng() * 16, ry = 8 + rng() * 9;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        g.beginPath();
+        g.ellipse(cx + dx * TS, cy + dy * h, rx, ry, 0, 0, 7);
+        g.fill();
+      }
     }
     g.globalAlpha = 1;
   }
@@ -1686,7 +1695,7 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
   }
   if (ch === ".") { // grass: layered tonal patches, blade texture, clover, seasonal flecks
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.32, 3, 0, TS); softPatch(light, 0.26, 3, 0, TS);
+    softPatch(dark, 0.28, 3, 0, TS); softPatch(light, 0.22, 3, 0, TS);
     softPatch(light, 0.13, 2, 0, TS); // dappled light drifting over the lawn
     const gTuft = season === "winter" ? [dark, "#9ab596"] : (season === "fall" ? [dark, "#a8a04e"] : [dark, "#3cab3e"]);
     for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, gTuft);
@@ -1704,7 +1713,7 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     scatterProp(0);
   } else if (ch === "M") { // meadow: taller tufts, seed heads, more flowers
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.3, 3, 0, TS); softPatch(light, 0.3, 3, 0, TS);
+    softPatch(dark, 0.26, 3, 0, TS); softPatch(light, 0.24, 3, 0, TS);
     softPatch(light, 0.13, 2, 0, TS); // dappled light
     const mTuft = season === "winter" ? [dark, "#a3b89e", base] : (season === "fall" ? [dark, "#8a7a3a", base] : [dark, "#4cb84a", base]);
     for (let i = 0; i < 16; i++) tuft(rng() * TS, 18 + rng() * 76, 11 + rng() * 7, mTuft);
@@ -1756,9 +1765,15 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     if (season === "winter") {
       bareTree(48, 112, 38, 88, ST.trunkDark, "#ffffff");
     } else {
+      // D-031: the blob layout shifts per variant and every blob is
+      // inset (centres 22..74, radius <= 18), so no canopy mass is
+      // sliced at the tile's side edges — the old fixed layout put
+      // the same cut blobs on every tile, and the wood read as rigid
+      // columns with visible vertical seams.
+      const wox = (variant % 2 ? 8 : -7), woy = (variant < 2 ? -6 : 7);
       for (let bI = 0; bI < blobs.length; bI++) {
         const b = blobs[bI];
-        canopyBlob(b[0], b[1], 22 + ((rng() * 8) | 0), season === "fall" ? ST.canopyCycle[bI % 3] : ST.canopy);
+        canopyBlob(clamp(b[0] + wox, 22, 74), clamp(b[1] + woy, 22, 92), 14 + ((rng() * 5) | 0), season === "fall" ? ST.canopyCycle[bI % 3] : ST.canopy);
       }
       canopyDepth(48, 58, 36, season === "fall" ? ST.canopyCycle[0] : ST.canopy);
       if (season === "spring") for (let i = 0; i < 3; i++) flower(28 + rng() * 40, 34 + rng() * 30, ST.blossom[i % 3]);
@@ -1851,10 +1866,12 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
         bareTree(x, 92, 26, 68, ST.trunkDark, "#ffffff");
       } else {
         const pal = season === "fall" ? ST.canopyCycle[(variant + tI) % 3] : ST.orchardCanopy;
-        canopyBlob(x, 60, 28, pal);
-        canopyBlob(x - 17, 73, 18, pal);
-        canopyBlob(x + 17, 73, 18, pal);
-        canopyBlob(x, 82, 20, pal);
+        // D-031: side blobs inset (x±12, r 14) so no canopy is sliced
+        // at the tile's side edges; the top blob is smaller for the same reason.
+        canopyBlob(x, 60, 26, pal);
+        canopyBlob(x - 12, 73, 14, pal);
+        canopyBlob(x + 12, 73, 14, pal);
+        canopyBlob(x, 82, 18, pal);
         canopyDepth(x, 68, 26, pal);
         if (season === "spring") {
           for (let i = 0; i < 5; i++) flower(x - 18 + rng() * 36, 46 + rng() * 40, ST.blossom[i % 3]);
@@ -1902,7 +1919,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     // boxes. The variant-3 seasonal tree stays (a parking-lot tree).
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.18, 2, 0, TS);
-    R(0, 47, TS, 3, dark); R(47, 0, 3, TS, dark);
+    // D-031: the dark cross that used to rule every pavement tile
+    // (a lattice at 48px) is gone — the parking lines and the soft
+    // variation carry the lot now, and the grid no longer reads as
+    // a checkerboard of cut-off squares.
     g.fillStyle = "#dfe3e6";
     for (let x = 12; x < 90; x += 24) { g.fillRect(x, 12, 3, 27); g.fillRect(x, 60, 3, 27); }
     if (variant === 3) {
@@ -1912,9 +1932,16 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
         // gold/orange/red, spring blossoms, winter stands bare with
         // snow. No rng is consumed here, so the parking lines and
         // any bridge/bend art after this branch keep their order.
+        // D-031: the tree used to be a lone canopy blob with no
+        // trunk in summer/spring/fall — one floating green dot per
+        // variant-3 tile, reading as a grid of green dots on the
+        // pavement. It gets a ground shadow and a trunk in every
+        // season now, so it reads as a parking-lot tree.
         const STC = SEASON_TREE[season] || SEASON_TREE.summer;
+        g.fillStyle = "rgba(30,45,25,0.3)";
+        g.beginPath(); g.ellipse(80, 36, 10, 3, 0, 0, 7); g.fill(); // ground shadow
+        R(78, 22, 4, 14, STC.trunk); R(78, 22, 1, 14, STC.trunkDark); // trunk under the canopy
         if (season === "winter") {
-          R(78, 20, 3, 8, STC.trunk); // a stub of trunk under the bare limbs
           bareTree(80, 28, 12, 20, STC.trunkDark, "#ffffff");
         } else {
           const pal = season === "fall" ? STC.canopyCycle[variant % 3] : STC.canopy;
@@ -3150,7 +3177,7 @@ const G = {
   tiles: null, cols: 0, rows: 0, startTile: { x: 0, y: 0 }, endTile: { x: 0, y: 0 },
   time: 0, titleSel: 0, selIdx: 0, controlsFrom: "title", pauseSel: 0,
   dialogue: null, choice: null, battle: null, battleFx: 0, shop: null,
-  paused: false, registerOpen: false, mapOpen: false, intro: null,
+  paused: false, registerOpen: false, mapOpen: false, bagOpen: false, bagSel: 0, bagMsg: null, intro: null,
   visited: null, _visCell: -1, _visitedVer: 0,
   hasSave: !!localStorage.getItem(SAVE_KEY),
   toast: null, areaKey: "", areaToastT: 0,
@@ -3517,9 +3544,14 @@ function placeRouteBrambles() {
       }
     }
   }
-  // (2) path-side: scan only the corridor bbox (any tile outside the
-  // waypoints bbox +/- 13 is > 12 from every segment, so it cannot
-  // pass the corridor check)
+  // (2) path-side: every '-' path tile within 12 of the corridor
+  // tries for a bramble beside the path. D-036: the old 1-in-16
+  // hash gate starved the route — only ~8% of viewpoints had a
+  // bramble in view, on-route no better than off-route, so the
+  // brambles Daniel saw near the house never showed up further
+  // west. The >=7 separation in brambleOk still spaces them, so
+  // the corridor saturates at about one bramble per 7 path tiles
+  // instead of one per 16 tries.
   const x0 = Math.min.apply(null, wps.map(w => w.x)) - 13;
   const x1 = Math.max.apply(null, wps.map(w => w.x)) + 13;
   const y0 = Math.min.apply(null, wps.map(w => w.y)) - 13;
@@ -3528,7 +3560,6 @@ function placeRouteBrambles() {
     for (let x = Math.max(0, x0); x <= Math.min(G.cols - 1, x1); x++) {
       if (tileAt(x, y) !== "-") continue;
       if (corridorDist2(x, y) > 144) continue; // 12^2
-      if (hash2(x, y) % 16 !== 0) continue;
       for (const d of DIRS4) {
         const nx = x + d[0], ny = y + d[1];
         if (brambleOk(nx, ny)) { G.forage.push({ id: G.forage.length, x: nx, y: ny }); break; }
@@ -3956,7 +3987,7 @@ function drawMap() {
   drawText(TEXT.map.heading, VW / 2, 8, 15, "#ffd97a", "center");
   const fog = ensureMapFog();
   if (fog) {
-    const fit = mapFitRect(VW - 20, VH - 64);
+    const fit = mapFitRect(VW - 20, VH - 64 - 96); // room below for the shop list (D-030)
     const ox = (VW - fit.w) / 2, oy = (VH - fit.h) / 2 - 6;
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(fog, ox, oy, fit.w, fit.h);
@@ -4001,17 +4032,29 @@ function drawMap() {
     };
     if (G.houseTile) glyph(G.houseTile.x + 2, G.houseTile.y + 2, "#f0e4c8", "#9c5133", TEXT.map.house);
     if (G.barnTile) glyph(G.barnTile.x + 2, G.barnTile.y + 1, "#a33327", "#7c7c84", TEXT.areas.barn);
-    // stands appear once visited; rescued plants as berry dots
+    // stands appear always (D-030): visited stands are solid gold,
+    // unvisited ones a hollow gold outline, so a shop can be found
+    // without wandering to it first. The barn shop rides the same
+    // marker, offset from the barn glyph so it never covers it.
+    const standCol = mapSeasonColors().stand || "#e8c832";
     for (const s of G.stands) {
-      if (!s.visited) continue;
       const x = MX(s.x + 1), y = MY(s.y);
-      ctx.fillStyle = mapSeasonColors().stand || "#e8c832"; ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+      if (s.visited) { ctx.fillStyle = standCol; ctx.fillRect(x - 2.5, y - 2.5, 5, 5); }
+      else { ctx.strokeStyle = standCol; ctx.lineWidth = 1.5; ctx.strokeRect(x - 2.5, y - 2.5, 5, 5); }
       ctx.strokeStyle = "#141a10"; ctx.lineWidth = 1; ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
     }
+    if (G.barnTile) {
+      const x = MX(G.barnTile.x + 2) + 10, y = MY(G.barnTile.y + 1) + 8;
+      ctx.fillStyle = standCol; ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+      ctx.strokeStyle = "#141a10"; ctx.lineWidth = 1; ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
+    }
+    // D-030 ext: ALL twelve named plants are marked — rescued ones
+    // a solid purple dot, not-yet-rescued a hollow purple ring — so
+    // the map shows where the work still is. (Gold squares are shops.)
     for (const s of G.sites) {
-      if (!s.done) continue;
-      ctx.fillStyle = "#7a5fd0";
-      ctx.beginPath(); ctx.arc(MX(s.x), MY(s.y), 2.6, 0, 7); ctx.fill();
+      const x = MX(s.x), y = MY(s.y);
+      if (s.done) { ctx.fillStyle = "#7a5fd0"; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill(); }
+      else { ctx.strokeStyle = "#7a5fd0"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.stroke(); }
     }
     // you are here (blinking)
     if (((G.time / 450) | 0) % 2 === 0) {
@@ -4023,6 +4066,16 @@ function drawMap() {
       ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
       drawText(TEXT.map.you, clamp(x, 24, VW - 24), y - 15, 10, "#ffffff", "center");
     }
+    // shop list (D-030): every shop, west to east, with its area —
+    // the map is also a directory, so no shop needs wandering to find.
+    const shopEntries = G.stands.map(s => ({ x: s.x, name: s.name, area: TEXT.areas[areaKeyAt(s.x, s.y)] || "" }));
+    if (G.barnTile) shopEntries.push({ x: G.barnTile.x, name: TEXT.map.barnShop, area: TEXT.areas.barn });
+    shopEntries.sort((a, b) => a.x - b.x);
+    const listTop = oy + fit.h + 14;
+    drawText(TEXT.map.shops, VW / 2, listTop, 11, "#ffd97a", "center");
+    shopEntries.forEach((e, i) => {
+      drawText("◆ " + e.name + " — " + e.area, VW / 2, listTop + 16 + i * 13, 11, "#f2ead8", "center");
+    });
   }
   // legend: step the size down until the line fits; if it still
   // won't fit at 8px, wrap to two lines (D-007: the tail "B: back"
@@ -4036,9 +4089,13 @@ function drawMap() {
   if (ctx.measureText(TEXT.map.legend).width <= VW - 12) {
     drawText(TEXT.map.legend, VW / 2, VH - 22, lsize, "#cdbf9f", "center");
   } else {
+    // D-030 ext: the legend grew past two lines — draw up to three,
+    // bottom-anchored so the last line always lands at VH-22 and
+    // "B: back" is never the line that gets cut.
     const lmc = Math.max(10, Math.floor((VW - 12) / (lsize * 0.6)));
-    wrapText(TEXT.map.legend, lmc).slice(0, 2).forEach((ln, i) =>
-      drawText(ln, VW / 2, VH - 34 + i * 12, lsize, "#cdbf9f", "center"));
+    const lines = wrapText(TEXT.map.legend, lmc).slice(0, 3);
+    lines.forEach((ln, i) =>
+      drawText(ln, VW / 2, VH - 22 - (lines.length - 1 - i) * 12, lsize, "#cdbf9f", "center"));
   }
 }
 
@@ -4473,6 +4530,37 @@ function skyTintStops(sk, phase, dark) {
 // the moon (phase from the day count), fireflies over nearby
 // bushes on summer nights. All motion is a pure function of
 // G.time or the distance walked — nothing flickers per frame.
+// D-035: the moon, drawn once and shared by the overworld sky and
+// the battle backdrop. The old moon was a flat disc of one colour —
+// it read as a hole punched in the sky. This one is a proper disc:
+// a soft glow halo, a spherical light falloff (bright upper-left,
+// shaded lower-right limb), and five fixed craters — a bowl in
+// shadow with a lit lower-right rim — so the same moon shows the
+// same face every night. The phase shadow still comes from the
+// caller, so a crescent keeps its craters on the lit side.
+function drawMoon(g, mx, my, mr, moonCol, L) {
+  const halo = g.createRadialGradient(mx, my, mr, mx, my, mr * 3);
+  halo.addColorStop(0, hexA(moonCol, 0.16 * (0.25 + 0.75 * L)));
+  halo.addColorStop(1, hexA(moonCol, 0));
+  g.fillStyle = halo; g.beginPath(); g.arc(mx, my, mr * 3, 0, 7); g.fill();
+  g.fillStyle = moonCol; g.beginPath(); g.arc(mx, my, mr, 0, 7); g.fill();
+  // spherical light: bright toward the upper-left, shaded toward the
+  // lower-right limb — a flat disc has neither
+  const lg = g.createRadialGradient(mx - mr * 0.4, my - mr * 0.4, mr * 0.1, mx, my, mr * 1.15);
+  lg.addColorStop(0, "rgba(255,252,240,0.55)");
+  lg.addColorStop(0.55, "rgba(255,252,240,0)");
+  lg.addColorStop(1, "rgba(46,32,18,0.28)");
+  g.fillStyle = lg; g.beginPath(); g.arc(mx, my, mr, 0, 7); g.fill();
+  // craters: fixed positions, so the face never changes
+  const craters = [[-0.38, -0.15, 0.20], [0.22, -0.38, 0.14], [0.05, 0.18, 0.24], [-0.15, 0.42, 0.12], [0.42, 0.12, 0.10]];
+  for (const c of craters) {
+    const cx = mx + c[0] * mr, cy = my + c[1] * mr, cr = c[2] * mr;
+    g.fillStyle = "rgba(74,58,40,0.22)";
+    g.beginPath(); g.arc(cx, cy, cr, 0, 7); g.fill();
+    g.strokeStyle = "rgba(255,250,235,0.22)"; g.lineWidth = Math.max(1, cr * 0.28);
+    g.beginPath(); g.arc(cx, cy, cr * 0.85, 0.4, 2.6); g.stroke();
+  }
+}
 function drawSkyLayer(tg, sk, phase, dark, camX, camY, viewW, viewH, S) {
   const W = VW * RES, H = VH * RES, h = G.clockMin / 60;
   // low sun glow on the horizon — east (right) at dawn, west
@@ -4512,10 +4600,7 @@ function drawSkyLayer(tg, sk, phase, dark, camX, camY, viewW, viewH, S) {
     const mx = W * (0.82 - 0.64 * clamp(p, 0, 1)), my = H * (0.30 - 0.16 * Math.sin(Math.PI * clamp(p, 0, 1)));
     const mr = 15 * RES * (sk.moonR || 1);
     const L = (1 - Math.cos(2 * Math.PI * ph)) / 2; // 0 new -> 1 full
-    const halo = tg.createRadialGradient(mx, my, mr, mx, my, mr * 2.6);
-    halo.addColorStop(0, hexA(sk.moon, 0.12 * (0.25 + 0.75 * L))); halo.addColorStop(1, hexA(sk.moon, 0));
-    tg.fillStyle = halo; tg.beginPath(); tg.arc(mx, my, mr * 2.6, 0, 7); tg.fill();
-    tg.fillStyle = sk.moon; tg.beginPath(); tg.arc(mx, my, mr, 0, 7); tg.fill();
+    drawMoon(tg, mx, my, mr, sk.moon, L); // D-035: craters + glow + spherical shade
     if (L < 0.98) {
       // the dark side is the night sky itself — painted with the
       // same gradient as the tint, so the seam is invisible and a
@@ -5504,7 +5589,7 @@ function startBattle(foeKey, opts) {
     foeAtk: Math.round(base.atk * (1 + progress * 0.5)),
     xpVal: base.xp + Math.round(progress * 8),
     phase: "msg", msgQueue: [], afterMsgs: null, sel: 0,
-    guardTurns: 0, pieUsed: false, entangled: false, foeSkip: false,
+    guardTurns: 0, pieUsed: false, entangled: false, entangleSpent: false, foeSkip: false,
     onWin: opts.onWin || null, shake: 0,
   };
   const B = G.battle;
@@ -5553,13 +5638,14 @@ function foeAct() {
   if (B.foeHp <= 0) { battleMsg([fmt(TEXT.battle.foeYields, { foe: B.def.name })], () => endBattleWin(false)); return; }
   if (B.foeSkip) {
     B.foeSkip = false;
+    B.entangleSpent = false; // D-037: same reset as the menu path below
     battleMsg([fmt(TEXT.battle.foeStartled, { foe: B.def.name })], () => { B.phase = "menu"; });
     return;
   }
   const msgs = [];
   let dmg = B.foeAtk + ((Math.random() * 4) | 0) - 1;
   if (B.foe === "goose" && Math.random() < 0.3) { msgs.push(TEXT.battle.foeHonk); dmg = Math.max(1, dmg - 2); }
-  else if (B.foe === "chokeweed" && Math.random() < 0.25) { msgs.push(TEXT.battle.foeEntangle); B.entangled = true; }
+  else if (B.foe === "chokeweed" && !B.entangleSpent && Math.random() < 0.25) { msgs.push(TEXT.battle.foeEntangle); B.entangled = true; B.entangleSpent = true; }
   else if (B.foe === "frost" && Math.random() < 0.3) { msgs.push(TEXT.battle.foeChill); dmg += 1; }
   else msgs.push(fmt(TEXT.battle.foeHit, { foe: B.def.name }));
   if (B.foe === "frost" && hasItem("frost-blanket")) dmg = Math.ceil(dmg / 2);
@@ -5570,10 +5656,18 @@ function foeAct() {
   battleMsg(msgs, () => {
     if (G.hp <= 0) { endBattleFlag(); return; }
     if (B.entangled) {
+      // D-037: the tangle costs Alvin exactly ONE extra foe hit and
+      // then the player ALWAYS gets a turn again. The old code let
+      // the chained foeAct re-entangle at 25% a link, so the chain
+      // could run on — hit after hit with no menu, no shears, no
+      // escape — until Alvin flagged. The extra hit still hurts
+      // (the choke matters), and the shears still end it outright
+      // on the player's next turn, but the chain can never run away.
       B.entangled = false;
       battleMsg([TEXT.battle.tangled], () => foeAct());
       return;
     }
+    B.entangleSpent = false; // a new round may entangle again, but only once per round
     B.phase = "menu";
   });
 }
@@ -5819,12 +5913,15 @@ function drawBattleBg(B) {
       const ph = (((day - 1) % 29) + 29) % 29 / 29;
       const L = (1 - Math.cos(2 * Math.PI * ph)) / 2; // 0 new -> 1 full
       const mr = 13 * (sk.moonR || 1);
-      const halo = ctx.createRadialGradient(412, 40, mr, 412, 40, mr * 2.6);
-      halo.addColorStop(0, hexA(sk.moon, 0.12 * (0.25 + 0.75 * L))); halo.addColorStop(1, hexA(sk.moon, 0));
-      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(412, 40, mr * 2.6, 0, 7); ctx.fill();
-      ctx.globalAlpha = (0.25 + 0.75 * L).toFixed(3);
-      ctx.fillStyle = sk.moon; ctx.beginPath(); ctx.arc(412, 40, mr, 0, 7); ctx.fill();
-      ctx.globalAlpha = 1;
+      drawMoon(ctx, 412, 40, mr, sk.moon, L); // D-035: craters + glow + spherical shade
+      if (L < 0.98) { // the dark side is the night sky itself, like the overworld moon
+        ctx.save();
+        ctx.beginPath(); ctx.arc(412, 40, mr, 0, 7); ctx.clip();
+        ctx.fillStyle = grad;
+        const d = 2 * mr * L; // 0 at new (fully dark) -> 2r at full (no shadow)
+        ctx.beginPath(); ctx.arc(ph < 0.5 ? 412 - d : 412 + d, 40, mr, 0, 7); ctx.fill();
+        ctx.restore();
+      }
     }
   }
   // the nearest landmark, faint behind the fighters
@@ -5937,17 +6034,26 @@ function drawBattle() {
   const shakeX = B.shake > 0 ? ((Math.random() * 4) | 0) - 2 : 0;
   // foe
   const fim = IMG.foes[B.foe];
+  // D-033: foes drew ~96-119 stage px tall against Alvin's 52 —
+  // 1.9-2.3x his height, gigantic. Regular foes cap at 76 (~1.5x
+  // Alvin), bosses (Stag, Barber) at 96 (~1.85x): still clearly
+  // bigger, no longer towering over the whole stage.
+  const foeCap = B.boss ? 96 : 76;
+  let foeW = 80;
   if (fim && fim.complete && fim.naturalWidth > 0) {
-    const sc = Math.min(120 / fim.naturalWidth, 120 / fim.naturalHeight);
+    const sc = Math.min(foeCap / fim.naturalWidth, foeCap / fim.naturalHeight);
     const w = fim.naturalWidth * sc, h = fim.naturalHeight * sc;
+    foeW = w;
     ctx.drawImage(fim, 330 - w / 2 + shakeX, 128 - h, w, h);
   } else {
     ctx.fillStyle = "#7a4a8e"; ctx.fillRect(290 + shakeX, 50, 80, 80);
   }
   // the foe's shadow sits on the ground — or, when the fight
   // runs at the river's edge and row 0 is water, on the far
-  // bank just above it, never as a hole in the river
-  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, bg.waterRow0 ? 138 : 146, 52, 8, 0, 0, 7); ctx.fill();
+  // bank just above it, never as a hole in the river. It scales
+  // with the foe now (D-033), instead of the old fixed 52px
+  // ellipse that belonged to the 120px giant.
+  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, bg.waterRow0 ? 138 : 146, Math.max(22, foeW * 0.44), Math.max(4, 8 * foeW / 120), 0, 0, 7); ctx.fill();
   // lead + Alvin — the same walk-sheet frames the overworld plays
   // (drawWalkChar falls back to the cast portrait until a sheet loads)
   ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(128, 265, 66, 7, 0, 0, 7); ctx.fill();
@@ -6329,13 +6435,13 @@ let INTRO_STEPS = null;
 function startIntro() {
   const T = TEXT.intro;
   INTRO_STEPS = [
-    { scene: "drive", lines: T.ride, minT: 6, boxTop: true },
-    { scene: "idea", lines: T.talk, minT: 6, boxTop: true },
-    { scene: "why", lines: T.why, minT: 7 },
-    { scene: "seeds", lines: T.seeds, minT: 8, boxTop: true },
-    { scene: "sprouts", lines: T.sprouts, minT: 5, boxTop: true },
-    { scene: "scatter", lines: T.scatter, minT: 8, boxTop: true },
-    { scene: "map", lines: T.map, minT: 4.5 },
+    { scene: "drive", lines: T.ride, minT: 6, boxTop: true, pan: 240 },
+    { scene: "idea", lines: T.talk, minT: 6, boxTop: true, pan: 240 },
+    { scene: "why", lines: T.why, minT: 7, pan: 256, z: 1.2 },
+    { scene: "seeds", lines: T.seeds, minT: 8, boxTop: true, pan: 245 },
+    { scene: "sprouts", lines: T.sprouts, minT: 5, boxTop: true, pan: 245 },
+    { scene: "scatter", lines: T.scatter, minT: 8, boxTop: true, pan: 330 },
+    { scene: "map", lines: T.map, minT: 4.5, pan: 240 },
   ];
   G.intro = { step: 0, t: 0, line: 0, chars: 0, page: 0, tail: 0 };
   G.mode = "intro";
@@ -6555,9 +6661,10 @@ function drawIntroWhy(I) {
   ctx.beginPath(); ctx.arc(202, 208, 3.5, 0, 7); ctx.fill();
   ctx.beginPath(); ctx.arc(224, 182, 5.5, 0, 7); ctx.fill();
   ctx.beginPath(); ctx.arc(252, 152, 8, 0, 7); ctx.fill();
-  const bx = 316, by = 100; // bubble centre
+  const bx = 300, by = 100; // bubble centre (D-032: shifted left and
+  // narrowed from 316/108 so the whole bubble fits the zoomed view)
   ctx.fillStyle = "rgba(248,248,240,0.94)";
-  ctx.beginPath(); ctx.ellipse(bx, by, 108, 62, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(bx, by, 96, 62, 0, 0, 7); ctx.fill();
   const line = I.line;
   if (line === 0) { // grapes: a trellis, and the bleach dip
     ctx.strokeStyle = "#5d3a1e"; ctx.lineWidth = 2.5;
@@ -6984,15 +7091,73 @@ function drawIntro() {
 // ---------------- overlays: pause / register / controls ----------------
 function drawPause() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const [bx, by, bw, bh] = clampBox((VW - 180) / 2, (VH - 184) / 2, 180, 184);
+  const [bx, by, bw, bh] = clampBox((VW - 180) / 2, (VH - 210) / 2, 180, 210);
   drawBox(bx, by, bw, bh);
   drawText(TEXT.pause.heading, VW / 2, by + 10, 14, ACCENT, "center");
-  const opts = [TEXT.pause.resume, TEXT.pause.map, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
+  const opts = [TEXT.pause.resume, TEXT.pause.bag, TEXT.pause.map, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
   opts.forEach((o, i) => {
     const y = by + 40 + i * 26;
     if (i === G.pauseSel) drawText(">", bx + 18, y, 12, SELTXT);
     drawText(o, bx + 32, y, 12, INK);
   });
+}
+// ---------------- the bag (D-029) ----------------
+// Items used outside battle, from the pause menu: the healing foods
+// heal Alvin with the same effects as in a trial (the battle text is
+// reused for the result line). Battle-only items and tools stay in
+// the list with their description and a note saying why they cannot
+// be used here — nothing is consumed unless it actually heals.
+function bagRows() {
+  return Object.keys(TEXT.items).filter(k => (G.bag[k] || 0) > 0);
+}
+const BAG_HEAL = { blueberries: 10, basket: 30, pie: "full", honey: "half" };
+const BAG_BATTLE_ONLY = { shears: 1, compost: 1 };
+function useBagItem(key) {
+  if (!BAG_HEAL[key]) {
+    G.bagMsg = BAG_BATTLE_ONLY[key] ? TEXT.bag.battleOnly : TEXT.bag.notUsable;
+    return;
+  }
+  if (G.hp >= alvinMaxHp()) { G.bagMsg = TEXT.bag.full; return; }
+  G.bag[key]--;
+  if (key === "blueberries") { G.hp = Math.min(alvinMaxHp(), G.hp + 10); G.bagMsg = TEXT.battle.eatBlueberries; }
+  else if (key === "basket") { G.hp = Math.min(alvinMaxHp(), G.hp + 30); G.bagMsg = TEXT.battle.eatBasket; }
+  else if (key === "pie") { G.hp = alvinMaxHp(); G.bagMsg = TEXT.battle.pieUsed; }
+  else if (key === "honey") { const h = Math.round(alvinMaxHp() / 2); G.hp = Math.min(alvinMaxHp(), G.hp + h); G.bagMsg = fmt(TEXT.battle.eatHoney, { n: h }); }
+}
+function drawBag() {
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
+  const [bx, by, bw, bh] = clampBox((VW - 360) / 2, (VH - 300) / 2, 360, 300);
+  drawBox(bx, by, bw, bh);
+  drawText(TEXT.bag.heading, VW / 2, by + 10, 14, ACCENT, "center");
+  drawText("Alvin " + Math.max(0, G.hp) + " / " + alvinMaxHp() + " HP", VW / 2, by + 30, 11, DIMTXT, "center");
+  ctx.fillStyle = boxSeason().rule; ctx.fillRect(bx + 18, by + 44, bw - 36, 2);
+  const rows = bagRows();
+  if (!rows.length) {
+    drawText(TEXT.bag.empty, VW / 2, by + 70, 11, INK, "center");
+  } else {
+    if (G.bagSel >= rows.length) G.bagSel = rows.length - 1;
+    rows.forEach((k, i) => {
+      const y = by + 58 + i * 16;
+      const def = TEXT.items[k];
+      const im = IMG.items[k];
+      if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
+      if (i === G.bagSel) drawText(">", bx + 34, y, 12, SELTXT);
+      drawText(def.name + " x" + G.bag[k], bx + 48, y, 11, INK);
+    });
+    const selKey = rows[G.bagSel];
+    if (selKey) {
+      const descY = by + 58 + rows.length * 16 + 8;
+      wrapText(TEXT.items[selKey].desc, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, descY + i * 12, 10, DIMTXT));
+      if (!BAG_HEAL[selKey]) {
+        const note = BAG_BATTLE_ONLY[selKey] ? TEXT.bag.battleOnly : TEXT.bag.notUsable;
+        drawText(note, bx + 18, descY + 26, 10, SELTXT);
+      }
+    }
+  }
+  if (G.bagMsg) {
+    wrapText(G.bagMsg, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, VW / 2, by + bh - 42 + i * 12, 11, ACCENT, "center"));
+  }
+  drawText(TEXT.bag.hint, VW / 2, by + bh - 16, 10, DIMTXT, "center");
 }
 // Seasonal register status colours (Pass 18): summer keeps the exact
 // greens/greys; the awaiting grey never goes lighter — winter darkens
@@ -7112,16 +7277,24 @@ function update(dt) {
       if (Input.back() || Input.registerKey()) G.registerOpen = false;
     } else if (G.mapOpen) {
       if (Input.back() || Input.pauseKey()) { G.mapOpen = false; G.paused = true; }
+    } else if (G.bagOpen) {
+      const rows = bagRows();
+      const n = Math.max(1, rows.length);
+      if (Input.up()) G.bagSel = (G.bagSel + n - 1) % n;
+      if (Input.down()) G.bagSel = (G.bagSel + 1) % n;
+      if (Input.confirm() && rows.length) useBagItem(rows[G.bagSel]);
+      if (Input.back() || Input.pauseKey()) { G.bagOpen = false; G.paused = true; G.pauseSel = 1; }
     } else if (G.paused) {
-      const opts = 5;
+      const opts = 6;
       if (Input.up()) G.pauseSel = (G.pauseSel + opts - 1) % opts;
       if (Input.down()) G.pauseSel = (G.pauseSel + 1) % opts;
       if (Input.confirm()) {
         if (G.pauseSel === 0) G.paused = false;
-        else if (G.pauseSel === 1) { G.paused = false; G.mapOpen = true; }
-        else if (G.pauseSel === 2) { G.paused = false; G.registerOpen = true; }
-        else if (G.pauseSel === 3) { G.paused = false; G.controlsOpen = true; G.ctrlSel = 0; }
-        else if (G.pauseSel === 4) { saveGame(true); G.paused = false; G.mode = "title"; }
+        else if (G.pauseSel === 1) { G.paused = false; G.bagOpen = true; G.bagSel = 0; G.bagMsg = null; }
+        else if (G.pauseSel === 2) { G.paused = false; G.mapOpen = true; }
+        else if (G.pauseSel === 3) { G.paused = false; G.registerOpen = true; }
+        else if (G.pauseSel === 4) { G.paused = false; G.controlsOpen = true; G.ctrlSel = 0; }
+        else if (G.pauseSel === 5) { saveGame(true); G.paused = false; G.mode = "title"; }
       }
       if (Input.pauseKey()) G.paused = false;
     } else {
@@ -7149,12 +7322,30 @@ function menuZoom() {
   z = Math.min(z, VH / (330 * fit));      // keep the full stage height in view
   return clamp(z, 1, 1.5);
 }
-function stageTransform(zoomed) {
+function stageTransform(zoomed, extra) {
   const fit = Math.min(VW / 480, VH / 320);
-  const s = fit * (zoomed ? menuZoom() : 1);
-  const ox = (VW - 480 * s) / 2, oy = (VH - 320 * s) / 2;
+  const s = fit * (zoomed ? menuZoom() : 1) * (extra && extra.z ? extra.z : 1);
+  // D-032: an optional pan recentres the visible window on a stage
+  // x other than 240 (the default is exactly the old centring).
+  const panX = extra && extra.panX !== undefined ? extra.panX : 240;
+  const ox = VW / 2 - panX * s, oy = (VH - 320 * s) / 2;
   STAGE.s = s; STAGE.ox = ox; STAGE.oy = oy;
   ctx.setTransform(s * RES, 0, 0, s * RES, ox * RES, oy * RES);
+}
+// D-032: the cutscene camera zooms in 1.3x and pans to the action of
+// each step, so the people read bigger on screen. The D-028 relative
+// scale is untouched — the whole stage is magnified, people and
+// backgrounds together. The map step is exempt: the whole valley is
+// the content there, and zooming it would crop the valley.
+function introCamera() {
+  const I = G.intro;
+  if (!I || !INTRO_STEPS) return { z: 1, panX: 240 };
+  const st = INTRO_STEPS[I.step];
+  if (!st || st.scene === "map") return { z: 1, panX: 240 };
+  // D-032: most steps zoom 1.3x; the why step carries the widest
+  // scene (people + the whole thought bubble), so it zooms 1.2x —
+  // still clearly bigger than the old 1.0x, and the bubble fits.
+  return { z: st.z || 1.3, panX: st.pan || 240 };
 }
 // The stage-space rect currently visible on screen (for backdrops
 // that must fill the screen beyond the 480x320 stage when zoomed).
@@ -7169,7 +7360,7 @@ function draw() {
   resetTransform();
   ctx.fillStyle = "#101410"; ctx.fillRect(0, 0, VW, VH); // page dark / letterbox
   if (G.mode === "title") { stageTransform(true); drawTitle(); resetTransform(); }
-  else if (G.mode === "intro") { stageTransform(true); drawIntro(); resetTransform(); }
+  else if (G.mode === "intro") { stageTransform(true, introCamera()); drawIntro(); resetTransform(); }
   else if (G.mode === "select") { stageTransform(true); drawSelect(); resetTransform(); }
   else if (G.mode === "controls") { stageTransform(false); drawControls(); resetTransform(); }
   else if (G.mode === "play") {
@@ -7181,6 +7372,7 @@ function draw() {
       if (G.choice) drawChoice();
       if (G.shop) drawShop();
       if (G.paused) drawPause();
+      if (G.bagOpen) drawBag();
       if (G.registerOpen) drawRegister();
       if (G.mapOpen) drawMap();
       if (G.controlsOpen) drawControlsOverlay();
