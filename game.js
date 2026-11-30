@@ -1195,6 +1195,31 @@ function neighborMask(x, y, pred) {
   return m;
 }
 const TILE32_CACHE = {};
+// Map cleanup: composite an isolated single tile — the surrounding
+// terrain underneath, the tile's own art in a soft centre blob, so a
+// lone pond / lawn / slab reads as a feature in the field instead of
+// a hard square. The blob edge is a radial fade, not a hard circle.
+function isoTile(baseImg, motifImg, variant) {
+  const TS = 96;
+  const c = document.createElement("canvas"); c.width = TS; c.height = TS;
+  const g = c.getContext("2d");
+  g.drawImage(baseImg, 0, 0);
+  const blob = document.createElement("canvas"); blob.width = TS; blob.height = TS;
+  const bg = blob.getContext("2d");
+  bg.drawImage(motifImg, 0, 0);
+  const mg = document.createElement("canvas"); mg.width = TS; mg.height = TS;
+  const mctx = mg.getContext("2d");
+  const rOut = 30 + (variant % 2) * 5;
+  const grad = mctx.createRadialGradient(TS / 2, TS / 2, 8, TS / 2, TS / 2, rOut);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.62, "rgba(255,255,255,1)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  mctx.fillStyle = grad; mctx.fillRect(0, 0, TS, TS);
+  bg.globalCompositeOperation = "destination-in";
+  bg.drawImage(mg, 0, 0);
+  g.drawImage(blob, 0, 0);
+  return c;
+}
 function tileCanvas32(ch, x, y, wframe) {
   const variant = hash2(x, y) % 4;
   let mask = 0, feat = 0;
@@ -1217,6 +1242,54 @@ function tileCanvas32(ch, x, y, wframe) {
   const nbCh = (nx, ny) => (nx < 0 || ny < 0 || nx >= G.cols || ny >= G.rows) ? ch : tileAt(nx, ny);
   const nb = [nbCh(x, y - 1), nbCh(x + 1, y), nbCh(x, y + 1), nbCh(x - 1, y),
               nbCh(x + 1, y - 1), nbCh(x + 1, y + 1), nbCh(x - 1, y + 1), nbCh(x - 1, y - 1)].join("");
+  // Map cleanup: isolated singles and broken road runs (data pass in
+  // world.json did the bulk; these two atlas rules calm what data
+  // alone cannot flip without breaking roads or placed content).
+  // iso: all four orthogonal neighbours are one other ground terrain
+  // (a lone pond in grass, a lone lawn in farmland, ...). The tile
+  // paints mostly as that terrain with its own art in a soft centre
+  // blob, so singles stop reading as hard squares. Lone trees are
+  // pretty on purpose and roads are linear features: never blended.
+  const GROUND = ".MFSRC";
+  const n0 = nb.charAt(0), e0 = nb.charAt(1), s0 = nb.charAt(2), w0 = nb.charAt(3);
+  let iso = "";
+  if (GROUND.includes(ch) || ch === "~") {
+    // Most common land char among the four orthogonal neighbours;
+    // three or four of a kind means this tile is a single of its own
+    // terrain inside a field of that terrain.
+    let best = "", bestN = 0;
+    for (const c of [n0, e0, s0, w0]) {
+      if (!GROUND.includes(c) || c === ch) continue;
+      let n = 0;
+      for (const d of [n0, e0, s0, w0]) if (d === c) n++;
+      if (n > bestN) { bestN = n; best = c; }
+    }
+    if (bestN >= 3) iso = best;
+  }
+  // bridge: a ground tile with road/path on opposite sides in a
+  // straight run — paints a strip of that road across it, so a road
+  // broken by one grass tile reads as continuous instead of a
+  // staircase of dashes. Mixed flanks read as the guide path.
+  let bridge = "";
+  if (!iso && GROUND.includes(ch)) {
+    const roadCh = (a, b) => (a === b ? a : "-");
+    if ((n0 === "=" || n0 === "-") && (s0 === "=" || s0 === "-")) bridge = "v" + roadCh(n0, s0);
+    else if ((e0 === "=" || e0 === "-") && (w0 === "=" || w0 === "-")) bridge = "h" + roadCh(e0, w0);
+  }
+  // corner: a ground tile at the inside of a road bend — road on two
+  // adjacent sides and on the diagonal between them. Paints a rounded
+  // road strip across the corner, so staircases read as curves
+  // instead of square steps. First qualifying corner only.
+  let bend = "";
+  if (!iso && !bridge) {
+    const road = (c) => c === "=" || c === "-";
+    const ne = nb.charAt(4), se = nb.charAt(5), sw = nb.charAt(6), nw = nb.charAt(7);
+    const cch = (a, b) => (a === b ? a : "-");
+    if (road(n0) && road(e0) && road(ne)) bend = "NE" + cch(n0, e0);
+    else if (road(e0) && road(s0) && road(se)) bend = "SE" + cch(e0, s0);
+    else if (road(s0) && road(w0) && road(sw)) bend = "SW" + cch(s0, w0);
+    else if (road(w0) && road(n0) && road(nw)) bend = "NW" + cch(w0, n0);
+  }
   const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
   // Grass, meadow, water, trees, farmland and roads/paths are
   // seasonal (Pass 1, Pass 2, Pass 3, Pass 4, Pass 5): the season
@@ -1224,11 +1297,26 @@ function tileCanvas32(ch, x, y, wframe) {
   // other tiles are season-blind and share one cache entry across
   // seasons.
   const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O" || ch === "F" || ch === "T" || ch === "=" || ch === "-") ? seasonKey() : "";
-  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "");
-  if (!TILE32_CACHE[key]) TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
+  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "") + (iso ? "|I" + iso + "|" + seasonKey() : "") + (bridge ? "|B" + bridge : "") + (bend ? "|C" + bend : "");
+  if (!TILE32_CACHE[key]) {
+    if (iso) {
+      // Surrounding terrain underneath, this tile's own art in a
+      // soft centre blob. The recursive call is a plain tile of the
+      // surrounding terrain: at least three of its four neighbours
+      // are its own char, so its iso needs a 3-of-4 majority of a
+      // DIFFERENT terrain (impossible — only one neighbour differs),
+      // and it has no opposite-side roads for a bridge and no two
+      // adjacent road sides for a corner — this terminates.
+      const baseImg = tileCanvas32(iso, x, y, wframe);
+      const motifImg = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
+      TILE32_CACHE[key] = isoTile(baseImg, motifImg, variant);
+    } else {
+      TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey, bridge, bend);
+    }
+  }
   return TILE32_CACHE[key];
 }
-function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
+function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge, bend) {
   // Authored at 96px per tile (144 for the tree tiles) and drawn into
   // 48-unit destinations — a 2x supersample. Pass 7: painted in bold
   // shapes (soft patches, tuft clusters, canopy masses) with a lush,
@@ -1991,6 +2079,71 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season) {
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 2, 0, TS); softPatch(light, 0.22, 2, 0, TS);
     for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 4, [dark]);
+  }
+  // ---- Map cleanup: road bridge strips ----
+  // A ground tile with road/path on opposite sides in a straight run
+  // paints a strip of that road across it, so a road broken by one
+  // grass tile reads as continuous instead of a staircase of dashes.
+  // The strip wears the flanking road's seasonal palette (the same
+  // expression the road branch uses); the soft-edge step below still
+  // blends its side edges into the grass. Ruts and stones are
+  // clipped to the strip so they never stray onto the grass.
+  if (bridge) {
+    const bDir = bridge.charAt(0), bCh = bridge.charAt(1);
+    const SB = (SEASON_ROAD[season] || SEASON_ROAD.summer)[bCh];
+    const srng = mulberry32((variant * 7919 + ch.charCodeAt(0) * 131 + nbHash + 777) >>> 0);
+    const wob = () => (srng() - 0.5) * 7;
+    g.fillStyle = SB.base;
+    g.beginPath();
+    if (bDir === "v") {
+      g.moveTo(26 + wob(), 0);
+      for (let y = 12; y <= TS; y += 12) g.lineTo(26 + wob(), Math.min(y, TS));
+      g.lineTo(70 + wob(), TS);
+      for (let y = TS - 12; y >= 0; y -= 12) g.lineTo(70 + wob(), Math.max(y, 0));
+    } else {
+      g.moveTo(0, 26 + wob());
+      for (let x = 12; x <= TS; x += 12) g.lineTo(Math.min(x, TS), 26 + wob());
+      g.lineTo(TS, 70 + wob());
+      for (let x = TS - 12; x >= 0; x -= 12) g.lineTo(Math.max(x, 0), 70 + wob());
+    }
+    g.closePath(); g.fill();
+    g.save();
+    g.beginPath();
+    if (bDir === "v") g.rect(26, 0, 44, TS); else g.rect(0, 26, TS, 44);
+    g.clip();
+    wheelRuts(bDir, SB.rut, 0.35);
+    roadStone(48 + (srng() * 16 - 8), 30 + srng() * 36, SB.stone);
+    roadStone(48 + (srng() * 16 - 8), 60 + srng() * 30, SB.stone);
+    g.restore();
+  }
+  // ---- Map cleanup: rounded road corners ----
+  // A ground tile at the inside of a road bend paints a rounded road
+  // strip across the corner, so staircases read as curves instead of
+  // square steps. Same seasonal palette as the bridge strips; the
+  // soft-edge step below still blends the strip into the grass.
+  if (bend) {
+    const cDir = bend.slice(0, 2), cCh = bend.charAt(2);
+    const SC = (SEASON_ROAD[season] || SEASON_ROAD.summer)[cCh];
+    const crng = mulberry32((variant * 7919 + ch.charCodeAt(0) * 131 + nbHash + 999) >>> 0);
+    const cw = (crng() - 0.5) * 6;
+    // Endpoints: the middles of the two edges meeting at the corner;
+    // the curve's control point is the corner itself, so the band
+    // hugs the bend.
+    let x1, y1, x2, y2, cx, cy, kx, ky;
+    if (cDir === "NE") { x1 = 48; y1 = 0; x2 = TS; y2 = 48; cx = TS + cw; cy = 0 + cw; kx = TS; ky = 0; }
+    else if (cDir === "SE") { x1 = TS; y1 = 48; x2 = 48; y2 = TS; cx = TS + cw; cy = TS + cw; kx = TS; ky = TS; }
+    else if (cDir === "SW") { x1 = 48; y1 = TS; x2 = 0; y2 = 48; cx = 0 + cw; cy = TS + cw; kx = 0; ky = TS; }
+    else { x1 = 0; y1 = 48; x2 = 48; y2 = 0; cx = 0 + cw; cy = 0 + cw; kx = 0; ky = 0; }
+    g.fillStyle = SC.base;
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.quadraticCurveTo(cx, cy, x2, y2);
+    g.lineTo(kx, ky);
+    g.closePath(); g.fill();
+    // one groove following the curve
+    g.strokeStyle = SC.rut; g.globalAlpha = 0.35; g.lineWidth = 5; g.lineCap = "round";
+    g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(cx, cy, x2, y2); g.stroke();
+    g.globalAlpha = 1;
   }
   // ---- soft terrain edges (tile blending) ----
   // Where a neighbour's terrain differs, paint a wavy band of that

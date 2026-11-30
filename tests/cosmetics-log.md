@@ -1244,3 +1244,150 @@ hunks.
 Suggested hunk markers for the parent's selective commit (by
 body content): `drawFarVines`, `low sun rays`, `cinnamon jar`,
 `folded towel`, `window's light, falling`, `moving day`, `road west, drawing itself`.
+
+## Map cleanup — generated-map sharp edges and broken runs — Nov 29, 2026
+
+Daniel's verdict: "the generated map has too many sharp edges and non
+contiguous sequences." The atlas already painted wavy soft-edge bands
+(tiles+paths pass), but the underlying grid was still a mosaic of
+single-tile terrain flips and broken runs. Fixed at the DATA level
+first (`data/world.json`, scripted, never by hand), then strengthened
+the atlas where data alone could not reach.
+
+**What the before render showed (viewed firsthand):** five regions
+at game scale (48px/tile, real atlas tiles) — A worst-chaos street
+grid (700,32), B woods/water singles (296,304), C journey mid with
+the guide path (488,240), D river crossing (224,192), E commercial
+checkerboard (576,80), plus a 2x zoom of A's centre. Region A/E
+were dense mosaics of tan roads, green lawn rectangles, grey slabs
+and harsh blue water squares with white foam dashes; roads read as
+1-wide tan staircases with 1-tile grass gaps; water singles rendered
+as hard blue squares.
+
+**Fragmentation, measured first (`hidden_files/map-build/frag.py`):**
+edge disagreement 0.195 (147,855/758,062 adjacencies differ).
+Per-terrain patches (4-conn): `-` 4,443 / 1,227 singles; `.` 3,437 /
+1,099; `=` 4,040 / 1,250; `C` 509 / 241; `F` 78 / 13; `M` 326 / 122;
+`R` 554 / 141; `S` 27 / 6; `W` 655 / 182; `~` 1,302 / 423. Combined
+road+path network: 4,113 components, largest 57,614 tiles, 9,453
+dead ends (mostly map edges / real OSM dead-ends); 7,510 one-tile
+gaps in road/path lines. Strict holes in straight road runs: 3,118
+(1,937 of them `.`). Only 9 truly isolated road/path components
+≤3 tiles — the network is diagonal staircases, not isolated dashes.
+
+**Data cleanup (`hidden_files/map-build/cleanup_map.py`, two passes,
+re-runnable; guards in `gen_guards.py`, regenerated from the
+uncleaned grid):**
+- Pass A: absorb small patches (≤10 tiles, 4-conn) into their LAND
+  border majority (roads/paths don't vote — they cut through
+  everything; ≥60% of the land border, ≥2 land border tiles),
+  target in {.,M,W,F,S,R,C}, never =/-/ ~. Two iterations.
+  Flipped 3,973 tiles (largest: `~`→`.` 1,702, `W`→`.` 360,
+  `R`→`.` 260, `.`→`R` 250, `M`→`.` 212, `C`→`.` 193, `.`→`F` 152).
+- Pass B: fill strict `.` holes in straight road runs (road on both
+  immediate sides AND 2-out on both sides), char = flanking road
+  char (`-` if mixed). Filled 1,790 holes (1,535 `-`, 255 `=`).
+- Total: 5,763 tiles changed (1.5% of the map). Roads and paths are
+  never flipped by the majority filter; gaps are bridged, not erased.
+
+**Placement-safety guards (the audit is the gate — every guard exists
+to keep placement bit-identical):** never touch the 18,071-tile
+forbid set (house/barn rects, site + stand windows, drawn tiles,
+clear tiles, carved guide-path tiles, field zone, end tile); never
+touch the 302 (x,y) pairs the forage/wild rng streams actually draw
+— ALL draws, accepted AND rejected (a flip on a rejected
+candidate's tile can admit it, and an early admission can displace
+a later node via the spacing checks); site windows never gain
+eligibility; house/barn findBlock validity never changes; stand
+windows never flip involving `~`; flips to `R`/`M` never complete
+a 3x2 all-R/M block; `W`/`~` flips never within 3 of a clear tile;
+`.`→`W` only deep in woods (≥6 of 8 neighbours `W`). Two guards
+were added after the first cleaned world failed the audit with 3
+failures: **W1** — removing a `~` tile must not clear the last water
+from a 3x2 all-R/M world-house block's halo (one such flip at
+(793,148) had made a new house valid at (790,146), displacing the
+220th house at (549,232)); **W2** — walkability-adding flips
+(`~`→land, `W`→land) never within 12 tiles of a currently-dropped
+forage node (water flips near (680,41) had opened a route to it,
+keeping 108 forage instead of 107). Also caught and fixed while
+rebuilding after a /tmp wipe: the first script's LAND set was built
+from the string `'.MWF SRC'` with the space stripped, which
+silently included `'W'` — the durable script uses the literal
+`'.MFSRC'`, with `'W'` as a patch SOURCE only, never a target.
+
+**Fragmentation after:** edge disagreement 0.195 → 0.184;
+1-tile road gaps 7,510 → 5,959; dead ends 9,453 → 8,684.
+Patches/singles: `~` 1,302/423 → 586/184; `.` 3,437/1,099 →
+2,787/724; `W` 655/182 → 496/124; `C` 509/241 → 421/186;
+`M` 326/122 → 222/71; `R` 554/141 → 477/121; `-` 4,443/1,227 →
+3,985/1,114; `=` 4,040/1,250 → 3,904/1,228; `F` 78/13 → 62/6;
+`S` 27/6 → 18/4.
+
+**Placement audit after every data change
+(`carve_paths.py --verify-only`): FAILURES: 0** — 12/12 sites
+reachable-adjacent (same five sites pulled ≤6 tiles toward the new
+paths as the carve itself produced), 84/84 wild, 4/4 stands,
+107 forage kept / 13 dropped, 220 world houses, 22 clearings, end
+tile + barn doorstep reachable. Verified on the test copy AND on
+the installed repo files.
+
+**Atlas strengthening (`game.js`, `makeTile32` / `tileCanvas32`
+only — data alone did not calm the worst regions, where the chaos
+is medium-size real OSM blocks the data pass must not erase):**
+- **Isolated-tile blending** (`isoTile`): a ground/water tile whose
+  orthogonal neighbours are ≥3-of-4 one other ground terrain paints
+  mostly as that terrain, with its own art in a soft radial-fade
+  centre blob — a lone pond reads as a pond in a field, not a hard
+  blue square. Fires on ~490 tiles map-wide (56 at strict 4/4, +
+  434 at 3/4). Lone trees are never blended (a lone tree is a
+  pretty feature); roads are linear features, never blended.
+- **Road bridge strips**: a ground tile with road/path on opposite
+  sides in a straight run paints a wavy 44px strip of that road
+  across it (flanking road's seasonal palette, ruts + stones
+  clipped to the strip), so a road broken by one grass tile reads
+  as continuous.
+- **Rounded road corners** (`bend`): a ground tile at the inside of
+  a road bend — road on two adjacent sides and on the diagonal
+  between them — paints a rounded road wedge across the corner
+  (quadratic curve, control point at the corner, one rut groove
+  following the curve). Fires on ~16,000 tiles map-wide (198/384
+  in region A alone). Verified up close: a 2x crop of the region-D
+  staircase shows square steps before and visibly rounded winding
+  bends after (same data, old atlas vs new atlas).
+- Cache keys carry `|I`, `|B`, `|C` components (iso also carries
+  the season, since an R/C/S tile's base can be seasonal grass).
+  Summer art is pixel-identical underneath for every tile these
+  rules do not fire on; the rules only fire on the chaotic tiles.
+  One fix during the work: the new parameter was first named
+  `corner`, colliding with `makeTile32`'s existing corner-disc
+  helper — renamed to `bend` (`node --check` clean after).
+
+**What the after renders show (viewed firsthand):** water singles
+are ponds, not squares; the guide path reads continuous; staircases
+read as winding bends. Regions A/E are calmer but still dense
+mosaics — that is real OSM street/commercial geometry (medium
+blocks the data pass must not erase), now with soft edges and
+rounded road corners instead of hard squares. The remaining chaos
+is the map, not noise. `node --check game.js` clean.
+
+**Files touched:** `data/world.json` (5,763 tiles changed, backup
+at `hidden_files/map-build/world-before-map-cleanup.json`) and
+`game.js` (159 insertions, 3 deletions: `isoTile`, iso/bridge/bend
+computation in `tileCanvas32`, bridge + bend painting in
+`makeTile32`). Durable working files in
+`hidden_files/map-build/`: `cleanup_map.py`, `gen_guards.py`,
+`frag.py`, `render_map.js`, `crop_map.js`, guard jsons
+(`forbid_tiles.json`, `drawn_tiles.json`, `clear_tiles.json`,
+`dropped_forage.json`), `frag-before.txt`, `frag-after.txt`,
+`world-clean2.json`, `game-before-map-cleanup.js`, renders
+`map-cleanup-before.png`, `map-cleanup-after.png` (superseded by
+after2), `map-cleanup-after2.png` (final), `crop-stair-before.png`,
+`crop-stair-after.png`. NOTE: an earlier draft of this work lived
+in /tmp (cleanup.py, frag.py, shot_map.js, the first before-render)
+and was lost when /tmp wiped mid-task; everything was rebuilt
+durably and re-verified from the repo + git HEAD. Do NOT commit
+from /tmp.
+
+Suggested hunk markers for the parent's selective commit (by
+body content): `isoTile`, `Map cleanup`, `bridge`, `bend`,
+`|I" + iso`, `rounded road corners`.
