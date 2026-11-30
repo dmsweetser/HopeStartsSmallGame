@@ -1492,3 +1492,141 @@ Suggested hunk markers for the parent's selective commit (by body
 content): `SEASON_MAP`, `mapSeasonColors`, `SEASON_HUD`,
 `drawLightPanel`, `osize > 7`, `SEASON_REGISTER`, `registerSeason`,
 `ctx.measureText(l).width`.
+
+## Pass 19 — The barn field endgame — Nov 29, 2026
+
+**What changed** (`game.js`, endgame-field draw code only — a DRAW-TIME
+pass; no bush, stage, harvest, wine-step, collision, or placement value
+changed, no PNG touched, and the barn shop counter is untouched as
+briefed — the winemaking is menu/dialogue-driven in this game, so the
+table below is a drawn prop, not a new interaction):
+
+- `SEASON_FIELD` table + `drawFieldEdge` + `drawTastingTable` (after
+  `drawScarecrowProp`, same region): per-season {fence, fenceDark,
+  post, accent, accentHi, snow}. Summer is the plain worked field;
+  fall carries gold leaves and honey, winter snow and frost, spring
+  blossom.
+- **Soil mound** (`drawPlantedBush`): the mound now wears the
+  tilled-soil season from `SEASON_FARM[season].T` — summer keeps the
+  exact old `#7a5230` (spring is the same colour), fall is golden
+  `#96683a`, winter pale frosted `#97826a` — plus a 1px darker furrow
+  line at the mound's base (`T.dark`). The `T` atlas overlay was
+  already seasonal (Pass 4); the mound is what was still fixed.
+- **Field boundary** (`drawFieldEdge`, called as a y-sorted entity at
+  the field's first row so the first-row bushes draw in front of it
+  and the barn draws behind it): corner posts just outside the four
+  corners of the field's tile extent, and a low rail along the front
+  (north) edge spanning the front row's own extent (not the ragged
+  bbox), with a gate gap two tiles wide on the door line and taller
+  gate posts with ball tops flanking it. Seasonal dressing: gold
+  leaves caught on the top bar in fall (deterministic via `hash2`,
+  normalized to 0..1), snow resting on the top bar and posts in
+  winter, a blossom sprig tied to the left gate post in spring.
+  Paint only — no collision; the player walks through the rail the
+  way they walk past the scarecrow.
+- **Scarecrow** (`drawScarecrowProp`, now takes an optional `season`,
+  defaulting to `seasonKey()` — the call site is unchanged): a
+  blueberry sprig pinned on the shirt in summer, a patched coat
+  (darker patch on the shirt) and a gold leaf on the hat in fall,
+  snow on the hat brim and shoulders in winter, a blossom pinned on
+  the shirt and a leaf on the hat in spring. All inside the 16x16
+  art box.
+- **Barn** (`drawBarnProp`): a small wreath hung on the big door's X
+  crossing — green sprig in summer, gold leaves in fall, green ring
+  with red berries in winter, pink blossom in spring — and, when the
+  lantern is lit, a warm pool of light spilling onto the doorstep
+  (two soft ellipses, `rgba(255,190,80,0.16)` + core `0.14`, centred
+  under the door). The hayloft and the rest of Pass 6's dressing are
+  untouched; the wreath and the glow also show on the title diorama's
+  barn and the cutscene map's barn, where the same function draws
+  them.
+- **Winemaking corner** (`drawTastingTable`, 16x16 art drawn x3 like
+  the other props): a small tasting table standing against the barn
+  wall east of the big door, on the solid spill-row tile the player
+  can never stand on — so it reads as furniture, not a walk-through
+  prop. The vessels say how far the wine has come: step 0, an empty
+  jug, a basket of the first fruit, and a honey jar; step 1, the
+  first batch in a dark carboy with one glass of tart amber wine;
+  step 2, the second batch with two glasses of deep red wine. The
+  shelf below holds the season's store: a bowl of blueberries in
+  summer, a second honey jar in fall, a frosted jar of preserves in
+  winter, a small vase with a blossom sprig in spring. Drawn as a
+  y-sorted entity at the barn's south row, after the barn, so it
+  sits in front of the wall and behind the first field row.
+- **Dusk shadows** (in `drawWorld`, in the endgame soil loop, under
+  the bushes and the player): at dusk only (`skyPhase() === "dusk"`,
+  the same 17:00–21:00 window as Pass 12's dusk tint), every planted
+  bush casts a long soft shadow stretching east — the low sun in the
+  west, the same long-shadow language as the cutscene's why scene —
+  plus the barn's long shadow east across its apron and the
+  scarecrow's shadow. Length is a pure function of the darkness
+  (`40 + darkness() * 60`), so it grows as dusk deepens and never
+  jumps.
+
+**Verification:** `node --check` passes. Rendered the REAL game via
+the playtest rig's `__HSS` hook (server `:8907`, killed when done)
+— `/tmp/field19-*.png` (16 shots: 4 seasons × day/dusk × 360x780 and
+1280x800 with a full 96-bush field at stages 0/2/3/4 plus weeds /
+needs-water / blanket; harness `tests/shot_field19.js`), plus
+`/tmp/field19-scare-*.png` (3 targeted shots parking the camera on
+the field's west edge; harness `tests/shot_scarecrow19.js`) and
+`/tmp/field19-summer-night-1280.png` + `/tmp/field19-glow-dusk-1280.png`
+(one-off night and doorstep checks). I viewed them plus 3x crops of
+the barn door, the table in summer and winter, the field rows, and
+the doorstep: the four seasons are clearly distinct (summer lush
+green with blue clusters and the hayloft open with hay, fall
+red-orange canopies with last berries and gold mounds, winter bare
+canes with snow and frozen berries on pale mounds, spring light
+green with white blossoms); the rail + gate gap read on the field's
+front edge with the path running through the gap; the wreath reads
+on the door in all four seasons; the table reads in all three wine
+steps (jug + basket + honey at step 0, carboy + one amber glass at
+step 1, carboy + two red glasses at step 2) with the summer bowl and
+the winter preserves jar on the shelf; the scarecrow's patch + gold
+leaf, snow on hat and shoulders, and summer sprig all read; the
+lantern's warm pool shows on the path under the door at dusk. The
+harness checks passed 48/48 (play mode, no page errors, 96/96 field
+tiles and bushes, endgame numbers unchanged) plus 6/6 on the
+scarecrow run and 1/1 on each one-off. Zero page errors in every run
+(only the sandbox GoatCounter block).
+
+**Two corrections during verification:** (1) the first dusk shadows
+started at each bush's centre and hid under their own canopies —
+they now start at the canopy's east edge (`(4.5 + stage*1.3) * 3`
+world units) and stretch further (`40 + darkness()*60`, alpha 0.18),
+and the fall-dusk re-render shows them reading on the mound bands;
+(2) the first `hash2` use treated its return as 0..1 — it returns a
+32-bit integer, so the fall rail leaves are now gated on
+`hash2(...) / 4294967296`. One harness bug (a `const setup` shadowing
+the `setup` function, TDZ) — in the harness, never in the game.
+
+**Judgment calls, left as-is:** the shadows stretch east, following
+the evening sun and Pass 17's why-scene language — the brief said
+"toward the barn", and the barn stands north of the field, so the
+field's shadows run along the rows toward the barn's east side
+rather than pointing at it; the barn's own long shadow is the one
+that falls across the apron toward the field. The field's rows are
+ragged where the ground south of the barn is ineligible terrain (a
+bare tilled band shows between row clusters) — that is
+`fieldTilesList` skipping ineligible rows, pre-existing, untouched
+by this pass. The fall second honey jar and the spring vase on the
+table's shelf were verified by construction (same shelf, same draw
+pattern as the confirmed summer bowl and winter preserves jar), not
+by individual zoomed renders.
+
+**Files touched:** `game.js` only (196 insertions, 3 deletions:
+`SEASON_FIELD` + `drawFieldEdge` + `drawTastingTable`, the scarecrow
+season param + touches, the planted-bush soil mound, the barn
+wreath + lantern glow spill, the dusk shadows + the two endgame
+entities in `drawWorld`). Render harnesses live in `tests/`
+(`shot_field19.js`, `shot_scarecrow19.js`, `shot_field19_night.js`,
+`shot_field19_glow.js` — untracked, like the playtest probes) and
+`/tmp` (`field19-*.png`, `f19-crop-*.png`) — not committed. The
+untracked `tests/probe-*.js` / `tests/t0*.log` / `tests/e2e-runner.log`
+files in the tree are the playtest agent's, not this pass's — the
+parent selectively commits only the Pass 19 hunks.
+
+Suggested hunk markers for the parent's selective commit (by body
+content): `SEASON_FIELD`, `drawFieldEdge`, `drawTastingTable`,
+`seasonal touches`, `wreath`, `lantern's light spills`, `dusk shadows`,
+`canopy's east edge`.

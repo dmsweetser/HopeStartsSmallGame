@@ -2605,9 +2605,23 @@ function drawBarnProp(g, px, py, season, lit) { // 5 wide x ~3.4 tall tiles; big
   if (isLit) {
     g.fillStyle = "rgba(255,190,80," + sh.litGlow + ")"; g.fillRect(px + 51, py + 28, 8, 10);
     g.fillStyle = "#ffd97a"; g.fillRect(px + 54, py + 31, 2, 4);
+    // the lantern's light spills onto the doorstep and the field
+    g.fillStyle = "rgba(255,190,80,0.16)";
+    g.beginPath(); g.ellipse(px + 40, py + 58, 26, 5, 0, 0, 7); g.fill();
+    g.fillStyle = "rgba(255,210,120,0.14)";
+    g.beginPath(); g.ellipse(px + 40, py + 57, 13, 3, 0, 0, 7); g.fill();
   } else {
     g.fillStyle = "#c9b083"; g.fillRect(px + 54, py + 31, 2, 4);
   }
+  // a small wreath hung on the big door's X crossing, seasonal (Pass 19)
+  const wr = (season || seasonKey());
+  const wrCol = wr === "fall" ? "#d98a2a" : (wr === "winter" ? "#2f6126" : (wr === "spring" ? "#f2a0c0" : "#3e7d33"));
+  g.fillStyle = wrCol;
+  g.fillRect(px + 38, py + 32, 2, 2); g.fillRect(px + 42, py + 32, 2, 2);
+  g.fillRect(px + 36, py + 35, 2, 2); g.fillRect(px + 44, py + 35, 2, 2);
+  g.fillRect(px + 38, py + 38, 2, 2); g.fillRect(px + 42, py + 38, 2, 2);
+  if (wr === "winter") { g.fillStyle = "#b03a2e"; g.fillRect(px + 39, py + 35, 1, 1); g.fillRect(px + 42, py + 38, 1, 1); }
+  if (wr === "spring") { g.fillStyle = "#f2d060"; g.fillRect(px + 38, py + 32, 1, 1); g.fillRect(px + 42, py + 38, 1, 1); }
   if (sh.hay) { // hay bales by the door in summer
     g.fillStyle = "#c9a84a"; g.fillRect(px + 8, py + 44, 10, 7); g.fillRect(px + 12, py + 38, 9, 6);
     g.fillStyle = "#a8842e"; g.fillRect(px + 8, py + 47, 10, 1); g.fillRect(px + 12, py + 41, 9, 1);
@@ -2805,11 +2819,154 @@ function drawPlantedBush(g, px, py, bush, t, season) {
   if (bush.needsWater && stage > 0) { g.fillStyle = "#c9b083"; g.fillRect(px + 2, py + 13, 12, 2); }
   if (bush.blanket) { g.fillStyle = "rgba(238,240,244,0.85)"; g.fillRect(px + 2, py + 4, 12, 9); g.fillStyle = "#c9ccd4"; g.fillRect(px + 2, py + 4, 12, 1); }
 }
-function drawScarecrowProp(g, px, py) {
+function drawScarecrowProp(g, px, py, season) {
+  const sn = season || seasonKey();
   g.fillStyle = "#6f4a26"; g.fillRect(px + 7, py + 4, 2, 12); g.fillRect(px + 2, py + 7, 12, 2);
   g.fillStyle = "#b03a2e"; g.fillRect(px + 4, py + 6, 8, 6);
   g.fillStyle = "#e8c832"; g.beginPath(); g.arc(px + 8, py + 3, 3, 0, 7); g.fill();
   g.fillStyle = "#8a5a33"; g.fillRect(px + 4, py, 8, 2);
+  // seasonal touches (Pass 19): a sprig in summer, a patched coat and a
+  // gold leaf in fall, snow on the hat and shoulders in winter, a blossom
+  // pinned on the shirt in spring. All inside the 16x16 art box.
+  if (sn === "fall") {
+    g.fillStyle = "#7e2a20"; g.fillRect(px + 9, py + 8, 3, 3); // the patch
+    g.fillStyle = "#d98a2a"; g.fillRect(px + 11, py + 1, 2, 1); // leaf on the hat
+  } else if (sn === "winter") {
+    g.fillStyle = "#eef2f6"; g.fillRect(px + 4, py, 8, 1); // snow on the hat brim
+    g.fillRect(px + 4, py + 6, 2, 1); g.fillRect(px + 10, py + 6, 2, 1); // shoulders
+  } else if (sn === "spring") {
+    g.fillStyle = "#f2a0c0"; g.fillRect(px + 6, py + 8, 2, 2); // blossom on the shirt
+    g.fillStyle = "#f2d060"; g.fillRect(px + 6, py + 8, 1, 1);
+    g.fillStyle = "#6fae4a"; g.fillRect(px + 11, py + 1, 2, 1); // leaf on the hat
+  } else { // summer: a blueberry sprig pinned on the shirt
+    g.fillStyle = "#4a3a8e"; g.fillRect(px + 6, py + 8, 1, 1); g.fillRect(px + 8, py + 9, 1, 1);
+    g.fillStyle = "#6fae4a"; g.fillRect(px + 7, py + 8, 1, 1);
+  }
+}
+// Seasonal dressing for the endgame field furniture (Pass 19): the
+// fence rail and corner posts, the scarecrow's touches above, the
+// tasting table's vessels below, and the wreath on the barn's big
+// door. Summer is the plain worked field; fall carries gold leaves
+// and honey, winter snow and frost, spring blossom.
+const SEASON_FIELD = {
+  summer: { fence: "#8a6a42", fenceDark: "#6f5230", post: "#7a5a38", accent: "#6fae4a", accentHi: "#a5e878", snow: false },
+  fall: { fence: "#8a6a42", fenceDark: "#6f5230", post: "#7a5a38", accent: "#d98a2a", accentHi: "#c96a2e", snow: false },
+  winter: { fence: "#9a8a72", fenceDark: "#7a6a52", post: "#8a7a62", accent: "#eef2f6", accentHi: "#d5dde6", snow: true },
+  spring: { fence: "#8a6a42", fenceDark: "#6f5230", post: "#7a5a38", accent: "#f2a0c0", accentHi: "#f2d060", snow: false },
+};
+// The field's tended boundary (Pass 19): corner posts at the four
+// corners of the field's tile extent, and a low rail along the front
+// (north) edge with a gate gap on the door line, so the field reads
+// as tended ground, not raw terrain. Paint only — no collision; the
+// player walks through the rail the way they walk past the
+// scarecrow. Runs in world space; call it as a y-sorted entity at
+// the field's first row so the first-row bushes draw in front of it.
+function drawFieldEdge(g, season) {
+  const eg = G.endgame;
+  if (!eg || !eg.fieldTiles || !eg.fieldTiles.length) return;
+  const sn = season || seasonKey();
+  const sf = SEASON_FIELD[sn] || SEASON_FIELD.summer;
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (const t of eg.fieldTiles) {
+    if (t.x < minX) minX = t.x; if (t.x > maxX) maxX = t.x;
+    if (t.y < minY) minY = t.y; if (t.y > maxY) maxY = t.y;
+  }
+  let r0x0 = 1e9, r0x1 = -1e9; // the front row's own extent — the rail spans it, not the ragged bbox
+  for (const t of eg.fieldTiles) if (t.y === minY) { if (t.x < r0x0) r0x0 = t.x; if (t.x > r0x1) r0x1 = t.x; }
+  const T = 48;
+  const post = (wx, wy, tall) => { // a short wooden post, base on the ground
+    const h = tall ? 14 : 10;
+    g.fillStyle = sf.post; g.fillRect(wx - 2, wy - h, 4, h);
+    g.fillStyle = sf.fenceDark; g.fillRect(wx - 2, wy - h, 4, 1);
+    if (tall) { g.fillStyle = sf.post; g.fillRect(wx - 1, wy - h - 2, 2, 2); } // ball top
+    if (sf.snow) { g.fillStyle = "#eef2f6"; g.fillRect(wx - 2, wy - h - (tall ? 2 : 0), 4, 2); }
+  };
+  // corner posts, just outside the field's corners so no bush hides them
+  post(minX * T - 3, minY * T - 3, false);
+  post((maxX + 1) * T + 3, minY * T - 3, false);
+  post(minX * T - 3, (maxY + 1) * T + 3, false);
+  post((maxX + 1) * T + 3, (maxY + 1) * T + 3, false);
+  // the front rail, just north of the first row, with a gate gap on the door line
+  const x0 = r0x0 * T, x1 = (r0x1 + 1) * T, y0 = minY * T - 8;
+  const gapC = (G.barnTile.x + 1.5) * T, gapW = 96; // the door line, two tiles wide
+  const inGap = (x) => x > gapC - gapW / 2 - 4 && x < gapC + gapW / 2 + 4;
+  g.fillStyle = sf.fence;
+  for (let x = x0; x < x1; x += 2) if (!inGap(x)) g.fillRect(x, y0, 2, 2); // top bar
+  g.fillStyle = sf.fenceDark;
+  for (let x = x0; x < x1; x += 2) if (!inGap(x)) g.fillRect(x, y0 + 5, 2, 2); // lower bar
+  for (let x = x0 + 4; x < x1; x += 14) { // pickets
+    if (inGap(x)) continue;
+    g.fillRect(x, y0, 2, 7);
+  }
+  post(gapC - gapW / 2, y0 + 8, true); // gate posts, flanking the gap
+  post(gapC + gapW / 2, y0 + 8, true);
+  if (sf.snow) { // snow resting on the top bar
+    g.fillStyle = "#eef2f6";
+    for (let x = x0; x < x1; x += 2) if (!inGap(x)) g.fillRect(x, y0 - 1, 2, 1);
+  } else if (sn === "fall") { // gold leaves caught on the top bar
+    for (let x = x0 + 8; x < x1; x += 28) {
+      if (inGap(x) || hash2(x, minY) / 4294967296 > 0.5) continue;
+      g.fillStyle = (hash2(x + 1, minY) / 4294967296 > 0.5) ? sf.accent : sf.accentHi;
+      g.fillRect(x, y0 - 1, 2, 1);
+    }
+  } else if (sn === "spring") { // a blossom sprig tied to the left gate post
+    g.fillStyle = sf.accent; g.fillRect(gapC - gapW / 2 - 4, y0 + 1, 2, 2);
+    g.fillStyle = sf.accentHi; g.fillRect(gapC - gapW / 2 - 4, y0 + 1, 1, 1);
+  }
+}
+// The winemaking corner (Pass 19): a small tasting table standing
+// against the barn wall east of the big door, on the solid spill-row
+// tile the player can never stand on — so it reads as furniture,
+// not a walk-through prop. The vessels say how far the wine has
+// come: step 0, honey and fruit and an empty jug; step 1, the first
+// batch in a carboy with one glass of tart wine; step 2, the second
+// batch with two glasses of the lovely wine. The shelf below holds
+// the season's store. 16x16 art, drawn x3 like the other props.
+function drawTastingTable(g, px, py, season, wineStep) {
+  const sn = season || seasonKey();
+  const sf = SEASON_FIELD[sn] || SEASON_FIELD.summer;
+  const step = wineStep || 0;
+  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 1, py + 15, 14, 1); // ground shadow
+  g.fillStyle = "#7a5a38"; g.fillRect(px + 1, py + 6, 14, 2); // top plank
+  g.fillStyle = "#5f452a"; g.fillRect(px + 3, py + 8, 2, 7); g.fillRect(px + 11, py + 8, 2, 7); // legs
+  g.fillStyle = "#6f4e30"; g.fillRect(px + 3, py + 12, 10, 1); // shelf
+  if (sf.snow) { g.fillStyle = "#eef2f6"; g.fillRect(px + 1, py + 6, 14, 1); } // frost on the rim
+  // honey jar, always there, on the right of the top
+  g.fillStyle = "#d98a2a"; g.fillRect(px + 13, py + 3, 2, 3);
+  g.fillStyle = "#8a5a30"; g.fillRect(px + 13, py + 2, 2, 1);
+  g.fillStyle = "#f4d06a"; g.fillRect(px + 13, py + 3, 1, 1);
+  if (step === 0) { // no wine yet: an empty jug and a basket of the first fruit
+    g.fillStyle = "#a89880"; g.fillRect(px + 5, py + 2, 3, 4); // jug
+    g.fillStyle = "#8a6a42"; g.fillRect(px + 5, py + 1, 3, 1);
+    g.fillStyle = "#8a5a33"; g.fillRect(px + 9, py + 4, 3, 2); // basket
+    g.fillStyle = "#4a3a8e"; g.fillRect(px + 9, py + 3, 1, 1); g.fillRect(px + 11, py + 3, 1, 1);
+  } else { // the carboy: dark glass, tall, behind the top
+    g.fillStyle = "#2a3a2a"; g.fillRect(px + 9, py, 3, 6);
+    g.fillStyle = "#3a4a3a"; g.fillRect(px + 9, py, 1, 6);
+    g.fillStyle = "#8a5a30"; g.fillRect(px + 10, py, 1, 1); // cork
+    const wine = step === 1 ? "#c98a2a" : "#7e2a3a"; // tart amber, then deep red
+    g.fillStyle = "#d8e4ea"; g.fillRect(px + 3, py + 3, 2, 3); // one glass
+    g.fillStyle = wine; g.fillRect(px + 3, py + 4, 2, 2);
+    if (step === 2) {
+      g.fillStyle = "#d8e4ea"; g.fillRect(px + 6, py + 3, 2, 3); // the second glass
+      g.fillStyle = wine; g.fillRect(px + 6, py + 4, 2, 2);
+    }
+  }
+  // the season's store, on the shelf below the top
+  if (sn === "fall") { // a second honey jar, the autumn store
+    g.fillStyle = "#d98a2a"; g.fillRect(px + 6, py + 10, 2, 2);
+    g.fillStyle = "#8a5a30"; g.fillRect(px + 6, py + 9, 2, 1);
+  } else if (sn === "spring") { // a small vase with a blossom sprig
+    g.fillStyle = "#7a9ab0"; g.fillRect(px + 11, py + 9, 2, 3);
+    g.fillStyle = sf.accent; g.fillRect(px + 11, py + 7, 2, 2);
+    g.fillStyle = sf.accentHi; g.fillRect(px + 11, py + 7, 1, 1);
+  } else if (sn === "summer") { // a shallow bowl of blueberries
+    g.fillStyle = "#8a5a33"; g.fillRect(px + 5, py + 10, 4, 2);
+    g.fillStyle = "#4a3a8e"; g.fillRect(px + 6, py + 9, 1, 1); g.fillRect(px + 8, py + 9, 1, 1);
+  } else if (sf.snow) { // a jar of preserves, frosted
+    g.fillStyle = "#a83a3a"; g.fillRect(px + 6, py + 10, 2, 2);
+    g.fillStyle = "#eef2f6"; g.fillRect(px + 6, py + 9, 2, 1);
+  }
 }
 
 // ---------------- game state ----------------
@@ -4192,9 +4349,32 @@ function drawWorld() {
     // tree tiles are taller: anchored to the tile's bottom, canopy over the tile above
     ctx.drawImage(timg, tx * TILE, ty * TILE - (th - TILE), TILE, th);
   }
-  // endgame field soil
+  // endgame field soil + dusk shadows (Pass 19): at dusk the low sun in
+  // the west stretches every bush's shadow east across its row — the
+  // same long-shadow language as the cutscene's why scene — and the
+  // barn throws its own long shadow east across its apron. The length
+  // is a pure function of the darkness, so it grows as dusk deepens
+  // and never jumps. Drawn here, under the bushes and the player.
+  // The shadow starts at the canopy's east edge, not the bush's
+  // centre — a shadow drawn from the centre hides under its own bush.
+  const duskField = G.endgame && skyPhase() === "dusk";
+  const duskLen = 40 + darkness() * 60;
   if (G.endgame) for (const b of G.endgame.bushes) {
     ctx.drawImage(tileCanvas32("T", b.x, b.y, 0), b.x * TILE, b.y * TILE, TILE, TILE);
+    if (duskField) {
+      const canopyR = b.stage > 0 ? (4.5 + b.stage * 1.3) * 3 : 6; // the leaf mass's east edge, world units
+      ctx.fillStyle = "rgba(30,45,25,0.18)";
+      ctx.beginPath(); ctx.ellipse(b.x * TILE + TILE / 2 + canopyR + duskLen / 2, b.y * TILE + TILE * 0.82, duskLen / 2, 4, 0, 0, 7); ctx.fill();
+    }
+  }
+  if (duskField) {
+    ctx.fillStyle = "rgba(30,45,25,0.14)"; // the barn's long shadow, east across its apron
+    ctx.beginPath(); ctx.ellipse((G.barnTile.x + 5) * TILE + duskLen, (G.barnTile.y + 3) * TILE + 40, duskLen + 20, 5, 0, 0, 7); ctx.fill();
+    const ft0 = G.endgame.fieldTiles && G.endgame.fieldTiles[0]; // the scarecrow's shadow, same stretch
+    if (G.endgame.scarecrowPlaced && ft0) {
+      ctx.fillStyle = "rgba(30,45,25,0.18)";
+      ctx.beginPath(); ctx.ellipse((ft0.x - 1) * TILE + TILE / 2 + 36, ft0.y * TILE + TILE * 0.85, 16, 4, 0, 0, 7); ctx.fill();
+    }
   }
   const vis = (wx, wy, m) => wx > camX - m && wx < camX + viewW + m && wy > camY - m && wy < camY + viewH + m;
   // forage brambles (prop art is authored at 16px-tile scale, drawn x3)
@@ -4253,6 +4433,17 @@ function drawWorld() {
         drawScarecrowProp(ctx, 0, 0); ctx.restore();
       } });
     }
+    // the field's tended boundary: corner posts + the front rail with
+    // its gate gap, y-sorted at the first row so the first-row bushes
+    // draw in front of it and the barn draws behind it
+    const fMinY = G.endgame.fieldTiles.reduce((m, t) => Math.min(m, t.y), 1e9);
+    ents.push({ y: fMinY * TILE, fn: () => { drawFieldEdge(ctx); } });
+    // the winemaking corner: a tasting table against the barn wall,
+    // east of the big door, on the solid spill-row tile
+    ents.push({ y: (G.barnTile.y + 4) * TILE, fn: () => {
+      ctx.save(); ctx.translate((G.barnTile.x + 4) * TILE, (G.barnTile.y + 3) * TILE); ctx.scale(3, 3);
+      drawTastingTable(ctx, 0, 0, seasonKey(), G.endgame.wineStep); ctx.restore();
+    } });
   }
   // wagon + Alvin (the cast-sheet Alvin, same art as the menu)
   ents.push({ y: G.ay + 3, fn: () => {
