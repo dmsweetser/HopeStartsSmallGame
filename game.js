@@ -1967,6 +1967,13 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     }
     g.fillStyle = ST.shade; // shade pooled at the canopy's hem
     g.beginPath(); g.ellipse(48, 100, 44, 10, 0, 0, 7); g.fill();
+    if (variant === 2) { // D-048 R1: a fallen log on the forest floor, left of the trunk — bark + cut-end rings
+      g.fillStyle = ST.trunk; g.fillRect(8, 128, 30, 7);
+      g.fillStyle = ST.trunkDark; g.fillRect(8, 131, 30, 2);
+      g.fillStyle = "#c9a06a"; g.fillRect(38, 128, 3, 7);
+      g.strokeStyle = "#8a6a44"; g.lineWidth = 1;
+      g.beginPath(); g.arc(39, 131, 2, 0, 7); g.stroke();
+    }
     if (season === "winter") snowGround(100, 144, 10);
   } else if (ch === "F") { // farmland: furrow bands, seasonal crop rows
     // Seasonal farmland (Pass 4): summer keeps the palette and
@@ -2084,6 +2091,7 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6 - rng() * 12, y - 8 - rng() * 6); g.stroke();
       R(x + 4 - rng() * 10, y - 12 - rng() * 6, 3, 3, "#8fce5e");
     }
+    if (variant === 1) daisy(14 + rng() * 60, 20 + rng() * 56); // D-048 R2: one pale wildflower in the scrub
   } else if (ch === "R") { // residential: striped lawn, hedges, driveways
     R(0, 0, TS, TS, base);
     for (let x = 0; x < TS; x += 24) if ((x / 24) % 2 === 0) R(x, 0, 24, TS, "#82dc66"); // mow stripes
@@ -2546,6 +2554,8 @@ function drawBramble(g, px, py, t, season) {
     bushBerry(g, px + 10, py + 7, "#c94a3a", "#e88a6a");
     bushBerry(g, px + 8, py + 11, "#c94a3a", "#e88a6a");
   }
+  g.fillStyle = "#8a8a80"; g.fillRect(px + 13, py + 14, 2, 2); // D-048 R11: a small pebble grounding the tangle
+  g.fillStyle = "#b8b8ae"; g.fillRect(px + 13, py + 14, 2, 1);
   g.restore();
 }
 function drawWildBush(g, px, py, t, season) {
@@ -2557,6 +2567,8 @@ function drawWildBush(g, px, py, t, season) {
   g.strokeStyle = "rgba(255,240,170," + pulse.toFixed(3) + ")";
   g.lineWidth = 1.5;
   g.beginPath(); g.arc(px + 8, py + 9, 7.5, 0, 7); g.stroke();
+  g.strokeStyle = "rgba(255,240,170," + (pulse * 0.45).toFixed(3) + ")"; // D-048 R9: a fainter outer ring
+  g.beginPath(); g.arc(px + 8, py + 9, 10, 0, 7); g.stroke();
   if (sb.snow) { // winter: bare canes with snow dusting, a few frozen berries
     bushCanes(g, px, py, sb.cane);
     bushSnow(g, px + 6, py + 2, 5);
@@ -2587,6 +2599,7 @@ function drawRescueBush(g, px, py, t, season) {
   const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
   g.fillStyle = "#8a5a33"; g.fillRect(px + 5, py + 10, 6, 5); // cracked pot
   g.fillStyle = "#6f4525"; g.fillRect(px + 5, py + 12, 6, 1);
+  g.fillStyle = "#b98a56"; g.fillRect(px + 5, py + 12, 1, 3); // D-048 R10: sunlit edge on the pot's visible face (the top rim hides under the leaves)
   if (sb.snow) { // winter: bare canes out of the pot, snow on the rim, frozen berries
     bushCanes(g, px, py, sb.cane, py + 11);
     bushSnow(g, px + 5, py + 10, 6);
@@ -2659,6 +2672,7 @@ function drawNovelPlant(g, n, t, season) {
     g.moveTo(11, 15); g.lineTo(11, 8);
     g.moveTo(13, 15); g.quadraticCurveTo(14, 10, 13, 7);
     g.stroke();
+    bushBlossom(g, 10, 4, "#f6f0fa", "#e8a0c0"); // D-048 R12: a tiny white flower on the tallest shoot
   } else { // vine
     g.strokeStyle = sb.leafDark; g.lineWidth = 1;
     g.beginPath(); g.moveTo(2, 13); g.quadraticCurveTo(8, 10, 14, 13); g.stroke();
@@ -2698,9 +2712,10 @@ function drawBird(g, b) {
   g.beginPath(); g.arc(px + 5, py - 9, 3, 0, 7); g.fill(); // head
   g.fillStyle = "#e8a83c"; // beak
   g.beginPath(); g.moveTo(px + 8, py - 9); g.lineTo(px + 11, py - 8); g.lineTo(px + 8, py - 7); g.closePath(); g.fill();
-  if (!flying) { // tail, pointing back along the ground
+  if (!flying) { // tail, pointing back along the ground — it flicks as the bird looks around (D-048 R13)
+    const flick = Math.sin(G.time / 300 + b.x * 1.7) * 1.5;
     g.fillStyle = "#4a3826";
-    g.beginPath(); g.moveTo(px - 5, py - 7); g.lineTo(px - 10, py - 4); g.lineTo(px - 5, py - 4); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(px - 5, py - 7); g.lineTo(px - 10, py - 4 + flick); g.lineTo(px - 5, py - 4); g.closePath(); g.fill();
   }
 }
 // A butterfly drifting over a meadow: its position wanders on slow
@@ -2714,6 +2729,9 @@ function drawButterfly(g, b) {
   g.fillStyle = b.hue;
   g.beginPath(); g.ellipse(px - w, py, w, 3, -0.5, 0, 7); g.fill();
   g.beginPath(); g.ellipse(px + w, py, w, 3, 0.5, 0, 7); g.fill();
+  g.fillStyle = "rgba(255,255,255,0.75)"; // D-048 R14: a pale spot on each wing, riding the flap
+  g.beginPath(); g.arc(px - w * 0.9, py - 1, 0.9, 0, 7); g.fill();
+  g.beginPath(); g.arc(px + w * 0.9, py - 1, 0.9, 0, 7); g.fill();
   g.fillStyle = "#282828"; g.fillRect(px - 0.5, py - 3, 1, 6); // body
 }
 // A fish in the water: it jumps on its own ~5s cycle (an arc out of
@@ -2726,6 +2744,9 @@ function drawFish(g, f) {
     g.strokeStyle = "rgba(240,248,255," + (0.8 * (1 - u)).toFixed(3) + ")";
     g.lineWidth = 1.5;
     g.beginPath(); g.ellipse(px, py, u * 14 + 3, (u * 14 + 3) * 0.35, 0, 0, 7); g.stroke();
+    const u2 = Math.max(0, (cyc - 0.6) / 1.2); // D-048 R15: a second, smaller ring trailing the first
+    g.strokeStyle = "rgba(240,248,255," + (0.5 * (1 - u2)).toFixed(3) + ")";
+    g.beginPath(); g.ellipse(px, py, u2 * 14 + 3, (u2 * 14 + 3) * 0.35, 0, 0, 7); g.stroke();
   }
   if (cyc < 0.8) {
     const u = cyc / 0.8;
@@ -2819,6 +2840,11 @@ function drawStandProp(g, px, py, season, lit) { // ~2.2 tiles wide; canopy top 
   g.fillRect(px - 1, py + 11, 34, 1);
   g.fillRect(px + 7, py + 6, 1, 5); g.fillRect(px + 15, py + 6, 1, 5); g.fillRect(px + 23, py + 6, 1, 5);
   g.fillStyle = "rgba(30,45,25,0.25)"; g.fillRect(px + 2, py + 13, 28, 2);
+  // D-048 R5: a small chalkboard leaning against the right post, with a chalk squiggle (never words)
+  g.fillStyle = "#2a2a26"; g.fillRect(px + 33, py + 7, 6, 8);
+  g.strokeStyle = "#f2ead8"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(px + 34, py + 12); g.quadraticCurveTo(px + 36, py + 9, px + 38, py + 12); g.stroke();
+  g.fillStyle = "#8a5a33"; g.fillRect(px + 33, py + 15, 6, 1);
   // seasonal stock on the counter
   if (seasonName === "spring") {
     standTray(g, px + 1, py + 3); // seedling tray on the left
@@ -2958,6 +2984,8 @@ function drawHouseProp(g, px, py, season, lit) { // 4 wide x 3 tall tiles; door 
   g.fillStyle = "#6f3520"; g.fillRect(px + 27, py + 14, 10, 34); // the door
   g.fillStyle = "#ffd97a"; g.fillRect(px + 34, py + 31, 2, 2); // knob
   g.fillStyle = "#b8a888"; g.fillRect(px + 25, py + 46, 14, 2); // doorstep stone
+  g.fillStyle = "#8a6a44"; g.fillRect(px + 27, py + 46, 10, 2); // D-048 R3: woven doormat on the step
+  g.fillStyle = "#b89a6a"; g.fillRect(px + 27, py + 46, 10, 1);
   litWindow(g, px + 10, py + 24, 7, 7, isLit, sh.litGlow);
   litWindow(g, px + 47, py + 24, 7, 7, isLit, sh.litGlow);
   windowBox(g, px + 9, py + 32, 9, sh);
@@ -2994,6 +3022,7 @@ function drawBarnProp(g, px, py, season, lit) { // 5 wide x ~3.4 tall tiles; big
   g.fillStyle = "#7e2a20"; g.fillRect(px + 31, py + 19, 18, 35); // the big door
   g.strokeStyle = "#f2ead8"; g.lineWidth = 2;
   g.beginPath(); g.moveTo(px + 31, py + 19); g.lineTo(px + 49, py + 54); g.moveTo(px + 49, py + 19); g.lineTo(px + 31, py + 54); g.stroke();
+  standLantern(g, px + 52, py + 30, isLit); // D-048 R4: a lantern beside the big door
   litWindow(g, px + 10, py + 24, 7, 7, isLit, sh.litGlow);
   litWindow(g, px + 63, py + 24, 7, 7, isLit, sh.litGlow);
   // lantern by the big door, glowing at dusk/night
@@ -3053,6 +3082,9 @@ function drawWorldHouseProp(g, px, bottomY, roofIdx, seed) {
   g.restore();
   g.strokeStyle = "#4a3626"; g.stroke();
   g.fillStyle = rc[1]; g.fillRect(px + 10, bottomY - 83, 76, 4); // ridge
+  // D-048 R7: a small round attic window on the roof slope
+  g.fillStyle = "#2a2018"; g.beginPath(); g.arc(px + 48, bottomY - 64, 4, 0, 7); g.fill();
+  g.fillStyle = "#f2ead8"; g.fillRect(px + 47, bottomY - 64, 2, 1); g.fillRect(px + 48, bottomY - 65, 1, 3);
   // chimney on the ridge, smoke by season (seed-gated in spring/fall)
   g.fillStyle = "#8a4a3a"; g.fillRect(px + 68, bottomY - 90, 7, 9);
   g.fillStyle = "#6f3520"; g.fillRect(px + 67, bottomY - 91, 9, 2);
@@ -3115,6 +3147,9 @@ function drawCommercialProp(g, px, bottomY, shopIdx) {
   // big shop windows flanking a central door
   litWindow(g, px + 12, bottomY - 28, 16, 14, isLit, sh.snow ? "#cfe0ea" : "#ffd97a");
   litWindow(g, px + 68, bottomY - 28, 16, 14, isLit, sh.snow ? "#cfe0ea" : "#ffd97a");
+  g.fillStyle = "#6f4525"; g.fillRect(px + 12, bottomY - 12, 16, 4); // D-048 R6: planter box under the left window
+  g.fillStyle = "#3e7d33"; g.fillRect(px + 13, bottomY - 14, 14, 2);
+  g.fillStyle = "#b03a2e"; g.fillRect(px + 15, bottomY - 15, 2, 2); g.fillRect(px + 21, bottomY - 15, 2, 2); g.fillRect(px + 25, bottomY - 14, 2, 2);
   g.fillStyle = fc.trim; g.fillRect(px + 41, bottomY - 28, 14, 28); // door
   g.fillStyle = "#ffd97a"; g.fillRect(px + 51, bottomY - 14, 2, 2); // knob
   g.fillStyle = "#dcba7e"; g.fillRect(px + 38, bottomY - 2, 20, 2); // step
@@ -3244,6 +3279,11 @@ function drawWagon(g, px, py, count, season, dist, dir) {
   const ang = d / 7.5;
   wagonWheel(g, px - 4, py + 11, ang);
   wagonWheel(g, px + 5, py + 11, ang);
+  // D-048 R16: a small lantern hung off the bed's end — dark frame by day, warm glow at dusk
+  const wLit = darkness() > 0.15;
+  if (wLit) { g.fillStyle = "rgba(255,190,80,0.30)"; g.fillRect(px + 7, py + 5, 8, 9); }
+  g.fillStyle = "#3a2a1a"; g.fillRect(px + 9, py + 7, 3, 1); g.fillRect(px + 9, py + 11, 3, 1); g.fillRect(px + 9, py + 7, 1, 5); g.fillRect(px + 11, py + 7, 1, 5);
+  g.fillStyle = wLit ? "#ffd97a" : "#c9b083"; g.fillRect(px + 10, py + 8, 1, 3);
   // the rescued bushes, same positions as before, swaying gently with
   // the wagon's wobble (a pure function of the distance walked)
   const n = Math.min(count, 6);
@@ -3397,6 +3437,13 @@ function drawFieldEdge(g, season) {
   }
   post(gapC - gapW / 2, y0 + 8, true); // gate posts, flanking the gap
   post(gapC + gapW / 2, y0 + 8, true);
+  if (darkness() > 0.15) { // D-048 R8: warm lanterns on the gate posts at night
+    for (const gx of [gapC - gapW / 2, gapC + gapW / 2]) {
+      g.fillStyle = "rgba(255,190,80,0.30)"; g.fillRect(gx - 5, y0 - 12, 10, 12);
+      g.fillStyle = "#ffd97a"; g.fillRect(gx - 1, y0 - 8, 2, 3);
+      g.fillStyle = "#3a2a1a"; g.fillRect(gx - 2, y0 - 9, 4, 1); g.fillRect(gx - 2, y0 - 5, 4, 1);
+    }
+  }
   if (sf.snow) { // snow resting on the top bar
     g.fillStyle = "#eef2f6";
     for (let x = x0; x < x1; x += 2) if (!inGap(x)) g.fillRect(x, y0 - 1, 2, 1);
@@ -4659,12 +4706,13 @@ function drawMap() {
       if (s.done) { ctx.fillStyle = "#7a5fd0"; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill(); }
       else { ctx.strokeStyle = "#7a5fd0"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.stroke(); }
     }
-    // you are here (blinking)
-    if (((G.time / 450) | 0) % 2 === 0) {
+    // you are here — the ring pulses gently instead of blinking on and off (D-048 R32)
+    {
       const pt = playerTile();
       const x = MX(pt.x), y = MY(pt.y);
+      const pr = 5 + Math.sin(G.time / 300) * 1.5;
       ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, pr, 0, 7); ctx.stroke();
       ctx.fillStyle = "#4a3a8e";
       ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
       drawText(TEXT.map.you, clamp(x, 24, VW - 24), y - 15, 10, "#ffffff", "center");
@@ -4961,6 +5009,10 @@ function updateThief(t, dt) {
       if (moveThiefToward(t, hx, hy, dt, 0)) {
         t.px = hx; t.py = hy; t.state = "watch"; t.face = t.homeFace;
       }
+    }
+    if (t.state === "watch") { // D-048 R17: a watching thief scans the road — his facing drifts to its mirror and back on a slow cycle
+      t.face = Math.sin(G.time / 2600 + t.x * 1.3) > 0 ? t.homeFace
+        : (t.homeFace === "left" ? "right" : t.homeFace === "right" ? "left" : t.homeFace);
     }
     return;
   }
@@ -5518,15 +5570,17 @@ function drawSkyLayer(tg, sk, phase, dark, camX, camY, viewW, viewH, S) {
     tg.beginPath(); tg.arc(sx, sy - 6 * RES, 13 * RES, 0, 7); tg.fill();
     tg.globalAlpha = 1;
   }
-  // stars — seeded positions, steady per star (no twinkle); they
-  // fade in with the dark and are sharpest in winter
+  // stars — seeded positions; about a third of them twinkle
+  // (D-048 R44), the rest stay steady. They fade in with the dark
+  // and are sharpest in winter
   if (dark > 0.10) {
     const starA = (dark / 0.42) * (sk.starA || 1);
     tg.fillStyle = sk.star;
     for (let i = 0; i < 46; i++) {
       const sx = (hash2(i, 11) % 1000) / 1000 * W, sy = (hash2(i, 23) % 1000) / 1000 * H * 0.85;
       const big = (hash2(i, 37) % 100) < 20;
-      tg.globalAlpha = Math.min(1, 0.25 + 0.55 * starA * (0.6 + 0.4 * ((hash2(i, 41) % 100) / 100))).toFixed(3);
+      const twA = (hash2(i, 43) % 100) < 35 ? 0.75 + 0.25 * Math.sin(G.time / 420 + i * 1.7) : 1;
+      tg.globalAlpha = Math.min(1, (0.25 + 0.55 * starA * (0.6 + 0.4 * ((hash2(i, 41) % 100) / 100))) * twA).toFixed(3);
       tg.fillRect(sx, sy, big ? 2.2 * RES : 1.2 * RES, big ? 2.2 * RES : 1.2 * RES);
     }
     tg.globalAlpha = 1;
@@ -5590,6 +5644,17 @@ function drawDayClouds(tg, sk) {
     tg.beginPath();
     tg.ellipse(cx, cy, 34 * RES, 9 * RES, 0, 0, 7);
     tg.ellipse(cx + 20 * RES, cy + 4 * RES, 20 * RES, 8 * RES, 0, 0, 7);
+    tg.fill();
+  }
+  // D-048 R45: a second, higher layer — smaller, fainter, faster,
+  // so the sky has depth instead of one flat band of cloud
+  for (let i = 0; i < 2; i++) {
+    const cx = ((i * 397 + G.time * 0.011) % (W + 200)) - 100;
+    const cy = H * (0.02 + i * 0.04);
+    tg.globalAlpha = 0.07;
+    tg.beginPath();
+    tg.ellipse(cx, cy, 22 * RES, 6 * RES, 0, 0, 7);
+    tg.ellipse(cx + 13 * RES, cy + 3 * RES, 13 * RES, 5 * RES, 0, 0, 7);
     tg.fill();
   }
   tg.globalAlpha = 1;
@@ -5669,6 +5734,20 @@ function drawWeather(tg, dark, camX, camY, viewW, viewH, S) {
       tg.globalAlpha = ((1 - ph) * 0.45).toFixed(3);
       tg.strokeStyle = "#cfe0f0"; tg.lineWidth = 1 * RES;
       tg.beginPath(); tg.ellipse(cx, cy, ph * 9 * RES, ph * 4 * RES, 0, 0, 7); tg.stroke();
+    }
+    tg.globalAlpha = 1;
+    // D-048 R43: faint splashes on the land too — a few small rings
+    // where drops hit grass and path, so the rain reads on the ground
+    // as well as on the water (fewer, fainter, and smaller than the
+    // water rings, so the ground never looks busy)
+    for (let i = 0; i < 8; i++) {
+      const seed = (hash2(i, 53) % 1000) / 1000;
+      const px = (hash2(i, 59) % 1000) / 1000 * W;
+      const py = (hash2(i, 61) % 1000) / 1000 * H;
+      const ph = ((G.time / 900 + seed) % 1);
+      tg.globalAlpha = ((1 - ph) * 0.22).toFixed(3);
+      tg.strokeStyle = "#d8e2ec"; tg.lineWidth = 1 * RES;
+      tg.beginPath(); tg.ellipse(px, py, ph * 6 * RES, ph * 2.5 * RES, 0, 0, 7); tg.stroke();
     }
     tg.globalAlpha = 1;
   }
@@ -5913,6 +5992,9 @@ function drawWorld() {
     const wStep = STEP_LEN;
     const wob = 0.04 * Math.sin(Math.PI * G.alvinDist / wStep);
     const wobY = 0.5 - 0.5 * Math.cos(2 * Math.PI * G.alvinDist / wStep); // one dip per step, like the bob
+    // D-048 R18: the wagon's ground shadow — in world space, so the wobble never tilts it
+    ctx.fillStyle = "rgba(30,45,25,0.25)";
+    ctx.beginPath(); ctx.ellipse(wFacing.x, wFacing.y - 20 + wobY + 39, (wFacing.dir === "up" || wFacing.dir === "down") ? 18 : 27, 6, 0, 0, 7); ctx.fill();
     ctx.save(); ctx.translate(wFacing.x, wFacing.y - 20 + wobY); ctx.scale(3, 3);
     ctx.translate(0, 7); ctx.rotate(wob); ctx.translate(0, -7); // pivot at the wheelbase
     drawWagon(ctx, 0, 0, rescuedCount(), seasonKey(), G.alvinDist, wFacing.dir); ctx.restore();
@@ -6087,6 +6169,10 @@ function drawHpBar(x, y, w, frac) {
   ctx.fillStyle = "#e8e0c8"; ctx.fillRect(x, y, w, 8);
   ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   if (frac > 0) ctx.fillRect(x, y, Math.max(1, w * frac), 8);
+  if (frac > 0) { // D-048 R35: a 1px highlight along the top of the filled portion
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.fillRect(x, y, Math.max(1, w * frac), 2);
+  }
 }
 function drawText(text, x, y, size, color, align, heavy) {
   ctx.font = "bold " + (size || 11) + "px 'Courier New', monospace";
@@ -6158,6 +6244,7 @@ function drawHUD() {
   w = Math.min(w, VW - 12);
   drawLightPanel(VW / 2 - w / 2, 48, w, 18);
   drawText(obj, VW / 2, 52, osize, INK, "center");
+  ctx.fillStyle = "#c98a2a"; ctx.fillRect(VW / 2 - w / 2 + 6, 67, w - 12, 1); // D-048 R29: gold underline under the objective
   // day / clock (top-right) — the size steps down for 3-digit days
   // so "Day 123 23:59" still fits its panel (D-007)
   const hh = String(Math.floor(G.clockMin / 60)).padStart(2, "0");
@@ -6169,8 +6256,24 @@ function drawHUD() {
     dsize -= 1;
     ctx.font = "bold " + dsize + "px 'Courier New', monospace";
   }
-  drawPanel(VW - 84, 6, 78, 18);
-  drawText(dayStr, VW - 45, 10, dsize, "#cdbf9f", "center");
+  // D-048 R28: a sun by day, a crescent by night, at the day chip's left edge
+  const phase = skyPhase();
+  drawPanel(VW - 100, 6, 94, 18);
+  if (phase === "night") {
+    ctx.fillStyle = "#f2ead8"; ctx.beginPath(); ctx.arc(VW - 91, 15, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = hudSeason().chip; ctx.beginPath(); ctx.arc(VW - 89, 14, 3.5, 0, 7); ctx.fill();
+  } else {
+    ctx.fillStyle = "#ffd97a"; ctx.beginPath(); ctx.arc(VW - 91, 15, 4, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#ffd97a"; ctx.lineWidth = 1;
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2 + Math.PI / 4;
+      ctx.beginPath();
+      ctx.moveTo(VW - 91 + Math.cos(a) * 5.5, 15 + Math.sin(a) * 5.5);
+      ctx.lineTo(VW - 91 + Math.cos(a) * 7, 15 + Math.sin(a) * 7);
+      ctx.stroke();
+    }
+  }
+  drawText(dayStr, VW - 43, 10, dsize, "#cdbf9f", "center");
   // area toast — below the objective row now, so the two never stack (D-007)
   if (G.time < G.areaToastT && G.areaKey) {
     ctx.font = "bold 22px Georgia, serif";
@@ -6180,6 +6283,8 @@ function drawHUD() {
     const tw = Math.min(ctx.measureText(name).width + 28, VW - 12);
     ctx.fillRect(VW / 2 - tw / 2, 70, tw, 34);
     ctx.fillStyle = "#f2ead8"; ctx.fillText(name, VW / 2, 76);
+    // D-048 R50: a gold rule under the area name, inside the band
+    ctx.fillStyle = "#c98a2a"; ctx.fillRect(VW / 2 - tw / 2 + 12, 100, tw - 24, 1);
   }
   // toast (anchored to the real bottom edge) — the size steps down,
   // and a toast that still won't fit wraps to two lines in a taller
@@ -6195,12 +6300,14 @@ function drawHUD() {
     }
     if (tw <= VW - 12) {
       drawPanel(VW / 2 - tw / 2, VH - 38, tw, 20);
+      ctx.fillStyle = "#c98a2a"; ctx.fillRect(VW / 2 - tw / 2, VH - 38, tw, 2); // D-048 R48: gold top border on the toast
       drawText(G.toast.text, VW / 2, VH - 33, tsize, "#ffd97a", "center");
     } else {
       const mc = Math.max(10, Math.floor((VW - 12 - 20) / (tsize * 0.6)));
       const tlines = wrapText(G.toast.text, mc).slice(0, 2);
       const w2 = Math.min(VW - 12, Math.max(...tlines.map(l => l.length)) * tsize * 0.6 + 20);
       drawPanel(VW / 2 - w2 / 2, VH - 52, w2, 34);
+      ctx.fillStyle = "#c98a2a"; ctx.fillRect(VW / 2 - w2 / 2, VH - 52, w2, 2); // D-048 R48: gold top border on the toast
       tlines.forEach((ln, i) => drawText(ln, VW / 2, VH - 47 + i * 13, tsize, "#ffd97a", "center"));
     }
   }
@@ -6210,6 +6317,7 @@ function drawDialogue() {
   const w = Math.min(VW - 16, 620), h = 66;
   const bx = (VW - w) / 2, by = VH - h - 10; // real bottom edge, centered
   drawBox(bx, by, w, h, true); // dialogue box: sprig in the corner (Pass 15)
+  ctx.fillStyle = "#c98a2a"; ctx.fillRect(bx + 12, by + 8, w - 24, 1); // D-048 R30: gold rule inside the top edge
   const line = d.lines[d.i];
   const maxChars = dialogueWrapChars();
   const pages = textPages(line, maxChars);
@@ -6324,6 +6432,12 @@ function drawTitleScene() {
     ctx.ellipse(cx, cy, 30, 9, 0, 0, 7);
     ctx.ellipse(cx + 20, cy + 4, 20, 8, 0, 0, 7);
     ctx.fill();
+  }
+  // D-048 R23: two tiny birds crossing the dawn sky, riding the same drift as the clouds
+  ctx.strokeStyle = "rgba(60,50,40,0.7)"; ctx.lineWidth = 1.5;
+  for (let k = 0; k < 2; k++) {
+    const bxx = v.x0 + ((k * 260 + G.time * 8) % Math.max(1, v.x1 - v.x0 + 120)) - 60, byy = 34 + k * 22;
+    ctx.beginPath(); ctx.moveTo(bxx - 4, byy); ctx.quadraticCurveTo(bxx, byy - 3, bxx + 4, byy); ctx.stroke();
   }
   // seasonal scatter on the open lawn (Pass 16): fallen leaves in
   // fall, snow patches in winter, petals in spring; summer stays
@@ -6444,6 +6558,7 @@ function drawTitle() {
   ctx.font = "italic bold 13px Georgia, serif"; ctx.fillStyle = "#f2ead8";
   ctx.fillText(TEXT.title.sub, 240, 56);
   drawBerryCluster(ctx, 240, 70, 0.9, null, true);
+  ctx.fillStyle = "#ffd97a"; ctx.fillRect(205, 80, 70, 1); // D-048 R21: gold rule under the subtitle
   const items = [TEXT.title.newGame];
   if (G.hasSave) items.push(TEXT.title.continueGame);
   items.push(TEXT.title.controls);
@@ -6457,7 +6572,14 @@ function drawTitle() {
   });
   if (!G.worldReady && !G.loadError) drawText(TEXT.title.growing, 240, 296, 11, "#cdbf9f", "center");
   if (G.loadError) drawText(TEXT.misc.noWorld, 240, 296, 11, "#e88", "center");
-  if (G.worldReady) drawText(TEXT.title.inspired, 240, 296, 11, "#cdbf9f", "center");
+  if (G.worldReady) {
+    // D-048 R22: a soft dark strip behind the line, so it never sits on the diorama bushes
+    ctx.font = "bold 11px 'Courier New', monospace";
+    const iw = ctx.measureText(TEXT.title.inspired).width;
+    ctx.fillStyle = "rgba(10,18,8,0.45)";
+    ctx.fillRect(240 - iw / 2 - 8, 293, iw + 16, 17);
+    drawText(TEXT.title.inspired, 240, 296, 11, "#cdbf9f", "center");
+  }
 }
 // Select-portrait height for a lead: its in-game height (every lead
 // draws at width 45 in play), scaled together so the tallest lead
@@ -6506,12 +6628,17 @@ function drawSelect() {
   for (let ty = Math.floor(v.y0 / 16); ty <= Math.floor(v.y1 / 16); ty++)
     for (let tx = Math.floor(v.x0 / 16); tx <= Math.floor(v.x1 / 16); tx++)
       ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
+  // D-048 R25: a soft vignette over the grass backdrop, so the eye stays on the box
+  const svg = ctx.createRadialGradient(240, 160, 120, 240, 160, 340);
+  svg.addColorStop(0, "rgba(8,12,8,0)"); svg.addColorStop(1, "rgba(8,12,8,0.22)");
+  ctx.fillStyle = svg; ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
   // the box narrows to the visible safe zone when the stage is zoomed
   const bw = Math.min(420, (v.x1 - v.x0) - 16), bx = 240 - bw / 2;
   drawBox(bx, 14, bw, 292);
   const list = selectList();
   const n = list.length;
   drawText((G.selectMode || "journey") === "run" ? TEXT.select.runHeading : TEXT.select.heading, 240, 24, 16, ACCENT, "center");
+  ctx.fillStyle = "#c98a2a"; ctx.fillRect(200, 44, 80, 1); // D-048 R26: gold rule under the heading
   // two rows (4 + 3) so every portrait stays inside the safe zone;
   // the row width is the row's own count, so a short row centres
   list.forEach((e, i) => {
@@ -6528,6 +6655,9 @@ function drawSelect() {
     ctx.strokeStyle = boxSeason().rule; ctx.globalAlpha = 0.7; ctx.lineWidth = 1;
     ctx.strokeRect(x - nw / 2, y - 5, nw, 74); ctx.globalAlpha = 1;
     if (i === G.selIdx) {
+      // D-048 R24: a soft gold halo behind the selected cell
+      ctx.fillStyle = "rgba(255,217,122,0.18)";
+      ctx.fillRect(x - nw / 2 - 4, y - 9, nw + 8, 82);
       // the box fits the lead's name: "Jeremiah" used to stick out
       // past the sides and the bottom edge struck through it (D-007)
       ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - nw / 2, y - 5, nw, 74);
@@ -6540,6 +6670,9 @@ function drawSelect() {
       // the portrait IS the in-game character: the walk sheet's
       // down-facing stand frame (cast PNG only while it loads), at
       // true relative size and sharing the y+52 baseline
+      // D-048 R19: a soft ground shadow under the portrait's feet, so the cell reads as a floor
+      ctx.fillStyle = "rgba(30,45,25,0.22)";
+      ctx.beginPath(); ctx.ellipse(x, y + 52, 20, 2.5, 0, 0, 7); ctx.fill();
       const ph = selectPortraitH(e.key, list);
       if (!drawWalkPortrait(ctx, e.key, x, y + 52 - ph, ph)) {
         if (e.type === "lead") {
@@ -6875,9 +7008,14 @@ function drawBattleFlash() {
   // white-out that cuts straight to the battle screen. Drawn in
   // screen space over the frozen world.
   const T = 0.66, t = T - Math.max(0, G.battleFx);
-  let col;
-  if (t > 0.54) col = "#ffffff"; // final white-out
-  else col = (Math.floor(t / 0.09) % 2 === 0) ? "#ffffff" : "#000000";
+  if (t > 0.54) { // D-048 R36: the final white-out blooms from the centre instead of slamming full-screen
+    const u = (t - 0.54) / 0.12; // 0..1 over the last 0.12s
+    const rg = ctx.createRadialGradient(VW / 2, VH / 2, 10, VW / 2, VH / 2, Math.max(10, 420 * u));
+    rg.addColorStop(0, "rgba(255,255,255,1)"); rg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, VW, VH);
+    return;
+  }
+  const col = (Math.floor(t / 0.09) % 2 === 0) ? "#ffffff" : "#000000";
   ctx.fillStyle = col;
   ctx.fillRect(0, 0, VW, VH);
 }
@@ -6988,6 +7126,12 @@ function drawBattleBg(B) {
       }
     }
   }
+  // D-048 R33: distant hills behind the treeline — two soft layered silhouettes in the sky band,
+  // kept clear of the dawn/dusk sun spots (x 40 and x 440)
+  ctx.fillStyle = "rgba(122,154,106,0.55)";
+  ctx.beginPath(); ctx.arc(150, 136, 48, 0, 7); ctx.arc(330, 134, 56, 0, 7); ctx.fill();
+  ctx.fillStyle = "rgba(90,138,82,0.6)";
+  ctx.beginPath(); ctx.arc(240, 138, 64, 0, 7); ctx.fill();
   // the nearest landmark, faint behind the fighters
   const lm = battleLandmark(pt);
   if (lm) {
@@ -7090,6 +7234,16 @@ function drawBattleBg(B) {
     }
     ctx.globalAlpha = 1;
   }
+  // D-048 R34: grass tufts along the ground patch's bottom edge (the foreground, above the message box)
+  ctx.strokeStyle = "#3e7d33"; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 6; i++) {
+    const tx = 16 + i * 76 + ((hash2(i, 149) % 20) - 10);
+    const sway = Math.sin(G.time / 700 + i * 1.3) * 1.5;
+    ctx.beginPath();
+    ctx.moveTo(tx, 244); ctx.quadraticCurveTo(tx + sway, 236, tx + sway * 2, 232);
+    ctx.moveTo(tx + 4, 244); ctx.quadraticCurveTo(tx + 4 + sway, 238, tx + 4 + sway * 2, 235);
+    ctx.stroke();
+  }
   return { waterRow0: !!riverTile };
 }
 function drawBattle() {
@@ -7156,6 +7310,7 @@ function drawBattle() {
   drawBox(10, 10, 208, 48);
   drawText(B.def.name, 22, 17, 14, B.boss ? SELTXT : INK, undefined, true); // D-022: 12 -> 14 (longest name "Berry-Thief Bird" is 134px at 14, Lv starts at 167)
   drawText("Lv " + B.foeLv, 206, 17, 13, INK, "right", true);
+  ctx.fillStyle = "#c98a2a"; ctx.fillRect(22, 32, 184, 1); // D-048 R41: gold rule under the foe name row
   drawText("HP", 22, 35, 11, "#e8a020", undefined, true);
   drawHpBar(42, 35, 164, B.foeHp / B.foeMax);
   // Alvin info plate (bottom-right): name, Lv, HP bar + numeric HP
@@ -7282,6 +7437,12 @@ function drawShop() {
   const bx = (VW - w) / 2, by = (VH - h) / 2; // centered panel, capped to the screen
   drawBox(bx, by, w, h);
   drawText(S.isBarn ? TEXT.shop.barnShop : TEXT.shop.heading, bx + 16, by + 10, 15, ACCENT);
+  // D-048 R31: a small drawn berry before the berry count (measured, so a 5-digit count never touches it)
+  ctx.font = "bold 12px 'Courier New', monospace";
+  const bcw = ctx.measureText(G.berries + " " + TEXT.shop.berries).width;
+  const bcx = bx + w - 16 - bcw - 10;
+  ctx.fillStyle = "#4a3f9e"; ctx.beginPath(); ctx.arc(bcx, by + 16, 4, 0, 7); ctx.fill();
+  ctx.fillStyle = "#a99be0"; ctx.beginPath(); ctx.arc(bcx - 1.5, by + 15, 1.5, 0, 7); ctx.fill();
   drawText(G.berries + " " + TEXT.shop.berries, bx + w - 16, by + 12, 12, ACCENT, "right");
   if (!S.isBarn) {
     ctx.font = "bold 10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = DIMTXT;
@@ -7679,6 +7840,12 @@ function drawIntroDrive(I, parked) {
   ctx.fillStyle = "#4c8a3a"; ctx.fillRect(v.x0, 152, v.x1 - v.x0, 96); // vineyard ground
   drawVineBand(178, 0.55, scroll * 26);
   drawVineBand(216, 0.95, scroll * 58);
+  // D-048 R37: grass fringe along the road's top edge, where the road meets the vineyard ground
+  ctx.fillStyle = "#4c8a3a";
+  for (let x = v.x0; x < v.x1; x += 9) {
+    const bh = 3 + (hash2(x, 31) % 4);
+    ctx.fillRect(x, 248 - bh, 2, bh);
+  }
   ctx.fillStyle = "#c8ab7c"; ctx.fillRect(v.x0, 248, v.x1 - v.x0, v.y1 - 248); // the road
   ctx.fillStyle = "#e8d9ae";
   const dashOff = parked ? 0 : (t * 58) % 46;
@@ -7740,6 +7907,9 @@ function drawIntroWhy(I) {
   ctx.beginPath(); ctx.arc(252, 152, 8, 0, 7); ctx.fill();
   const bx = 300, by = 100; // bubble centre (D-032: shifted left and
   // narrowed from 316/108 so the whole bubble fits the zoomed view)
+  // D-048 R42: a soft shadow under the big thought bubble, so it floats over the yard
+  ctx.fillStyle = "rgba(30,45,25,0.15)";
+  ctx.beginPath(); ctx.ellipse(bx + 6, by + 66, 80, 8, 0, 0, 7); ctx.fill();
   ctx.fillStyle = "rgba(248,248,240,0.94)";
   ctx.beginPath(); ctx.ellipse(bx, by, 96, 62, 0, 0, 7); ctx.fill();
   const line = I.line;
@@ -7912,6 +8082,10 @@ function drawIntroSeeds(I, sprouted) {
     // the dining table and chairs, at person scale, mid-room
     ctx.fillStyle = "#6f4a26"; ctx.fillRect(265, 244, 30, 3);
     ctx.fillRect(268, 247, 2, 5); ctx.fillRect(290, 247, 2, 5);
+    // D-048 R38: a small vase of blueberry sprigs on the dining table
+    ctx.fillStyle = "#7a9ab0"; ctx.fillRect(278, 238, 4, 6);
+    ctx.fillStyle = "#3e7d33"; ctx.fillRect(279, 234, 1, 4); ctx.fillRect(281, 235, 1, 3);
+    ctx.fillStyle = "#4a3a8e"; ctx.fillRect(278, 232, 2, 2); ctx.fillRect(281, 234, 2, 2);
     ctx.fillStyle = "#4a3220";
     ctx.fillRect(252, 242, 2, 10); ctx.fillRect(252, 246, 8, 2); // chair, left
     ctx.fillRect(308, 242, 2, 10); ctx.fillRect(302, 246, 8, 2); // chair, right
@@ -7991,6 +8165,11 @@ function introWalkTo(key, x0, y0, x1, y1, t, t0, t1, wpx) {
 function drawIntroScatter(I) {
   const t = I.t;
   drawIntroYard();
+  // D-048 R39: long evening shadows under the family, Alvin, and the wagon — the why scene has them, the scatter did not
+  ctx.fillStyle = "rgba(30,45,25,0.20)";
+  for (const [sx, sy, rx] of [[256, 248, 20], [292, 260, 22], [228, 266, 16], [210, 258, 14], [368, 268, 20], [340, 270, 24]]) {
+    ctx.beginPath(); ctx.ellipse(sx + 14, sy, rx, 3.5, 0, 0, 7); ctx.fill();
+  }
   // the family, watching it happen
   drawWalkChar(ctx, "constance", 256, 246, 22, "right", false, 0, "fall");
   drawWalkChar(ctx, "frank", 292, 258, 22, "right", false, 0, "fall");
@@ -8012,6 +8191,8 @@ function drawIntroScatter(I) {
   const gim = IMG.foes.goose;
   if (gim && gim.complete && gim.naturalWidth > 0) {
     const gw = 42, gh = gw * gim.naturalHeight / gim.naturalWidth;
+    ctx.fillStyle = "rgba(30,45,25,0.28)"; // D-048 R20: the goose's own ground shadow
+    ctx.beginPath(); ctx.ellipse(gooseX, 252, 18, 3, 0, 0, 7); ctx.fill();
     ctx.drawImage(gim, gooseX - gw / 2, 250 - gh, gw, gh);
   } else {
     ctx.fillStyle = "#f2f2ee";
@@ -8065,6 +8246,17 @@ function drawIntroMap(t) {
     ctx.fillStyle = "#2f7d33"; ctx.fillRect(ox, oy, fit.w, fit.h);
     ctx.fillStyle = "#2b83f0"; ctx.fillRect(ox + fit.w * 0.24, oy, fit.w * 0.05, fit.h);
   }
+  // D-048 R40: a small compass rose in the map's top-right corner (N up the valley).
+  // It sits at the top-right corner of the map AS VISIBLE: at phone size the
+  // stage is cropped left and right (menuZoom), so the map's own corner can
+  // fall off-screen — clamp to the visible stage rect instead.
+  const crx = Math.min(ox + fit.w, v.x1) - 18, cry = oy + 16;
+  ctx.fillStyle = "#ffd97a";
+  ctx.beginPath(); ctx.moveTo(crx, cry - 8); ctx.lineTo(crx + 3, cry + 4); ctx.lineTo(crx - 3, cry + 4); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#f2ead8";
+  ctx.beginPath(); ctx.moveTo(crx, cry + 8); ctx.lineTo(crx + 3, cry - 4); ctx.lineTo(crx - 3, cry - 4); ctx.closePath(); ctx.fill();
+  ctx.font = "bold 8px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  ctx.fillStyle = "#ffd97a"; ctx.fillText("N", crx, cry - 14);
   const MX = tx => ox + tx * fit.s, MY = ty => oy + ty * fit.s;
   const org = G.startTile ? { x: MX(G.startTile.x), y: MY(G.startTile.y) } : { x: ox + fit.w * 0.85, y: oy + fit.h * 0.45 };
   // home pulses at the start; sparkles arc out and land everywhere
@@ -8169,8 +8361,9 @@ function drawIntro() {
 function drawPause() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
   const [bx, by, bw, bh] = clampBox((VW - 180) / 2, (VH - 236) / 2, 180, 236);
-  drawBox(bx, by, bw, bh);
+  drawBox(bx, by, bw, bh, true); // D-048 R27: sprig + seasonal rule under the heading
   drawText(TEXT.pause.heading, VW / 2, by + 10, 14, ACCENT, "center");
+  ctx.fillStyle = boxSeason().rule; ctx.fillRect(bx + 18, by + 28, bw - 36, 2);
   const opts = [TEXT.pause.resume, TEXT.pause.bag, TEXT.pause.map, TEXT.pause.register, TEXT.pause.journal, TEXT.pause.controls, TEXT.pause.saveQuit];
   opts.forEach((o, i) => {
     const y = by + 40 + i * 26;
@@ -8227,7 +8420,10 @@ function drawBag() {
       wrapText(TEXT.items[selKey].desc, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, descY + i * 12, 10, DIMTXT));
       if (!BAG_HEAL[selKey]) {
         const note = BAG_BATTLE_ONLY[selKey] ? TEXT.bag.battleOnly : TEXT.bag.notUsable;
-        drawText(note, bx + 18, descY + 26, 10, SELTXT);
+        // D-048 R47: the note used to be drawn unwrapped and clipped
+        // at the box's right edge at phone width — wrap it like the
+        // description above it
+        wrapText(note, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, descY + 26 + i * 12, 10, SELTXT));
       }
     }
   }
@@ -8258,6 +8454,14 @@ function drawRegister() {
   TEXT.plants.forEach((p, i) => {
     const y = by + 44 + i * 14;
     const got = !!G.rescues[p.name];
+    if (got) { // D-048 R49: a gold sparkle before a rescued name
+      const sx = bx + 10, sy = y + 5;
+      ctx.fillStyle = "#c98a2a";
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 4); ctx.lineTo(sx + 1.2, sy - 1.2); ctx.lineTo(sx + 4, sy); ctx.lineTo(sx + 1.2, sy + 1.2);
+      ctx.lineTo(sx, sy + 4); ctx.lineTo(sx - 1.2, sy + 1.2); ctx.lineTo(sx - 4, sy); ctx.lineTo(sx - 1.2, sy - 1.2);
+      ctx.closePath(); ctx.fill();
+    }
     drawText(p.name, bx + 18, y, 11, got ? ACCENT : INK);
     // the variety column pulls left when the box narrows (D-007):
     // at the phone width the 25-char status started inside the
@@ -8320,6 +8524,13 @@ function drawJournal() {
   rows.forEach((r, i) => {
     const y = by + 58 + i * 13;
     drawText(r.name + " — " + (r.found ? r.note : TEXT.journal.notYet), bx + 18, y, 10, r.found ? INK : DIMTXT);
+    if (r.found) { // D-048 R46: a small leaf tick at the right edge of a found row
+      const lx = bx + bw - 26, ly = y + 5;
+      ctx.fillStyle = "#3e8e3e";
+      ctx.beginPath(); ctx.ellipse(lx, ly, 4, 2.5, -0.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#2f6e2f"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(lx - 3, ly + 1); ctx.lineTo(lx + 4, ly - 1); ctx.stroke();
+    }
   });
   drawText(TEXT.journal.hint, VW / 2, by + bh - 16, 10, DIMTXT, "center");
 }
