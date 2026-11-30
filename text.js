@@ -378,12 +378,30 @@ foes: {
   frost: { name: "Late Frost", temper: 0.35,
     intro: "The cold itself gathers, riming the grass white.",
     relent: "The frost thins and melts back, beaten by an ordinary warm morning." },
+  thief: { name: "Berry Thief", temper: 0.35,
+    intro: "A cloaked figure steps out of the trees, mask across his eyes, a berry sack on his shoulder.",
+    relent: "The thief lowers his sack. 'Berries are berries,' he mutters — and slinks off into the trees." },
   stag: { name: "THE STAG", temper: 0.15, boss: true,
     intro: "The Stag of the river bottom steps into the path, antlers wide as a gate.",
     relent: "The Stag bows his great head — once — and melts into the trees." },
   barber: { name: "THE BARBER", temper: 0.2, boss: true,
     intro: "A man with shears the size of hedge gates steps out, smiling like a haircut you didn't ask for.",
     relent: "The Barber tips his hat. 'Clean lines, friend. Carry them well.'" },
+},
+
+// ---------- berry thieves (D-038) ----------
+// Fixed posts along the route west. A thief spots you inside his
+// radius, steps out with a warning, and the trial begins. Beat him
+// and he slinks off for good; lose and he takes a cut of your
+// berries before you wake at the last rest.
+thieves: {
+  spot: [
+    "A Berry Thief steps out of the trees, sack over his shoulder, mask across his eyes.",
+    "FRANK: Hold up. That one's no friend of the bushes.",
+  ],
+  beaten: [
+    "The thief drops his sack and slinks off into the trees, beaten. The path is clear.",
+  ],
 },
 
 // ---------- battle text ----------
@@ -413,6 +431,7 @@ battle: {
   learned: "Alvin learned {move}!",
   flag: "Alvin flags — legs wobbling, tongue out. He has given everything he has.",
   flagWake: "You wake at the last rest, Alvin already up and pretending nothing happened. Some berries spilled on the way.",
+  thiefRobbed: "The thief empties your berry pouch into his sack and melts into the trees.",
   shearsWin: "One clean snip with the shears and the chokeweed lets go all at once!",
   compostHit: "You throw the compost! It is... surprisingly persuasive.",
   pieUsed: "Alvin eats, and is a new dog. Oma's baking, again.",

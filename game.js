@@ -3188,7 +3188,7 @@ const G = {
   rescues: {}, bosses: { stag: false, barber: false }, arrived: false,
   day: 1, clockMin: 8 * 60, playtime: 0, encCooldown: 0, stepAcc: 0,
   restX: 0, restY: 0, endgame: null, forageDay: {},
-  sites: [], forage: [], stands: [], props: [], houseTile: null, barnTile: null,
+  sites: [], forage: [], stands: [], thieves: [], props: [], houseTile: null, barnTile: null,
   wanderers: [], worldHouses: [], commercial: [], clearTiles: new Set(),
   wild: [], wildFound: {}, wildOrder: [], fullGatherDone: false,
   faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
@@ -3281,6 +3281,23 @@ function findBlock(w, h, cx, cy, maxR, okChars) {
   }
   return null;
 }
+// ---------------- berry thieves (D-038) ----------------
+// Fixed posts along the journey west. Each thief watches a radius
+// of THIEF_RADIUS tiles around his post; step inside and he turns
+// toward you, warns you, and the trial begins. Posts sit ON the
+// carved route ('-' tiles from carved_tiles.json's route set),
+// clear of rescue sites (4+ tiles), stands (5+ tiles), the house,
+// the barn, and the two boss crossings (x=245 stag, x=215 barber),
+// so no thief can ambush a rescue, a rest, or a boss moment.
+const THIEF_RADIUS = 3; // tiles — visible on screen well before it triggers
+const THIEF_POSTS = [
+  { x: 661, y: 213, face: "right" }, // east stretch, house to LAMPLIGHT
+  { x: 575, y: 237, face: "right" }, // between VESPER and GIDEON
+  { x: 478, y: 234, face: "right" }, // just east of Midway Stand
+  { x: 396, y: 227, face: "right" }, // west of NAOMI
+  { x: 300, y: 207, face: "right" }, // AMOS to EDEN leg
+  { x: 238, y: 204, face: "right" }, // past the river crossing, PSALM to BERRYHILL
+];
 function placeWorld() {
   const st = G.startTile, en = G.endTile;
   G.props = [];
@@ -3365,6 +3382,8 @@ function placeWorld() {
   }
   placeCommercial();
   placeRouteBrambles();
+  // berry thieves (D-038): fixed posts; beaten state rides in the save
+  G.thieves = THIEF_POSTS.map(p => ({ x: p.x, y: p.y, face: p.face, beaten: false }));
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
   G.wanderers = keys.map((k, i) => ({
@@ -3746,6 +3765,7 @@ function saveGame(silent) {
     zoom3: true, // positions saved in 48px-tile world units
     lead: G.lead, px: G.px, py: G.py, berries: G.berries, bag: G.bag,
     lv: G.lv, xp: G.xp, hp: G.hp, rescues: G.rescues, bosses: G.bosses,
+    thieves: G.thieves.map(t => t.beaten), // D-038: beaten thieves stay beaten
     arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
     restX: G.restX, restY: G.restY, forageDay: G.forageDay,
     wild: G.wildOrder, fullGather: G.fullGatherDone ? 1 : 0,
@@ -3792,6 +3812,9 @@ function loadGame() {
   }
   G._visCell = -1;
   (d.standsVisited || []).forEach((v, i) => { if (G.stands[i]) G.stands[i].visited = v; });
+  // D-038: beaten thieves stay beaten across loads; old saves carry
+  // no thieves field and migrate with every thief present, unbeaten.
+  (d.thieves || []).forEach((v, i) => { if (G.thieves[i]) G.thieves[i].beaten = !!v; });
   for (const s of G.sites) s.done = !!G.rescues[s.name];
   if (d.endgame) {
     G.endgame = {
@@ -3838,6 +3861,7 @@ function newGame(lead) {
   G.faceDir = "down"; G.walkDist = 0; G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
+  for (const t of G.thieves) t.beaten = false; // D-038: a new game meets every thief fresh
   G.trail = []; G.ax = G.px - 54; G.ay = G.py;
   G.visited = null; ensureVisited(); G._visCell = -1; // fresh map fog
   revealAround(Math.floor(G.px / TILE), Math.floor(G.py / TILE), 1);
@@ -4345,6 +4369,30 @@ function updatePlay(dt) {
       boss: true, onWin: () => { G.bosses.barber = true; saveGame(true); startDialogue(TEXT.bosses.barber.after, null); },
     }));
   }
+  // berry thieves (D-038): a thief whose radius you step inside
+  // turns toward you, warns you, and starts the trial. Gated like
+  // random encounters — never while a menu, dialogue, shop, or
+  // battle is up (update returns early for all of those, and a boss
+  // trigger above can set dialogue in this same frame), and never
+  // right after a battle: encCooldown covers the boss crossings,
+  // so a stag or barber win can't chain straight into a thief.
+  // The thief does not follow you; win and he stays beaten, lose
+  // and you wake at the last rest (endBattleFlag).
+  if (!G.arrived && G.encCooldown <= 0 && !G.dialogue) {
+    for (const t of G.thieves) {
+      if (t.beaten) continue;
+      if (Math.hypot(pt.x - t.x, pt.y - t.y) <= THIEF_RADIUS) {
+        // turn toward the player before the warning, so the step-out reads
+        const tcx = t.x * TILE + TILE / 2, tcy = t.y * TILE + TILE / 2;
+        t.face = Math.abs(G.px - tcx) > Math.abs(G.py - tcy)
+          ? (G.px < tcx ? "left" : "right") : (G.py < tcy ? "up" : "down");
+        startDialogue(TEXT.thieves.spot.slice(), () => startBattle("thief", {
+          onWin: () => { t.beaten = true; saveGame(true); startDialogue(TEXT.thieves.beaten.slice(), null); },
+        }));
+        break;
+      }
+    }
+  }
   // arrival
   if (!G.arrived && Math.hypot(pt.x - G.endTile.x, pt.y - G.endTile.y) <= 6) doArrival();
   // wild plants: step onto one to dig it up (no interruption)
@@ -4471,6 +4519,85 @@ function startRandomBattle(pt) {
   if (foe === "deer" && hasItem("scarecrow") && Math.random() < 0.5) { G.encCooldown = 4; return; }
   toast(TEXT.misc.encounter, 900);
   startBattle(foe, {});
+}
+
+// ---------------- the berry thief (D-038) ----------------
+// One procedural robber, drawn in the caller's units with his feet
+// at (cx, feetY) and total height H: the overworld calls it at
+// H=52 world px (the lead's own stature), the battle at H=76 stage
+// px (the regular-foe cap, D-033). Dark cloak, hood framing the
+// face, a black mask across the eyes, and a burlap berry sack slung
+// over one shoulder with blue berries peeking out — the sack is the
+// tell, so it rides on the side facing the player. Facing "up"
+// shows his back: hood and sack, no face. The sway is a pure
+// function of time, so he can never drift off his post.
+function drawThief(g, cx, feetY, H, dir) {
+  const u = H / 52; // unit: 1 at overworld scale
+  const mx = dir === "left" ? -1 : 1;
+  const bob = Math.sin(G.time / 600 + cx * 0.01) * 0.6 * u;
+  g.save();
+  g.translate(cx + bob, feetY);
+  g.scale(mx, 1);
+  // shadow under his boots
+  g.fillStyle = "rgba(30,60,25,0.35)";
+  g.beginPath(); g.ellipse(0, -1 * u, 13 * u, 3 * u, 0, 0, 7); g.fill();
+  // cloak: shoulders to hem, flaring at the ground
+  g.fillStyle = "#26222b";
+  g.beginPath();
+  g.moveTo(-10 * u, -36 * u);
+  g.lineTo(10 * u, -36 * u);
+  g.lineTo(14 * u, -2 * u);
+  g.lineTo(-14 * u, -2 * u);
+  g.closePath(); g.fill();
+  // cloak's front fold, a shade lighter so the body reads
+  g.fillStyle = "#322d38";
+  g.beginPath();
+  g.moveTo(-4 * u, -36 * u); g.lineTo(4 * u, -36 * u);
+  g.lineTo(6 * u, -2 * u); g.lineTo(-6 * u, -2 * u);
+  g.closePath(); g.fill();
+  // rope belt at the waist
+  g.fillStyle = "#6a5230"; g.fillRect(-11 * u, -18 * u, 22 * u, 2 * u);
+  // boots
+  g.fillStyle = "#1a1512";
+  g.fillRect(-10 * u, -4 * u, 7 * u, 4 * u);
+  g.fillRect(3 * u, -4 * u, 7 * u, 4 * u);
+  // the berry sack, slung over his right shoulder, hanging to the waist
+  g.fillStyle = "#b89a68";
+  g.beginPath();
+  g.moveTo(8 * u, -34 * u); g.lineTo(16 * u, -34 * u);
+  g.lineTo(20 * u, -16 * u); g.lineTo(12 * u, -12 * u);
+  g.closePath(); g.fill();
+  g.fillStyle = "#8a6f45"; // tied neck
+  g.fillRect(9 * u, -35 * u, 8 * u, 2 * u);
+  // blue berries peeking from the sack's mouth
+  g.fillStyle = "#3a5f9e";
+  g.beginPath(); g.arc(12 * u, -35 * u, 2.2 * u, 0, 7); g.fill();
+  g.beginPath(); g.arc(16 * u, -34 * u, 2.2 * u, 0, 7); g.fill();
+  g.fillStyle = "#7fa8e0";
+  g.beginPath(); g.arc(11 * u, -36 * u, 0.8 * u, 0, 7); g.fill();
+  g.beginPath(); g.arc(15 * u, -35 * u, 0.8 * u, 0, 7); g.fill();
+  // hood + face (front view; "up" is the back of the hood instead)
+  if (dir === "up") {
+    g.fillStyle = "#26222b";
+    g.beginPath(); g.arc(0, -44 * u, 9 * u, 0, 7); g.fill();
+    g.fillStyle = "#1d1921";
+    g.beginPath(); g.arc(0, -42 * u, 6 * u, 0, 7); g.fill();
+  } else {
+    // hood framing the face
+    g.fillStyle = "#26222b";
+    g.beginPath(); g.arc(0, -44 * u, 9 * u, 0, 7); g.fill();
+    // face
+    g.fillStyle = "#e8b98a";
+    g.beginPath(); g.arc(0, -44 * u, 6 * u, 0, 7); g.fill();
+    // the mask: a black band across the eyes
+    g.fillStyle = "#141114";
+    g.fillRect(-6 * u, -47 * u, 12 * u, 4 * u);
+    // eyes: two pale glints in the mask
+    g.fillStyle = "#f2ead8";
+    g.fillRect(-4 * u, -46 * u, 2 * u, 1.5 * u);
+    g.fillRect(2 * u, -46 * u, 2 * u, 1.5 * u);
+  }
+  g.restore();
 }
 
 // ---------------- drawing: world ----------------
@@ -4878,6 +5005,13 @@ function drawWorld() {
     ents.push({ y: (s.y + 1) * TILE, fn: () => {
       ctx.save(); ctx.translate(s.x * TILE, s.y * TILE); ctx.scale(3, 3);
       drawRescueBush(ctx, 0, 0, G.time); ctx.restore();
+    } });
+  }
+  for (const t of G.thieves) {
+    if (t.beaten) continue; // beaten thieves slink off for good (D-038)
+    if (!vis(t.x * TILE, t.y * TILE, TILE * 2)) continue;
+    ents.push({ y: (t.y + 1) * TILE, fn: () => {
+      drawThief(ctx, t.x * TILE + TILE / 2, (t.y + 1) * TILE, 52, t.face);
     } });
   }
   if (G.endgame) {
@@ -5570,6 +5704,7 @@ const FOE_STATS = {
   beetle: { hp: 14, atk: 4, xp: 9 }, bird: { hp: 12, atk: 3, xp: 9 },
   deer: { hp: 20, atk: 5, xp: 13 }, chokeweed: { hp: 16, atk: 4, xp: 12 },
   goose: { hp: 18, atk: 5, xp: 13 }, frost: { hp: 16, atk: 6, xp: 13 },
+  thief: { hp: 18, atk: 5, xp: 14 }, // D-038: mid-route foe, same band as deer/goose
   stag: { hp: 48, atk: 8, xp: 30 }, barber: { hp: 42, atk: 7, xp: 28 },
 };
 const MOVE_DEFS = [
@@ -5625,7 +5760,14 @@ function endBattleEscape() {
 }
 function endBattleFlag() {
   const B = G.battle;
-  battleMsg([TEXT.battle.flag, TEXT.battle.flagWake], () => {
+  // D-038: a thief's win is a robbery, not just a spill — say so
+  // before the wake line. The cut itself is the same 10% the flag
+  // has always taken (floor of berries * 0.9), so the reset — wake
+  // at the last rest, Alvin healed — is identical.
+  const msgs = [TEXT.battle.flag];
+  if (B.foe === "thief") msgs.push(TEXT.battle.thiefRobbed);
+  msgs.push(TEXT.battle.flagWake);
+  battleMsg(msgs, () => {
     G.battle = null;
     G.berries = Math.floor(G.berries * 0.9);
     G.hp = alvinMaxHp();
@@ -6041,7 +6183,14 @@ function drawBattle() {
   // bigger, no longer towering over the whole stage.
   const foeCap = B.boss ? 96 : 76;
   let foeW = 80;
-  if (fim && fim.complete && fim.naturalWidth > 0) {
+  if (B.foe === "thief") {
+    // D-038: the thief has no sprite sheet — he is drawn by the
+    // same procedural robber as the overworld, at the regular-foe
+    // cap, facing Alvin. His drawn width (~0.8 x cap) sizes the
+    // ground shadow below.
+    drawThief(ctx, 330 + shakeX, 128, foeCap, "left");
+    foeW = 60;
+  } else if (fim && fim.complete && fim.naturalWidth > 0) {
     const sc = Math.min(foeCap / fim.naturalWidth, foeCap / fim.naturalHeight);
     const w = fim.naturalWidth * sc, h = fim.naturalHeight * sc;
     foeW = w;
