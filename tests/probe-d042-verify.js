@@ -1,8 +1,9 @@
-// D-042 verify: farm animals.
-// A) 20 animals at the fixed spots, per-kind counts, all on walkable
+// D-042 verify: farm animals (re-pointed at the D-044 counts: 40 spots,
+// unlock at a majority — 4 of 7 / 4 of 6 — instead of 3 of 4).
+// A) 40 animals at the fixed spots, per-kind counts, all on walkable
 //    tiles, none solid, none greeted on a new game.
 // B) talk to a cow, a duck, a chicken: the right sound line each.
-// C) majority unlock: 3 of 4 cows greeted -> cow unlocks (toast);
+// C) majority unlock: 4 of 7 cows greeted -> cow unlocks (toast);
 //    the run tile appears on the select screen; the run screen lists
 //    the cow; starting the run plays as the cow, run HUD, no berries.
 // D) run arrival: teleport near the barn -> win dialogue -> title,
@@ -16,11 +17,16 @@ const lib = require('./lib');
 const { launch, st, check, info, summary, sleep, teleport, shot, newGameViaUI, ev, clearDialogue, approachTile, saveRaw, tap } = lib;
 const TILE = 48;
 const SPOTS = [
-  ["chicken", 675, 193], ["cow", 674, 205], ["duck", 625, 254], ["sheep", 624, 242],
-  ["goose", 575, 205], ["moose", 575, 193], ["cow", 525, 240], ["chicken", 525, 252],
-  ["duck", 472, 193], ["sheep", 468, 205], ["goose", 426, 242], ["moose", 425, 227],
-  ["cow", 375, 205], ["chicken", 375, 218], ["sheep", 325, 241], ["duck", 318, 253],
-  ["goose", 275, 205], ["moose", 275, 217], ["cow", 227, 242], ["chicken", 225, 255],
+  ["duck", 679, 200], ["chicken", 675, 193], ["sheep", 675, 214], ["cow", 674, 205],
+  ["moose", 630, 246], ["duck", 625, 254], ["goose", 625, 233], ["sheep", 624, 242],
+  ["goose", 575, 205], ["moose", 575, 193], ["chicken", 575, 217], ["cow", 565, 205],
+  ["sheep", 530, 245], ["cow", 525, 240], ["chicken", 525, 252], ["duck", 524, 231],
+  ["duck", 472, 193], ["sheep", 468, 205], ["moose", 462, 193], ["goose", 458, 205],
+  ["goose", 426, 242], ["moose", 425, 227], ["cow", 420, 236], ["chicken", 406, 248],
+  ["cow", 375, 205], ["chicken", 375, 218], ["duck", 375, 186], ["sheep", 365, 205],
+  ["goose", 326, 250], ["moose", 326, 232], ["sheep", 325, 241], ["duck", 318, 253],
+  ["goose", 275, 205], ["moose", 275, 217], ["chicken", 275, 192], ["cow", 265, 205],
+  ["duck", 231, 248], ["cow", 227, 242], ["sheep", 227, 232], ["chicken", 225, 255],
 ];
 const SOUND = { cow: "Moo.", duck: "Quack!", chicken: "Cluck.", sheep: "Baa.", goose: "Honk.", moose: "Bellow." };
 
@@ -72,11 +78,11 @@ async function greetAt(page, ax, ay) {
     // A) placement
     const animals = await animalsState(page);
     info('animals: ' + JSON.stringify(animals.map(a => [a.kind, a.x, a.y, a.tile, a.solid])));
-    check('A: 20 animals', animals.length === 20);
+    check('A: 40 animals', animals.length === 40);
     const counts = {};
     for (const a of animals) counts[a.kind] = (counts[a.kind] || 0) + 1;
-    check('A: counts cow 4 chicken 4 sheep 3 duck 3 goose 3 moose 3',
-      counts.cow === 4 && counts.chicken === 4 && counts.sheep === 3 && counts.duck === 3 && counts.goose === 3 && counts.moose === 3);
+    check('A: counts cow 7 chicken 7 sheep 7 duck 7 goose 6 moose 6',
+      counts.cow === 7 && counts.chicken === 7 && counts.sheep === 7 && counts.duck === 7 && counts.goose === 6 && counts.moose === 6);
     check('A: spots match the fixed list', SPOTS.every(([k, x, y]) => animals.some(a => a.kind === k && a.x === x && a.y === y)));
     check('A: all on grass/meadow', animals.every(a => a.tile === '.' || a.tile === 'M'));
     check('A: none on a solid tile', animals.every(a => !a.solid));
@@ -124,9 +130,9 @@ async function greetAt(page, ax, ay) {
     await sleep(200);
     let stt = await animalsState(page);
     check('B: 3 greeted (cow, duck, chicken)', stt.filter(a => a.greeted).length === 3);
-    check('B: still no unlock (1 of 4 cows)', unlockedFrom(stt).length === 0);
+    check('B: still no unlock (1 of 7 cows)', unlockedFrom(stt).length === 0);
 
-    // C) majority: greet cows 2 and 3 -> 3 of 4 unlocks the cow
+    // C) majority: greet cows 2, 3 and 4 -> 4 of 7 unlocks the cow
     line = await greetAt(page, 525, 240);
     check('C: cow 2 says Moo.', line === 'Moo.', 'got: ' + line);
     await clearDialogue(page);
@@ -135,10 +141,14 @@ async function greetAt(page, ax, ay) {
     check('C: cow 3 says Moo.', line === 'Moo.', 'got: ' + line);
     await clearDialogue(page);
     await sleep(200);
+    line = await greetAt(page, 227, 242);
+    check('C: cow 4 says Moo.', line === 'Moo.', 'got: ' + line);
+    await clearDialogue(page);
+    await sleep(200);
     s = await st(page);
     check('C: unlock toast names the cow', (s.toast || '').indexOf('cow') >= 0, 'toast: ' + s.toast);
     stt = await animalsState(page);
-    check('C: cow unlocked at 3 of 4', unlockedFrom(stt).includes('cow') && unlockedFrom(stt).length === 1);
+    check('C: cow unlocked at 4 of 7', unlockedFrom(stt).includes('cow') && unlockedFrom(stt).length === 1);
     // alert tell: the greeted cow faces the player when near
     await teleport(page, 673, 205);
     await sleep(400);
@@ -161,7 +171,7 @@ async function greetAt(page, ax, ay) {
     // E) save carries the greetings; reload + CONTINUE keeps them
     const raw = await saveRaw(page);
     const saved = JSON.parse(raw);
-    check('E: save has greeted map', saved.greeted && Object.keys(saved.greeted).length === 5);
+    check('E: save has greeted map', saved.greeted && Object.keys(saved.greeted).length === 6);
     check('E: save lead still frank', saved.lead === 'frank');
     await page.reload();
     await page.waitForFunction(() => window.__HSS && window.__HSS.G.worldReady, null, { timeout: 30000 });
@@ -174,7 +184,7 @@ async function greetAt(page, ax, ay) {
     s = await st(page);
     check('E: continued into play', s.mode === 'play');
     stt = await animalsState(page);
-    check('E: greetings survive the load', stt.filter(a => a.greeted).length === 5);
+    check('E: greetings survive the load', stt.filter(a => a.greeted).length === 6);
     check('E: lead is frank after load', (await ev(page, () => window.__HSS.G.lead)) === 'frank');
 
     // C, continued: select screen shows the run tile; run screen lists the cow

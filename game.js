@@ -897,20 +897,37 @@ function drawWalkSeason(g, key, dir, cx, headTop, dw, frameH, season, allowPuff)
     g.fillStyle = sc.flowerCore;
     g.beginPath(); g.arc(px, py, dw * 0.028, 0, 7); g.fill();
   } else if (season === "fall") {
-    // a warm shawl draped over the shoulders, fringed at the hem —
-    // clear of the chin, with a visible neck gap
+    // D-045: a warm shawl draped over the SHOULDERS — a short band
+    // with two front tails, the shirt showing between them. The old
+    // solid trapezoid (chin+0.10 to chin+0.27, flaring to ±0.36 dw)
+    // covered the whole torso to the waist and read as a dress on
+    // Frank and Constance in the cutscene (their sheets are fine:
+    // Frank's stand frame has proper pants with a leg gap, and
+    // Constance's green dress is her own outfit). This one ends at
+    // the upper chest, never flares past the shoulders, and leaves
+    // the centre of the chest bare, so the shirt — and Frank's pants
+    // and Constance's dress — read as themselves.
     const chin = charChin(key);
+    const y0 = headTop + frameH * (chin + 0.07);
+    const y1 = headTop + frameH * (chin + 0.15);
+    const y2 = headTop + frameH * (chin + 0.23);
     g.fillStyle = sc.shawl[charPick(key) % 2];
+    // shoulder band: a shallow drape, ±0.24 to ±0.28 dw
     g.beginPath();
-    g.moveTo(cx - dw * 0.26, headTop + frameH * (chin + 0.10));
-    g.lineTo(cx + dw * 0.26, headTop + frameH * (chin + 0.10));
-    g.lineTo(cx + dw * 0.36, headTop + frameH * (chin + 0.27));
-    g.lineTo(cx - dw * 0.36, headTop + frameH * (chin + 0.27));
+    g.moveTo(cx - dw * 0.24, y0);
+    g.lineTo(cx + dw * 0.24, y0);
+    g.lineTo(cx + dw * 0.28, y1);
+    g.lineTo(cx - dw * 0.28, y1);
     g.closePath(); g.fill();
+    // two front tails at the sides; the centre of the chest stays shirt
+    g.fillRect(cx - dw * 0.27, y1, dw * 0.12, y2 - y1);
+    g.fillRect(cx + dw * 0.15, y1, dw * 0.12, y2 - y1);
+    // fringe on the tail hems only, never a full-width row
     g.fillStyle = sc.fringe;
-    for (let i = -3; i <= 3; i++) g.fillRect(cx + i * dw * 0.10 - dw * 0.015, headTop + frameH * (chin + 0.27), dw * 0.03, frameH * 0.03);
+    for (const tx of [-0.24, -0.18, 0.18, 0.24]) g.fillRect(cx + tx * dw - dw * 0.012, y2, dw * 0.024, frameH * 0.025);
+    // dark edge along the band's top
     g.fillStyle = sc.shawlDark;
-    g.fillRect(cx - dw * 0.26, headTop + frameH * (chin + 0.10), dw * 0.52, frameH * 0.015);
+    g.fillRect(cx - dw * 0.24, y0, dw * 0.48, frameH * 0.015);
   } else if (season === "winter") {
     // a scarf wrapped around the neck, clear of the chin, tail hanging
     // on the facing side
@@ -3317,30 +3334,52 @@ const THIEF_POSTS = [
 // Fixed spots, hand-picked on walkable grass/meadow near the route
 // (clear of paths, sites, stands, thief posts, the barn field).
 // The animals are found by walking, never marked on the map.
-// Counts: cow 4, chicken 4, sheep 3, duck 3, goose 3, moose 3 = 20.
+// Counts: cow 7, chicken 7, sheep 7, duck 7, goose 6, moose 6 = 40.
 // A kind unlocks when a MAJORITY of it has been greeted (Daniel,
-// Nov 30) — 3 of 4, 2 of 3 — so the unlock is a hunt, not a sweep.
+// Nov 30) — 4 of 7, 4 of 6 — so the unlock is a hunt, not a sweep.
+// D-044 doubled the D-042 twenty (same kinds, same rules, same
+// sheets); the new spots came from pick_spots_d044.py.
 const ANIMAL_TYPES = ["cow", "chicken", "sheep", "duck", "goose", "moose"];
 const ANIMAL_SPOTS = [
+  { kind: "duck", x: 679, y: 200 },
   { kind: "chicken", x: 675, y: 193 },
+  { kind: "sheep", x: 675, y: 214 },
   { kind: "cow", x: 674, y: 205 },
+  { kind: "moose", x: 630, y: 246 },
   { kind: "duck", x: 625, y: 254 },
+  { kind: "goose", x: 625, y: 233 },
   { kind: "sheep", x: 624, y: 242 },
   { kind: "goose", x: 575, y: 205 },
   { kind: "moose", x: 575, y: 193 },
+  { kind: "chicken", x: 575, y: 217 },
+  { kind: "cow", x: 565, y: 205 },
+  { kind: "sheep", x: 530, y: 245 },
   { kind: "cow", x: 525, y: 240 },
   { kind: "chicken", x: 525, y: 252 },
+  { kind: "duck", x: 524, y: 231 },
   { kind: "duck", x: 472, y: 193 },
   { kind: "sheep", x: 468, y: 205 },
+  { kind: "moose", x: 462, y: 193 },
+  { kind: "goose", x: 458, y: 205 },
   { kind: "goose", x: 426, y: 242 },
   { kind: "moose", x: 425, y: 227 },
+  { kind: "cow", x: 420, y: 236 },
+  { kind: "chicken", x: 406, y: 248 },
   { kind: "cow", x: 375, y: 205 },
   { kind: "chicken", x: 375, y: 218 },
+  { kind: "duck", x: 375, y: 186 },
+  { kind: "sheep", x: 365, y: 205 },
+  { kind: "goose", x: 326, y: 250 },
+  { kind: "moose", x: 326, y: 232 },
   { kind: "sheep", x: 325, y: 241 },
   { kind: "duck", x: 318, y: 253 },
   { kind: "goose", x: 275, y: 205 },
   { kind: "moose", x: 275, y: 217 },
+  { kind: "chicken", x: 275, y: 192 },
+  { kind: "cow", x: 265, y: 205 },
+  { kind: "duck", x: 231, y: 248 },
   { kind: "cow", x: 227, y: 242 },
+  { kind: "sheep", x: 227, y: 232 },
   { kind: "chicken", x: 225, y: 255 },
 ];
 function placeWorld() {
