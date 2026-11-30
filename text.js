@@ -22,6 +22,7 @@ title: {
   growing: "Growing...",
   listen: "Listen to the audiobook",
   read: "Read the book",
+  inspired: "Inspired by the novel Hope Starts Small",
 },
 pause: {
   heading: "PAUSED",

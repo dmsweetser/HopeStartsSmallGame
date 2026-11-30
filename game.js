@@ -5451,6 +5451,7 @@ function drawTitle() {
   });
   if (!G.worldReady && !G.loadError) drawText(TEXT.title.growing, 240, 296, 11, "#cdbf9f", "center");
   if (G.loadError) drawText(TEXT.misc.noWorld, 240, 296, 11, "#e88", "center");
+  if (G.worldReady) drawText(TEXT.title.inspired, 240, 296, 11, "#cdbf9f", "center");
 }
 // Select-portrait height for a lead: its in-game height (every lead
 // draws at width 45 in play), scaled together so the tallest lead
