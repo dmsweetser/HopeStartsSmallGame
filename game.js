@@ -5594,6 +5594,8 @@ function drawIntroTruck(x, groundY, wheelAng, bob) {
   ctx.fillRect(x + 16, y - 56, 46, 24); // cab
   ctx.fillStyle = "#bcd8e8";
   ctx.fillRect(x + 35, y - 52, 21, 14); // window
+  ctx.fillStyle = "rgba(255,255,255,0.85)"; // the low sun glinting off the glass
+  ctx.fillRect(x + 38, y - 50, 3, 10); ctx.fillRect(x + 43, y - 50, 2, 10);
   // Frank at the wheel: head, beard, a flannel shoulder
   ctx.fillStyle = "#e8b88a";
   ctx.beginPath(); ctx.arc(x + 43, y - 44, 6, 0, 7); ctx.fill();
@@ -5652,10 +5654,10 @@ function drawIntroDrive(I, parked) {
   const dashOff = parked ? 0 : (t * 58) % 46;
   for (let x = v.x0 - dashOff; x < v.x1; x += 46) ctx.fillRect(x, 292, 24, 3);
   if (!parked) {
-    drawIntroTruck(150, 296, t * 58 / 11, Math.sin(t * 9) * 0.9);
+    drawIntroTruck(150, 258, t * 58 / 11, Math.sin(t * 9) * 0.9);
   } else {
-    drawIntroTruck(138, 296, 0, 0);
-    drawIntroStand(322, 296);
+    drawIntroTruck(138, 258, 0, 0);
+    drawIntroStand(322, 258);
     if (I.line >= 2) { // the thought lands: bubbles up to a berry cluster
       ctx.fillStyle = "rgba(248,248,240,0.85)";
       ctx.beginPath(); ctx.arc(196, 196, 4, 0, 7); ctx.fill();
@@ -5680,8 +5682,16 @@ function drawIntroDrive(I, parked) {
 // raspberry weed, and at last the blueberry bush and its pruning.
 function drawIntroWhy(I) {
   drawIntroYard();
+  ctx.fillStyle = "rgba(30,45,25,0.20)"; // long evening shadows, stretching east
+  ctx.beginPath(); ctx.ellipse(140, 263, 26, 4, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(196, 275, 28, 4, 0, 0, 7); ctx.fill();
   drawWalkChar(ctx, "constance", 128, 242, 22, "right", false, 0, "fall");
   drawWalkChar(ctx, "frank", 182, 254, 22, "down", false, 0, "fall");
+  const lrng = mulberry32(2022); // fallen leaves on the path
+  for (let k = 0; k < 8; k++) {
+    ctx.fillStyle = ["#c98a2a", "#b03a2e", "#e8a020"][k % 3];
+    ctx.fillRect(160 + lrng() * 160, 218 + lrng() * 10, 3, 2);
+  }
   // the trail up to the thought
   ctx.fillStyle = "rgba(248,248,240,0.85)";
   ctx.beginPath(); ctx.arc(202, 208, 3.5, 0, 7); ctx.fill();
@@ -5868,6 +5878,8 @@ function drawIntroSeeds(I, sprouted) {
     ctx.fillRect(sx, 222, 2, 8);
     ctx.fillRect(sx - 3, 220, 5, 3); ctx.fillRect(sx + 1, 220, 5, 3);
   }
+  ctx.fillStyle = "#a8d88a"; // window light catching the leaf tops
+  for (let k = 0; k < 5; k++) ctx.fillRect(260 + k * 15, 219, 2, 1);
   drawWalkChar(ctx, "constance", 368, 252, 22, "left", false, 0, "fall");
   drawWalkChar(ctx, "alvin", 168, 268, 26, "right", false, 0, "fall");
   if (I.line >= 2) { // the watering: gentle, and often
