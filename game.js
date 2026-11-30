@@ -2821,55 +2821,58 @@ function wagonWheel(g, x, y, ang) {
 // and a gentle per-bush sway in phase with the wagon's wobble.
 // season defaults to the live season; dist defaults to 0 (parked);
 // dir defaults to the side view — "up"/"down" draws the wagon from
-// behind instead (the tailgate, the axle with a wheel at each end,
-// the bushes peeking over the top; the hitch shows only on the
-// "down" view, where Alvin is below the wagon). Same 16x14 box,
-// same bed colours, same seasonal canvas, same bushes and berry.
+// behind instead. D-027: the rear view is the SHORT end of the bed
+// (10 wide in the same 16x14 box, not 16 — the D-025 rear view kept
+// the side view's full width, so it read as a side view sliding
+// sideways). The tailgate has VERTICAL planks, the axle spans the
+// narrow bed with a wheel at each end, and only the middle three
+// bushes peek over the top. The hitch shows only on the "down" view,
+// where Alvin is below the wagon.
 function drawWagon(g, px, py, count, season, dist, dir) {
   const sn = season || seasonKey();
   const sw = SEASON_WAGON[sn] || SEASON_WAGON.summer;
   const d = dist || 0;
   if (dir === "up" || dir === "down") {
-    // the rescued bushes, peeking over the tailgate, swaying gently
-    // with the wagon's wobble (a pure function of the distance walked)
-    const n = Math.min(count, 6);
+    // the rescued bushes, peeking over the tailgate — from behind you
+    // see only the middle of the row, three at most, clustered tight
+    const n = Math.min(count, 3);
     g.fillStyle = "#3e7d33";
     for (let i = 0; i < n; i++) {
       const sway = 0.4 * Math.sin(d / 13.2 + i * 0.9);
-      g.beginPath(); g.arc(px - 5 + i * 4 + sway, py + 1 - (i % 2), 2.6, 0, 7); g.fill();
+      g.beginPath(); g.arc(px - 3 + i * 3 + sway, py + 1 - (i % 2), 2.2, 0, 7); g.fill();
     }
     if (count > 0) { g.fillStyle = "#4a3a8e"; g.fillRect(px - 1, py, 2, 2); }
     // soil the bushes sit in, just behind the tailgate's top rail
-    g.fillStyle = "#5a3a22"; g.fillRect(px - 7, py + 2, 14, 1);
+    g.fillStyle = "#5a3a22"; g.fillRect(px - 4, py + 2, 8, 1);
     // canvas lining folded over the tailgate top, seasonal pattern
-    g.fillStyle = sw.canvas; g.fillRect(px - 8, py + 3, 16, 2);
+    g.fillStyle = sw.canvas; g.fillRect(px - 5, py + 3, 10, 2);
     if (sn === "summer") { // open weave: cross-hatch
       g.fillStyle = sw.weave;
-      for (let i = -3; i <= 3; i++) g.fillRect(px + i * 2, py + 3, 1, 2);
+      for (let i = -2; i <= 2; i++) g.fillRect(px + i * 2, py + 3, 1, 2);
     } else if (sn === "fall") { // leaves strewn on the canvas
       g.fillStyle = sw.accent;
-      g.fillRect(px - 6, py + 3, 2, 1); g.fillRect(px - 1, py + 4, 2, 1); g.fillRect(px + 4, py + 3, 2, 1);
+      g.fillRect(px - 3, py + 3, 2, 1); g.fillRect(px, py + 4, 2, 1); g.fillRect(px + 2, py + 3, 2, 1);
     } else if (sn === "winter") { // snow dusting the canvas
       g.fillStyle = sw.accent;
-      g.fillRect(px - 7, py + 3, 4, 1); g.fillRect(px - 1, py + 3, 3, 1); g.fillRect(px + 4, py + 3, 3, 1);
+      g.fillRect(px - 4, py + 3, 3, 1); g.fillRect(px + 1, py + 3, 3, 1);
     } else { // spring: tiny flowers on the canvas
       g.fillStyle = sw.accent;
-      g.fillRect(px - 6, py + 4, 1, 1); g.fillRect(px - 1, py + 3, 1, 1); g.fillRect(px + 4, py + 4, 1, 1);
-      g.fillStyle = "#f2d060"; g.fillRect(px - 3, py + 3, 1, 1); g.fillRect(px + 2, py + 4, 1, 1);
+      g.fillRect(px - 3, py + 4, 1, 1); g.fillRect(px, py + 3, 1, 1); g.fillRect(px + 3, py + 4, 1, 1);
+      g.fillStyle = "#f2d060"; g.fillRect(px - 1, py + 3, 1, 1); g.fillRect(px + 2, py + 4, 1, 1);
     }
-    // the tailgate: wood planks with grain, same colours as the side bed
-    g.fillStyle = "#8a5a33"; g.fillRect(px - 8, py + 5, 16, 6);
-    g.fillStyle = "#6f4525"; g.fillRect(px - 8, py + 8, 16, 1);
-    g.fillRect(px - 3, py + 6, 1, 4); g.fillRect(px + 2, py + 6, 1, 4); // plank seams
+    // the tailgate: VERTICAL planks with grain, same colours as the side bed
+    g.fillStyle = "#8a5a33"; g.fillRect(px - 5, py + 5, 10, 6);
+    g.fillStyle = "#6f4525"; g.fillRect(px - 5, py + 8, 10, 1); // mid rail
+    g.fillRect(px - 2, py + 6, 1, 4); g.fillRect(px + 1, py + 6, 1, 4); // plank seams
     g.fillStyle = "#7a4a28";
-    g.fillRect(px - 7, py + 6, 3, 1); g.fillRect(px + 1, py + 7, 3, 1); g.fillRect(px + 4, py + 5, 3, 1); // grain
+    g.fillRect(px - 4, py + 6, 2, 1); g.fillRect(px, py + 9, 2, 1); g.fillRect(px + 2, py + 6, 2, 1); // grain
     // the axle across the back, and a wheel at each end, turning with
     // the distance walked — the wheel's world radius is 2.5 local *
     // the 3x draw scale = 7.5, same as the side view
     const ang = d / 7.5;
-    g.fillStyle = "#4a3220"; g.fillRect(px - 8, py + 10, 16, 2);
-    wagonWheel(g, px - 6, py + 11, ang);
-    wagonWheel(g, px + 6, py + 11, ang);
+    g.fillStyle = "#4a3220"; g.fillRect(px - 5, py + 10, 10, 2);
+    wagonWheel(g, px - 4, py + 11, ang);
+    wagonWheel(g, px + 4, py + 11, ang);
     // the hitch: only on the "down" view, where Alvin walks below the
     // wagon and the bar points down toward him; walking up it is on
     // the far side, hidden behind the bed
@@ -4306,6 +4309,42 @@ function updatePlay(dt) {
   // interact
   if (Input.confirm()) tryInteract();
 }
+// ---------------- the wagon's trail (D-027) ----------------
+// Alvin's centre, in world units: his walk sheet draws ~39 tall at
+// 51 wide, feet at G.ay + 3, so the centre sits ~16 above G.ay.
+function alvinCentre() { return { x: G.ax, y: G.ay - 16 }; }
+// The wagon's anchor: the point D px behind Alvin's centre along his
+// recent path, and the travel direction there (from the anchor toward
+// Alvin). The history is visual state only — a module variable, never
+// in the save. It is seeded trailing behind him whenever it runs
+// short, so a fresh load never parks the wagon on top of him.
+let WAGON_HIST = [];
+function wagonHistSeed() {
+  const c = alvinCentre();
+  const d = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] }[G.alvinDir] || [0, -1];
+  WAGON_HIST = [];
+  for (let i = 0; i <= 12; i++) WAGON_HIST.push({ x: c.x + d[0] * i * 4, y: c.y + d[1] * i * 4 });
+}
+function wagonFacing() {
+  if (!WAGON_HIST || WAGON_HIST.length < 2) wagonHistSeed();
+  const c = alvinCentre();
+  const D = (G.alvinDir === "up" || G.alvinDir === "down") ? 50 : 33;
+  let acc = 0, ax = c.x, ay = c.y, px = c.x, py = c.y;
+  for (let i = 0; i < WAGON_HIST.length; i++) {
+    const p = WAGON_HIST[i];
+    const seg = Math.hypot(p.x - px, p.y - py);
+    if (acc + seg >= D) {
+      const f = seg === 0 ? 0 : (D - acc) / seg;
+      ax = px + (p.x - px) * f; ay = py + (p.y - py) * f;
+      break;
+    }
+    acc += seg; px = p.x; py = p.y;
+    ax = p.x; ay = p.y;
+  }
+  const dx = c.x - ax, dy = c.y - ay;
+  const dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+  return { x: ax, y: ay, dir: dir };
+}
 function updateAlvin(dt) {
   let target = null;
   for (const p of G.trail) {
@@ -4348,6 +4387,16 @@ function updateAlvin(dt) {
     }
   } else {
     G.alvinMoving = false;
+  }
+  // D-027: the wagon trails Alvin's own path, so record his centre
+  // (newest first). The history is visual state only — it lives in a
+  // module variable, never in the save; wagonFacing() re-seeds it
+  // whenever it runs short, so a fresh load never parks the wagon
+  // on top of him.
+  const _ac = alvinCentre();
+  if (!WAGON_HIST.length || Math.hypot(_ac.x - WAGON_HIST[0].x, _ac.y - WAGON_HIST[0].y) > 1.5) {
+    WAGON_HIST.unshift(_ac);
+    if (WAGON_HIST.length > 120) WAGON_HIST.length = 120;
   }
 }
 function startRandomBattle(pt) {
@@ -4774,16 +4823,17 @@ function drawWorld() {
     } });
   }
   // wagon + Alvin (the cast-sheet Alvin, same art as the menu)
-  // The wagon trails BEHIND Alvin in his direction of travel: to his
-  // side when he walks left/right (the side view, as before), directly
-  // behind him when he walks up/down — the rear view, so the pair
-  // reads as travelling up or down instead of sideways. The wagon's
-  // centre sits 33px behind Alvin's centre either way; when he walks
-  // up it hangs below him, so the pair sorts at the wagon's bottom.
-  const wDir = G.alvinDir;
-  const wUp = wDir === "up";
-  ents.push({ y: wUp ? G.ay + 54 : G.ay + 3, fn: () => {
-    const af = G.alvinFace || 1;
+  // D-027: the wagon trails BEHIND Alvin along his own recent path
+  // (WAGON_HIST): it swings around corners behind him instead of
+  // teleporting to a fixed offset when he turns, which was half of
+  // the "moving sideways" read. Its view follows the travel
+  // direction at the anchor — the narrow rear view up/down, the side
+  // view left/right. The wagon's centre sits 50px behind Alvin's
+  // centre on the path when travelling up/down (a clear gap, as the
+  // up view already had) and 33px when travelling left/right
+  // (hitched close, as before).
+  const wFacing = wagonFacing();
+  ents.push({ y: Math.max(G.ay + 3, wFacing.y + 20), fn: () => {
     // Wagon wobble: a gentle rock + tiny sway, pure functions of
     // Alvin's own distance walked (same step length as his bob), so
     // it rocks in phase with his steps and can never jump — when he
@@ -4791,13 +4841,9 @@ function drawWorld() {
     const wStep = STEP_LEN;
     const wob = 0.04 * Math.sin(Math.PI * G.alvinDist / wStep);
     const wobY = 0.5 - 0.5 * Math.cos(2 * Math.PI * G.alvinDist / wStep); // one dip per step, like the bob
-    let wx, wy;
-    if (wUp) { wx = G.ax; wy = G.ay + 12 + wobY; }
-    else if (wDir === "down") { wx = G.ax; wy = G.ay - 54 + wobY; }
-    else { wx = G.ax - af * 33; wy = G.ay - 36 + wobY; }
-    ctx.save(); ctx.translate(wx, wy); ctx.scale(3, 3);
+    ctx.save(); ctx.translate(wFacing.x, wFacing.y - 20 + wobY); ctx.scale(3, 3);
     ctx.translate(0, 7); ctx.rotate(wob); ctx.translate(0, -7); // pivot at the wheelbase
-    drawWagon(ctx, 0, 0, rescuedCount(), seasonKey(), G.alvinDist, wDir); ctx.restore();
+    drawWagon(ctx, 0, 0, rescuedCount(), seasonKey(), G.alvinDist, wFacing.dir); ctx.restore();
     drawWalkChar(ctx, "alvin", G.ax, G.ay + 3, 51, G.alvinDir, G.alvinMoving, G.alvinDist);
   } });
   // player (walk-sheet frames when the lead has one; feet on the tile point)
@@ -6283,12 +6329,12 @@ let INTRO_STEPS = null;
 function startIntro() {
   const T = TEXT.intro;
   INTRO_STEPS = [
-    { scene: "drive", lines: T.ride, minT: 6 },
-    { scene: "idea", lines: T.talk, minT: 6 },
+    { scene: "drive", lines: T.ride, minT: 6, boxTop: true },
+    { scene: "idea", lines: T.talk, minT: 6, boxTop: true },
     { scene: "why", lines: T.why, minT: 7 },
-    { scene: "seeds", lines: T.seeds, minT: 8 },
-    { scene: "sprouts", lines: T.sprouts, minT: 5 },
-    { scene: "scatter", lines: T.scatter, minT: 8 },
+    { scene: "seeds", lines: T.seeds, minT: 8, boxTop: true },
+    { scene: "sprouts", lines: T.sprouts, minT: 5, boxTop: true },
+    { scene: "scatter", lines: T.scatter, minT: 8, boxTop: true },
     { scene: "map", lines: T.map, minT: 4.5 },
   ];
   G.intro = { step: 0, t: 0, line: 0, chars: 0, page: 0, tail: 0 };
@@ -6428,16 +6474,16 @@ function drawIntroDrive(I, parked) {
   ctx.fillStyle = "#f4b95e"; ctx.fillRect(v.x0, 62, v.x1 - v.x0, 50);
   ctx.fillStyle = "#f8d98a"; ctx.fillRect(v.x0, 112, v.x1 - v.x0, 40);
   ctx.fillStyle = "rgba(255,217,122,0.28)"; // low golden sun + halo
-  ctx.beginPath(); ctx.arc(398, 94, 42, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(405, 115, 42, 0, 7); ctx.fill();
   ctx.fillStyle = "#ffd97a";
-  ctx.beginPath(); ctx.arc(398, 94, 25, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(405, 115, 25, 0, 7); ctx.fill();
   ctx.fillStyle = "rgba(255,217,122,0.14)"; // low sun rays, fanning up
   for (const [dx, dy] of [[-62, -34], [-30, -52], [6, -56], [40, -48], [66, -26]]) {
-    ctx.beginPath(); ctx.moveTo(398, 94); ctx.lineTo(398 + dx, 94 + dy); ctx.lineTo(398 + dx + 10, 94 + dy + 4); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(405, 115); ctx.lineTo(405 + dx, 115 + dy); ctx.lineTo(405 + dx + 10, 115 + dy + 4); ctx.closePath(); ctx.fill();
   }
   ctx.strokeStyle = "rgba(60,50,40,0.7)"; ctx.lineWidth = 1.5; // birds, riding the evening
   for (let k = 0; k < 3; k++) {
-    const bxx = ((110 + t * 5 + k * 150) % 560) - 40, byy = 64 + k * 14;
+    const bxx = ((110 + t * 5 + k * 150) % 560) - 40, byy = 84 + k * 14;
     ctx.beginPath(); ctx.moveTo(bxx - 5, byy); ctx.quadraticCurveTo(bxx, byy - 4, bxx + 5, byy); ctx.stroke();
   }
   ctx.fillStyle = "#6fa055"; // the far hill, hazier, with its own vineyard rows
@@ -6455,25 +6501,36 @@ function drawIntroDrive(I, parked) {
   const dashOff = parked ? 0 : (t * 58) % 46;
   for (let x = v.x0 - dashOff; x < v.x1; x += 46) ctx.fillRect(x, 292, 24, 3);
   if (!parked) {
+    // D-028: the truck was ~1.5x too big for the people (wheels a
+    // metre and a third across). At 0.75x it reads as a truck in the
+    // landscape without towering over the vineyard rows.
+    ctx.save(); ctx.translate(150, 258); ctx.scale(0.75, 0.75); ctx.translate(-150, -258);
     drawIntroTruck(150, 258, t * 58 / 11, Math.sin(t * 9) * 0.9);
+    ctx.restore();
   } else {
+    ctx.save(); ctx.translate(138, 258); ctx.scale(0.75, 0.75); ctx.translate(-138, -258);
     drawIntroTruck(138, 258, 0, 0);
+    ctx.restore();
+    ctx.save(); ctx.translate(322, 258); ctx.scale(0.65, 0.65); ctx.translate(-322, -258);
     drawIntroStand(322, 258);
+    ctx.restore();
     if (I.line >= 2) { // the thought lands: bubbles up to a berry cluster
+      // the big bubble sits 10 lower than before, clear of the top
+      // dialogue box (D-028: the box moved to the top on this step)
       ctx.fillStyle = "rgba(248,248,240,0.85)";
-      ctx.beginPath(); ctx.arc(196, 196, 4, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(216, 172, 6, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(242, 144, 9, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(196, 206, 4, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(216, 182, 6, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(242, 154, 9, 0, 7); ctx.fill();
       ctx.fillStyle = "rgba(248,248,240,0.94)";
-      ctx.beginPath(); ctx.ellipse(306, 108, 66, 40, 0, 0, 7); ctx.fill();
-      const berry = [[284, 98], [300, 92], [316, 98], [292, 110], [308, 110], [300, 120]];
+      ctx.beginPath(); ctx.ellipse(306, 118, 66, 40, 0, 0, 7); ctx.fill();
+      const berry = [[284, 108], [300, 102], [316, 108], [292, 120], [308, 120], [300, 130]];
       for (const b of berry) {
         ctx.fillStyle = "#4a3a8e";
         ctx.beginPath(); ctx.arc(b[0], b[1], 8, 0, 7); ctx.fill();
         ctx.fillStyle = "#8f7fe0";
         ctx.beginPath(); ctx.arc(b[0] - 2.5, b[1] - 2.5, 2.6, 0, 7); ctx.fill();
       }
-      ctx.fillStyle = "#3e7d33"; ctx.fillRect(298, 82, 4, 7); // stem
+      ctx.fillStyle = "#3e7d33"; ctx.fillRect(298, 92, 4, 7); // stem
     }
   }
 }
@@ -6599,65 +6656,88 @@ function drawIntroSeeds(I, sprouted) {
   ctx.fillStyle = "#8a5a33"; ctx.fillRect(v.x0, 252, v.x1 - v.x0, v.y1 - 252); // floor
   ctx.fillStyle = "rgba(60,36,18,0.35)";
   for (let y = 266; y < v.y1; y += 14) ctx.fillRect(v.x0, y, v.x1 - v.x0, 1.5);
-  // a window, winter light
-  ctx.fillStyle = "#4a3220"; ctx.fillRect(148, 52, 66, 92);
-  ctx.fillStyle = "#cfe0e8"; ctx.fillRect(152, 56, 58, 84);
-  ctx.fillStyle = "#e8f0f2"; ctx.fillRect(152, 56, 58, 30);
-  ctx.fillStyle = "#4a3220"; ctx.fillRect(178, 56, 4, 84); ctx.fillRect(152, 96, 58, 4);
+  // a window, winter light — D-028: at person scale (a window is
+  // ~1.2m, not 5.5m), low on the wall where a window belongs
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(205, 204, 20, 22);
+  ctx.fillStyle = "#cfe0e8"; ctx.fillRect(207, 206, 16, 18);
+  ctx.fillStyle = "#e8f0f2"; ctx.fillRect(207, 206, 16, 7);
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(214, 206, 2, 18); ctx.fillRect(207, 214, 16, 2);
   // a small framed print on the wall between window and cabinet
-  ctx.fillStyle = "#4a3220"; ctx.fillRect(238, 64, 46, 36);
-  ctx.fillStyle = "#cfe0e8"; ctx.fillRect(242, 68, 38, 28);
-  ctx.fillStyle = "#4c8a3a"; ctx.fillRect(242, 84, 38, 12);
-  ctx.fillStyle = "#ffd97a"; ctx.beginPath(); ctx.arc(272, 76, 4, 0, 7); ctx.fill();
-  // the refrigerator
-  ctx.fillStyle = "#dde2e5"; ctx.fillRect(36, 84, 68, 168);
-  ctx.fillStyle = "#c3c9cd"; ctx.fillRect(36, 118, 68, 3);
-  ctx.fillStyle = "#8f959c"; ctx.fillRect(96, 96, 4, 14); ctx.fillRect(96, 128, 4, 26);
-  ctx.fillStyle = "#e8c832"; ctx.fillRect(48, 138, 7, 7); // a magnet, and a note
-  ctx.fillStyle = "#f6f0fa"; ctx.fillRect(58, 136, 16, 20);
-  ctx.fillStyle = "#8f959c"; ctx.fillRect(61, 141, 10, 1); ctx.fillRect(61, 145, 10, 1); ctx.fillRect(61, 149, 7, 1); // lines on the note
-  ctx.fillStyle = "#c03a5a"; ctx.fillRect(78, 138, 6, 6); // a second magnet
-  ctx.fillStyle = "#a85f32"; ctx.fillRect(62, 70, 10, 12); // the cinnamon jar, on top of the fridge
-  ctx.fillStyle = "#5d3a1e"; ctx.fillRect(62, 68, 10, 3);
-  ctx.fillStyle = "#f2ead8"; ctx.fillRect(64, 75, 6, 4);
-  // the china cabinet
-  ctx.fillStyle = "#4a3220"; ctx.fillRect(316, 56, 136, 196);
-  ctx.fillStyle = "#93aeb2"; ctx.fillRect(326, 76, 52, 76); ctx.fillRect(390, 76, 52, 76);
-  ctx.fillStyle = "#4a3220"; ctx.fillRect(326, 160, 116, 6); ctx.fillRect(326, 196, 116, 6);
-  ctx.fillStyle = "#3a2818"; ctx.fillRect(312, 51, 144, 5); // crown moulding on top
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(255, 198, 12, 10);
+  ctx.fillStyle = "#cfe0e8"; ctx.fillRect(257, 200, 8, 6);
+  ctx.fillStyle = "#4c8a3a"; ctx.fillRect(257, 204, 8, 2);
+  ctx.fillStyle = "#ffd97a"; ctx.beginPath(); ctx.arc(261, 202, 1.5, 0, 7); ctx.fill();
+  // a second small print, and a wall clock on the bare wall
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(96, 196, 10, 8);
+  ctx.fillStyle = "#cfe0e8"; ctx.fillRect(98, 198, 6, 4);
+  ctx.fillStyle = "#f2ead8"; ctx.beginPath(); ctx.arc(325, 178, 6, 0, 7); ctx.fill();
+  ctx.fillStyle = "#4a3220"; ctx.beginPath(); ctx.arc(325, 178, 6, 0, 7); ctx.stroke();
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(325, 173, 1, 4); ctx.fillRect(325, 178, 3, 1);
+  // a bookshelf, and a doorway at the room's far end
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(60, 222, 12, 30);
+  ctx.fillStyle = "#3a2818"; ctx.fillRect(60, 232, 12, 1); ctx.fillRect(60, 242, 12, 1);
+  ctx.fillStyle = "#b03a2e"; ctx.fillRect(62, 224, 2, 8); ctx.fillStyle = "#2f7d33"; ctx.fillRect(65, 224, 2, 8);
+  ctx.fillStyle = "#c9a24a"; ctx.fillRect(68, 224, 2, 8); ctx.fillStyle = "#4a3a8e"; ctx.fillRect(62, 234, 2, 8);
+  ctx.fillStyle = "#8a5a33"; ctx.fillRect(65, 247, 5, 2);
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(430, 218, 16, 34);
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(432, 220, 12, 32);
+  ctx.fillStyle = "#ffd97a"; ctx.fillRect(441, 236, 2, 2);
+  ctx.fillStyle = "#3a2818"; ctx.fillRect(428, 216, 20, 2);
+  // the refrigerator — a fridge is a person's height, not six of them
+  ctx.fillStyle = "#dde2e5"; ctx.fillRect(110, 222, 13, 30);
+  ctx.fillStyle = "#c3c9cd"; ctx.fillRect(110, 234, 13, 1);
+  ctx.fillStyle = "#8f959c"; ctx.fillRect(120, 228, 1, 4); ctx.fillRect(120, 238, 1, 6);
+  ctx.fillStyle = "#e8c832"; ctx.fillRect(113, 240, 2, 2); // a magnet, and a note
+  ctx.fillStyle = "#f6f0fa"; ctx.fillRect(115, 238, 4, 5);
+  ctx.fillStyle = "#8f959c"; ctx.fillRect(116, 240, 2, 1); ctx.fillRect(116, 242, 2, 1); // lines on the note
+  ctx.fillStyle = "#c03a5a"; ctx.fillRect(118, 240, 1, 1); // a second magnet
+  ctx.fillStyle = "#a85f32"; ctx.fillRect(114, 218, 3, 4); // the cinnamon jar, on top of the fridge
+  ctx.fillStyle = "#5d3a1e"; ctx.fillRect(114, 217, 3, 1);
+  ctx.fillStyle = "#f2ead8"; ctx.fillRect(115, 219, 1, 2);
+  // the china cabinet — a cabinet is a person's height and a bit
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(350, 218, 26, 34);
+  ctx.fillStyle = "#93aeb2"; ctx.fillRect(353, 221, 9, 12); ctx.fillRect(364, 221, 9, 12);
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(353, 233, 20, 1); ctx.fillRect(353, 240, 20, 1);
+  ctx.fillStyle = "#3a2818"; ctx.fillRect(348, 216, 30, 2); // crown moulding on top
   ctx.fillStyle = "rgba(255,255,255,0.35)"; // glass glints, window light on the panes
-  ctx.fillRect(334, 80, 3, 60); ctx.fillRect(398, 80, 3, 60);
-  ctx.fillStyle = "#c9a24a"; ctx.fillRect(348, 178, 3, 3); ctx.fillRect(416, 178, 3, 3); // drawer knobs
+  ctx.fillRect(355, 222, 1, 10); ctx.fillRect(367, 222, 1, 10);
+  ctx.fillStyle = "#c9a24a"; ctx.fillRect(357, 245, 1, 1); ctx.fillRect(369, 245, 1, 1); // drawer knobs
   ctx.fillStyle = "#f2ead8"; // plates behind the glass
-  for (const [px, py, r] of [[344, 100, 11], [362, 100, 11], [406, 100, 11], [424, 100, 11], [352, 132, 9], [416, 132, 9]]) {
-    ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
+  for (const [px, py] of [[357, 225], [363, 225], [368, 225], [360, 230]]) {
+    ctx.beginPath(); ctx.arc(px, py, 2, 0, 7); ctx.fill();
   }
-  ctx.fillStyle = "#6f4a26"; ctx.fillRect(326, 166, 116, 28); // drawers
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(353, 243, 20, 5); // drawers
   // the tray on top of the cabinet: peat pellets, then green
-  ctx.fillStyle = "#6f4a26"; ctx.fillRect(340, 46, 88, 10);
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(352, 214, 16, 2);
   ctx.fillStyle = "#4a3220";
-  for (let k = 0; k < 6; k++) ctx.fillRect(346 + k * 14, 49, 9, 5);
-  ctx.fillStyle = "#f6f0fa"; ctx.fillRect(432, 48, 16, 8); // the folded towel, waiting on the cabinet top
-  ctx.fillStyle = "#c3c9cd"; ctx.fillRect(432, 51, 16, 1);
-  ctx.fillStyle = "#a85f32"; ctx.fillRect(436, 53, 2, 2); ctx.fillRect(441, 52, 2, 2); // cinnamon specks
+  for (let k = 0; k < 6; k++) ctx.fillRect(354 + k * 2, 215, 2, 1);
+  ctx.fillStyle = "#f6f0fa"; ctx.fillRect(370, 214, 4, 2); // the folded towel, waiting on the cabinet top
+  ctx.fillStyle = "#c3c9cd"; ctx.fillRect(370, 215, 4, 1);
+  ctx.fillStyle = "#a85f32"; ctx.fillRect(371, 213, 1, 1); ctx.fillRect(373, 214, 1, 1); // cinnamon specks
   if (sprouted) {
     ctx.fillStyle = "#4c8a3a";
     for (let k = 0; k < 6; k++) {
-      const sx = 350 + k * 14;
-      ctx.fillRect(sx, 42, 2, 5); ctx.fillRect(sx - 2, 41, 6, 2.5);
+      const sx = 355 + k * 2;
+      ctx.fillRect(sx, 211, 1, 3); ctx.fillRect(sx - 1, 210, 3, 1);
     }
   } else {
     ctx.fillStyle = "#d8c9a0"; // the seeds themselves, barely
-    for (let k = 0; k < 6; k++) ctx.fillRect(349 + k * 14, 50, 2, 2);
+    for (let k = 0; k < 6; k++) ctx.fillRect(354 + k * 2, 215, 1, 1);
   }
   if (!sprouted) {
+    // the dining table and chairs, at person scale, mid-room
+    ctx.fillStyle = "#6f4a26"; ctx.fillRect(265, 244, 30, 3);
+    ctx.fillRect(268, 247, 2, 5); ctx.fillRect(290, 247, 2, 5);
+    ctx.fillStyle = "#4a3220";
+    ctx.fillRect(252, 242, 2, 10); ctx.fillRect(252, 246, 8, 2); // chair, left
+    ctx.fillRect(308, 242, 2, 10); ctx.fillRect(302, 246, 8, 2); // chair, right
     // Frank carries the folded towel from fridge to cabinet, then works there
-    introWalkTo("frank", 128, 252, 292, 252, t, 0.8, 4.6, 22);
+    introWalkTo("frank", 150, 252, 330, 252, t, 0.8, 4.6, 22);
     if (I.line <= 1) { // the folded, damp paper towel, cinnamon and all
-      const fx = lerp(128, 292, seg(t, 0.8, 4.6));
-      ctx.fillStyle = "#f6f0fa"; ctx.fillRect(fx + 9, 234, 13, 9);
+      const fx = lerp(150, 330, seg(t, 0.8, 4.6));
+      ctx.fillStyle = "#f6f0fa"; ctx.fillRect(fx + 4, 246, 5, 3);
       ctx.fillStyle = "#a85f32";
-      ctx.fillRect(fx + 12, 237, 2, 2); ctx.fillRect(fx + 17, 240, 2, 2); ctx.fillRect(fx + 14, 242, 2, 2);
+      ctx.fillRect(fx + 6, 247, 1, 1); ctx.fillRect(fx + 8, 248, 1, 1);
     }
     drawWalkChar(ctx, "constance", 196, 266, 22, "right", false, 0, "fall");
     const st = INTRO_STEPS[I.step];
@@ -6667,30 +6747,30 @@ function drawIntroSeeds(I, sprouted) {
   }
   // sprouts: a tray down on the low table, and Frank tending it
   ctx.fillStyle = "rgba(255,230,150,0.10)"; // the window's light, falling on the table
-  ctx.beginPath(); ctx.moveTo(170, 140); ctx.lineTo(210, 140); ctx.lineTo(330, 250); ctx.lineTo(285, 250); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#8a3b2a"; ctx.beginPath(); ctx.ellipse(292, 270, 66, 7, 0, 0, 7); ctx.fill(); // a braided rug
-  ctx.fillStyle = "#a85f32"; ctx.beginPath(); ctx.ellipse(292, 270, 52, 5, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = "#6f4a26"; ctx.fillRect(246, 240, 92, 6);
-  ctx.fillRect(252, 246, 5, 12); ctx.fillRect(327, 246, 5, 12);
-  ctx.fillStyle = "#4a3220"; ctx.fillRect(252, 230, 80, 10);
+  ctx.beginPath(); ctx.moveTo(210, 226); ctx.lineTo(222, 226); ctx.lineTo(258, 252); ctx.lineTo(246, 252); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#8a3b2a"; ctx.beginPath(); ctx.ellipse(292, 270, 26, 3, 0, 0, 7); ctx.fill(); // a braided rug
+  ctx.fillStyle = "#a85f32"; ctx.beginPath(); ctx.ellipse(292, 270, 20, 2, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(276, 244, 16, 3);
+  ctx.fillRect(278, 247, 2, 5); ctx.fillRect(288, 247, 2, 5);
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(277, 241, 14, 2);
   ctx.fillStyle = "#4c8a3a";
   for (let k = 0; k < 5; k++) { // two small leaves on a stem, each one
-    const sx = 262 + k * 15;
-    ctx.fillRect(sx, 222, 2, 8);
-    ctx.fillRect(sx - 3, 220, 5, 3); ctx.fillRect(sx + 1, 220, 5, 3);
+    const sx = 279 + k * 2;
+    ctx.fillRect(sx, 238, 1, 3);
+    ctx.fillRect(sx - 1, 237, 3, 1);
   }
   ctx.fillStyle = "#a8d88a"; // window light catching the leaf tops
-  for (let k = 0; k < 5; k++) ctx.fillRect(260 + k * 15, 219, 2, 1);
+  for (let k = 0; k < 5; k++) ctx.fillRect(278 + k * 2, 237, 1, 1);
   drawWalkChar(ctx, "constance", 368, 252, 22, "left", false, 0, "fall");
   drawWalkChar(ctx, "alvin", 168, 268, 26, "right", false, 0, "fall");
   if (I.line >= 2) { // the watering: gentle, and often
     drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0, "fall");
     ctx.fillStyle = "#8f959c";
-    ctx.fillRect(238, 230, 10, 7); ctx.fillRect(246, 233, 9, 2);
+    ctx.fillRect(238, 240, 4, 3); ctx.fillRect(242, 241, 3, 1);
     ctx.fillStyle = "#7ec8f2";
     for (let i = 0; i < 9; i++) {
       const ph = (t * 1.4 + i * 0.37) % 1;
-      ctx.fillRect(254 + ph * 13, 235 + ph * ph * 9, 2, 2);
+      ctx.fillRect(244 + ph * 6, 242 + ph * ph * 5, 1, 1);
     }
   } else {
     drawWalkChar(ctx, "frank", 226, 254, 22, "right", false, 0, "fall");
@@ -6704,11 +6784,15 @@ function drawIntroYard() {
       ctx.drawImage(tileCanvas(".", tx, ty, 0), tx * 16, ty * 16);
   ctx.fillStyle = "#c9b083"; ctx.fillRect(v.x0, 216, v.x1 - v.x0, 14); // path
   // the yard scenes are fall 2022 evenings at home: fall dressing, lights on
-  drawHouseProp(ctx, 26, 42, "fall", true);
-  drawBarnProp(ctx, 372, 36, "fall", true);
+  // D-028: the house and barn were drawn at 1x, so the door was barely
+  // taller than a person and the house read as a dollhouse next to
+  // them. At 1.4x/1.3x the door is ~1.6x character height — the game's
+  // own canon — and the fence posts are a metre tall, as a fence is.
+  ctx.save(); ctx.translate(26, 42); ctx.scale(1.4, 1.4); drawHouseProp(ctx, 0, 0, "fall", true); ctx.restore();
+  ctx.save(); ctx.translate(368, 40); ctx.scale(1.3, 1.3); drawBarnProp(ctx, 0, 0, "fall", true); ctx.restore();
   ctx.fillStyle = "#8a5a33";
-  for (let x = 150; x < 340; x += 14) ctx.fillRect(x, 120, 3, 10);
-  ctx.fillRect(150, 123, 190, 2);
+  for (let x = 150; x < 340; x += 14) ctx.fillRect(x, 118, 3, 16);
+  ctx.fillRect(150, 121, 190, 2);
 }
 function introWalkTo(key, x0, y0, x1, y1, t, t0, t1, wpx) {
   const p = seg(t, t0, t1);
@@ -6729,12 +6813,13 @@ function drawIntroScatter(I) {
   drawWalkChar(ctx, "zoey", 228, 264, 20, "right", false, 0, "fall");
   drawWalkChar(ctx, "lily", 210, 256, 18, "right", false, 0, "fall");
   // moving day: boxes by the house door, taped and waiting, and a suitcase
-  ctx.fillStyle = "#b98a56"; ctx.fillRect(96, 224, 26, 20); ctx.fillRect(124, 228, 22, 16);
-  ctx.fillRect(100, 208, 20, 16);
-  ctx.fillStyle = "#8a5a33"; ctx.fillRect(96, 224, 26, 2); ctx.fillRect(124, 228, 22, 2); ctx.fillRect(100, 208, 20, 2);
-  ctx.fillStyle = "#d8c9a0"; ctx.fillRect(108, 224, 3, 20); ctx.fillRect(134, 228, 3, 16); ctx.fillRect(109, 208, 3, 16); // tape
-  ctx.fillStyle = "#6f4a26"; ctx.fillRect(150, 232, 18, 12); // the suitcase
-  ctx.fillStyle = "#4a3220"; ctx.fillRect(156, 228, 6, 4);
+  // D-028: a moving box is knee-high, not person-high
+  ctx.fillStyle = "#b98a56"; ctx.fillRect(104, 230, 12, 10); ctx.fillRect(120, 233, 10, 8);
+  ctx.fillRect(107, 222, 9, 8);
+  ctx.fillStyle = "#8a5a33"; ctx.fillRect(104, 230, 12, 1); ctx.fillRect(120, 233, 10, 1); ctx.fillRect(107, 222, 9, 1);
+  ctx.fillStyle = "#d8c9a0"; ctx.fillRect(109, 230, 1, 10); ctx.fillRect(124, 233, 1, 8); ctx.fillRect(111, 222, 1, 8); // tape
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(132, 235, 9, 6); // the suitcase
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(135, 233, 3, 2);
   // the goose: saunters in, then thinks better of it
   let gooseX;
   if (t < 2.5) gooseX = 580;
@@ -6856,7 +6941,10 @@ function drawIntroDialogue() {
   // transform can crop the 480-wide stage on a narrow screen)
   const v = stageView();
   const w = Math.min(448, (v.x1 - v.x0) - 32), h = 66;
-  const bx = (v.x0 + v.x1) / 2 - w / 2, by = 320 - 76;
+  // D-028: on the steps whose action plays low on the stage (the dining
+  // room floor, the scatter), the box goes at the TOP so the words
+  // never cover the people, the goose, or the tipping wagon.
+  const bx = (v.x0 + v.x1) / 2 - w / 2, by = st.boxTop ? v.y0 + 8 : 320 - 76;
   drawBox(bx, by, w, h, true); // dialogue box: sprig in the corner (Pass 15)
   const pages = textPages(line, introWrapChars());
   if (I.page === undefined) I.page = 0;
@@ -6887,7 +6975,9 @@ function drawIntro() {
   ctx.globalAlpha = 0.75;
   // the last step has nothing after it, so B there leaves the cutscene
   const skipLabel = I.step >= INTRO_STEPS.length - 1 ? TEXT.intro.skipLast : TEXT.intro.skip;
-  drawText(skipLabel, stageView().x1 - 8, 8, 10, "#f2ead8", "right");
+  // the skip label sits opposite the dialogue box, so it never sits on it
+  if (st.boxTop) drawText(skipLabel, stageView().x1 - 8, 312, 10, "#f2ead8", "right");
+  else drawText(skipLabel, stageView().x1 - 8, 8, 10, "#f2ead8", "right");
   ctx.globalAlpha = 1;
 }
 
