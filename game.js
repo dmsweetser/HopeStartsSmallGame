@@ -1894,21 +1894,18 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       for (let i = 0; i < 5; i++) R(hz[0] + 2 + rng() * (hz[2] - 10), hz[1] + 2, 7, 5, rng() < 0.5 ? "#3e7d33" : "#57a047");
     }
     if (variant === 2) flowers(3, ["#e88bb0", "#f2ead8"]);
-  } else if (ch === "C") { // commercial: clean pavement, parking lines, the odd block
+  } else if (ch === "C") { // commercial: clean pavement, parking lines, the odd tree.
+    // D-020: the per-tile dollhouse block is gone — commercial
+    // buildings are multi-tile props now (placeCommercial /
+    // drawCommercialProp), so every C tile is pavement: parking lots
+    // under and around the shops, never a checkerboard of tiny
+    // boxes. The variant-3 seasonal tree stays (a parking-lot tree).
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.18, 2, 0, TS);
     R(0, 47, TS, 3, dark); R(47, 0, 3, TS, dark);
-    if (feat === 1) {
-      R(12, 24, 72, 10, "rgba(40,44,48,0.3)");
-      R(12, 18, 72, 60, "#bcc2c6"); R(12, 18, 72, 9, "#8b9096");
-      g.strokeStyle = "#5a6066"; g.lineWidth = 2; g.strokeRect(13, 19, 70, 58);
-      R(21, 39, 15, 15, "#5a6a72"); R(60, 39, 15, 15, "#5a6a72");
-      R(22, 40, 6, 6, "#8fb6c4"); R(61, 40, 6, 6, "#8fb6c4");
-      R(42, 57, 12, 21, "#4a4a55");
-    } else {
-      g.fillStyle = "#dfe3e6";
-      for (let x = 12; x < 90; x += 24) { g.fillRect(x, 12, 3, 27); g.fillRect(x, 60, 3, 27); }
-      if (variant === 3) {
+    g.fillStyle = "#dfe3e6";
+    for (let x = 12; x < 90; x += 24) { g.fillRect(x, 12, 3, 27); g.fillRect(x, 60, 3, 27); }
+    if (variant === 3) {
         // Pass 20: the lone commercial tree wears the season like the
         // woods do. Summer keeps the exact old LEAF palette
         // (SEASON_TREE.summer.canopy IS LEAF); fall cycles
@@ -1925,7 +1922,6 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
           if (season === "spring") { flower(76, 8, STC.blossom[0]); flower(86, 12, STC.blossom[1]); }
         }
       }
-    }
   } else if (ch === "~") { // water: bold wave shapes, a few sparkles, gradient sand + foam shores
     // Seasonal water (Pass 2): summer keeps the palette exactly; the
     // other seasons re-tint the water and add their own surface life.
@@ -2748,6 +2744,50 @@ function drawWorldHouseProp(g, px, bottomY, roofIdx, seed) {
     g.fillStyle = "#eef2f6"; g.fillRect(px + 38, bottomY - 2, 20, 1); // snow on the step
   }
 }
+// A shop at house scale (D-020): the same 96x83 art box as a world
+// house, drawn x1.5 and bottom-anchored on its 3x2 block, but a
+// storefront instead of a cottage — flat roof with a parapet and a
+// sign band, big shop windows flanking a central door, and a striped
+// awning whose colours follow the season (the stands' table). Four
+// facade variants by shopIdx; the sign band carries the shop's accent
+// with three dots, never text. Lit windows at dusk like the houses;
+// snow on the flat roof in winter.
+const SHOP_FACADES = [
+  { wall: "#b06a4a", trim: "#7e4028", sign: "#3a5a7e" },
+  { wall: "#e8dcc0", trim: "#8a7a5a", sign: "#7e3a3a" },
+  { wall: "#9ab87a", trim: "#5a7e46", sign: "#3a5a7e" },
+  { wall: "#8a9ab0", trim: "#5a6a7e", sign: "#a85a2a" },
+];
+function drawCommercialProp(g, px, bottomY, shopIdx) {
+  const fc = SHOP_FACADES[shopIdx % SHOP_FACADES.length];
+  const sn = seasonKey();
+  const sh = SEASON_STAND[sn] || SEASON_STAND.summer;
+  const isLit = darkness() > 0.15;
+  g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 3, bottomY - 3, 90, 4); // ground shadow
+  g.fillStyle = fc.wall; g.fillRect(px + 6, bottomY - 50, 84, 50); // walls
+  g.strokeStyle = fc.trim; g.lineWidth = 1; g.strokeRect(px + 6.5, bottomY - 49.5, 83, 49);
+  // flat roof: parapet slab + cap, a vent box on top
+  g.fillStyle = fc.trim; g.fillRect(px + 4, bottomY - 58, 88, 8);
+  g.fillStyle = "#5a6066"; g.fillRect(px + 4, bottomY - 58, 88, 2);
+  g.fillStyle = "#8a9096"; g.fillRect(px + 66, bottomY - 66, 12, 8); // vent box
+  g.fillStyle = "#6a7076"; g.fillRect(px + 66, bottomY - 67, 12, 2);
+  // sign band across the front
+  g.fillStyle = fc.sign; g.fillRect(px + 10, bottomY - 48, 76, 8);
+  g.fillStyle = "#f2ead8";
+  g.fillRect(px + 30, bottomY - 46, 4, 4); g.fillRect(px + 46, bottomY - 46, 4, 4); g.fillRect(px + 62, bottomY - 46, 4, 4);
+  // striped awning over the shopfront
+  g.fillStyle = sh.awning; g.fillRect(px + 8, bottomY - 38, 80, 6);
+  g.fillStyle = sh.stripe;
+  for (let x = px + 14; x < px + 86; x += 12) g.fillRect(x, bottomY - 38, 6, 6);
+  g.fillStyle = sh.shade; g.fillRect(px + 8, bottomY - 32, 80, 2);
+  // big shop windows flanking a central door
+  litWindow(g, px + 12, bottomY - 28, 16, 14, isLit, sh.snow ? "#cfe0ea" : "#ffd97a");
+  litWindow(g, px + 68, bottomY - 28, 16, 14, isLit, sh.snow ? "#cfe0ea" : "#ffd97a");
+  g.fillStyle = fc.trim; g.fillRect(px + 41, bottomY - 28, 14, 28); // door
+  g.fillStyle = "#ffd97a"; g.fillRect(px + 51, bottomY - 14, 2, 2); // knob
+  g.fillStyle = "#dcba7e"; g.fillRect(px + 38, bottomY - 2, 20, 2); // step
+  if (sh.snow) snowCap(g, px + 4, bottomY - 58, 88, 3); // snow on the flat roof
+}
 // Seasonal canvas for the wagon bed (Pass 11): the bed is lined with a
 // canvas sheet whose pattern changes with the season — open weave in
 // summer, leaf-strewn in fall, snow-dusted in winter, flower-patterned
@@ -3069,7 +3109,7 @@ const G = {
   day: 1, clockMin: 8 * 60, playtime: 0, encCooldown: 0, stepAcc: 0,
   restX: 0, restY: 0, endgame: null, forageDay: {},
   sites: [], forage: [], stands: [], props: [], houseTile: null, barnTile: null,
-  wanderers: [], worldHouses: [], clearTiles: new Set(),
+  wanderers: [], worldHouses: [], commercial: [], clearTiles: new Set(),
   wild: [], wildFound: {}, wildOrder: [], fullGatherDone: false,
   faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
 };
@@ -3118,6 +3158,7 @@ function standAt(tx, ty) {
 // (The start house's art fits its 4x3 footprint exactly.)
 function propSolidRect(p) {
   if (p.kind === "worldhouse") return { x: p.x, y: p.y - 1, w: p.w, h: p.h + 1, door: null };
+  if (p.kind === "commercial") return { x: p.x, y: p.y - 1, w: p.w, h: p.h + 1, door: null };
   if (p.kind === "barn") return { x: p.x, y: p.y, w: p.w, h: p.h + 1, door: { x: p.x + 2, y: p.y + p.h } };
   return { x: p.x, y: p.y, w: p.w, h: p.h, door: null };
 }
@@ -3208,11 +3249,12 @@ function placeWorld() {
     }
     return { name: p.name, x: best.x, y: best.y, def: p, done: false };
   });
-  // forage brambles: ~120 deterministic nodes
+  // forage brambles: 200 deterministic random nodes, plus the route
+  // streams in placeRouteBrambles below (terminus + path-side)
   const rng = mulberry32(20261129);
   G.forage = [];
   let guard = 0;
-  while (G.forage.length < 120 && guard++ < 6000) {
+  while (G.forage.length < 200 && guard++ < 12000) {
     const x = 8 + ((rng() * (G.cols - 16)) | 0), y = 8 + ((rng() * (G.rows - 16)) | 0);
     const c = tileAt(x, y);
     if (".MW".indexOf(c) < 0) continue;
@@ -3241,6 +3283,8 @@ function placeWorld() {
     if (ok) for (const s of G.stands) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 6) { ok = false; break; }
     if (ok) G.wild.push({ id: G.wild.length, x: x, y: y });
   }
+  placeCommercial();
+  placeRouteBrambles();
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
   G.wanderers = keys.map((k, i) => ({
@@ -3295,6 +3339,147 @@ function placeWorldHouses() {
       const prop = { x: x, y: y, w: 3, h: 2, kind: "worldhouse", roof: hash2(x + 91, y + 47) % 3 };
       G.worldHouses.push(prop);
       G.props.push(prop);
+    }
+  }
+}
+// Commercial districts at the characters' scale (D-020): contiguous
+// commercial tiles merge into 3x2 shop buildings, one coherent
+// building per block, drawn by drawCommercialProp at the same 96x83
+// art scale as world houses and spaced the same way (Chebyshev >= 6).
+// A block is valid only if its 3x3 solid rect (footprint + roof row
+// above) holds no road/path tile (so the guide spine stays clear),
+// no site/stand/wild/forage/end tile, nothing in the barn field
+// zone, and no overlap with any existing prop's solid rect grown by
+// 1. Leftover C tiles stay pavement: the makeTile32 C branch draws
+// parking lots, never per-tile dollhouse blocks. Runs after wild,
+// before computeClearings, so the clearings BFS treats the new
+// footprints as solid like houses. Deterministic from the grid.
+function placeCommercial() {
+  G.commercial = [];
+  const wildSet = new Set(G.wild.map(n => n.x + "," + n.y));
+  const forageSet = new Set(G.forage.map(n => n.x + "," + n.y));
+  const siteSet = new Set(G.sites.map(s => s.x + "," + s.y));
+  const inFieldZone = (x, y) => x >= G.barnTile.x - 19 && x <= G.barnTile.x + 22 && y >= G.barnTile.y + 3 && y <= G.barnTile.y + 31;
+  for (let y = 2; y < G.rows - 3 && G.commercial.length < 160; y++) {
+    for (let x = 2; x < G.cols - 3 && G.commercial.length < 160; x++) {
+      let ok = true;
+      for (let dy = 0; dy < 2 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
+        if (tileAt(x + dx, y + dy) !== "C") ok = false;
+      }
+      if (!ok) continue;
+      for (let ty = y - 1; ty <= y + 1 && ok; ty++) for (let tx = x; tx <= x + 2 && ok; tx++) {
+        const c = tileAt(tx, ty);
+        if (c === "-" || c === "=") ok = false;
+        else if (tx === G.endTile.x && ty === G.endTile.y) ok = false;
+        else if (inFieldZone(tx, ty)) ok = false;
+        else if (propAt(tx, ty) || standAt(tx, ty)) ok = false;
+        else if (siteSet.has(tx + "," + ty)) ok = false;
+        else if (wildSet.has(tx + "," + ty) || forageSet.has(tx + "," + ty)) ok = false;
+      }
+      if (!ok) continue;
+      for (const p of G.props) {
+        const r = propSolidRect(p);
+        if (x - 1 < r.x + r.w + 1 && x + 3 + 1 > r.x - 1 && y - 2 < r.y + r.h + 1 && y + 2 + 1 > r.y - 1) { ok = false; break; }
+      }
+      if (!ok) continue;
+      for (const b of G.commercial) {
+        if (Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6) { ok = false; break; }
+      }
+      if (!ok) continue;
+      const prop = { x: x, y: y, w: 3, h: 2, kind: "commercial", shop: hash2(x + 31, y + 17) % 4 };
+      G.commercial.push(prop);
+      G.props.push(prop);
+    }
+  }
+}
+// Route brambles (D-018/D-019): brambles along the journey route.
+// The journey polyline — house door -> rescue sites westward -> barn
+// door — is computable from placed data alone, so the game and the
+// placement audit agree on it exactly. (1) Terminus stream: every
+// road/path dead end within 15 tiles of the corridor gets a bramble
+// on an adjacent eligible tile, unless it is already served (a site,
+// stand, wild bush or bramble within 2 tiles), on the map edge, or
+// beside water. (2) Path-side stream: '-' path tiles within 12 of
+// the corridor, hash-gated 1-in-16, get a bramble beside the path.
+// Both run after the random stream and wild, so the random stream's
+// first 200 accepted nodes (and their save-file ids) are unchanged;
+// the reachable filter in computeClearings drops any of these that
+// end up unreachable, as usual. Distances are squared (no hypot),
+// so the JS and Python placements agree bit-for-bit.
+function placeRouteBrambles() {
+  const DIRS4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  const houseDoor = { x: G.houseTile.x + 2, y: G.houseTile.y + G.houseTile.h };
+  const barnDoor = propSolidRect(G.barnTile).door;
+  const wps = [houseDoor].concat(G.sites.slice().sort((a, b) => b.x - a.x).map(s => ({ x: s.x, y: s.y })), [barnDoor]);
+  const corridorDist2 = (x, y) => {
+    let best = Infinity;
+    for (let i = 0; i < wps.length - 1; i++) {
+      const ax = wps[i].x, ay = wps[i].y, bx = wps[i + 1].x, by = wps[i + 1].y;
+      const vx = bx - ax, vy = by - ay, wx = x - ax, wy = y - ay;
+      const L2 = vx * vx + vy * vy;
+      const t = L2 === 0 ? 0 : Math.max(0, Math.min(1, (wx * vx + wy * vy) / L2));
+      const dx = wx - t * vx, dy = wy - t * vy, d2 = dx * dx + dy * dy;
+      if (d2 < best) best = d2;
+    }
+    return best;
+  };
+  const wildSet = new Set(G.wild.map(n => n.x + "," + n.y));
+  const inFieldZone = (x, y) => x >= G.barnTile.x - 19 && x <= G.barnTile.x + 22 && y >= G.barnTile.y + 3 && y <= G.barnTile.y + 31;
+  const brambleOk = (x, y) => {
+    if (".MW".indexOf(tileAt(x, y)) < 0) return false;
+    if (structSolidAt(x, y)) return false;
+    if (inFieldZone(x, y)) return false;
+    if (wildSet.has(x + "," + y)) return false;
+    for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 3) return false;
+    for (const n of G.forage) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 7) return false;
+    return true;
+  };
+  // (1) termini
+  const poi = new Set();
+  for (const s of G.sites) poi.add(s.x + "," + s.y);
+  for (const n of G.wild) poi.add(n.x + "," + n.y);
+  for (const n of G.forage) poi.add(n.x + "," + n.y);
+  for (const s of G.stands) poi.add(s.x + "," + s.y);
+  for (let y = 0; y < G.rows; y++) {
+    for (let x = 0; x < G.cols; x++) {
+      const c = tileAt(x, y);
+      if (c !== "-" && c !== "=") continue;
+      let n = 0;
+      for (const d of DIRS4) { const nc = tileAt(x + d[0], y + d[1]); if (nc === "-" || nc === "=") n++; }
+      if (n !== 1) continue;
+      if (corridorDist2(x, y) > 225) continue; // 15^2
+      if (x <= 1 || y <= 1 || x >= G.cols - 2 || y >= G.rows - 2) continue;
+      let water = false;
+      for (const d of DIRS4) if (tileAt(x + d[0], y + d[1]) === "~") water = true;
+      if (water) continue;
+      let served = false;
+      for (const key of poi) {
+        const parts = key.split(",");
+        if (Math.abs(+parts[0] - x) + Math.abs(+parts[1] - y) <= 2) { served = true; break; }
+      }
+      if (served) continue;
+      for (const d of DIRS4) {
+        const nx = x + d[0], ny = y + d[1];
+        if (brambleOk(nx, ny)) { G.forage.push({ id: G.forage.length, x: nx, y: ny }); poi.add(nx + "," + ny); break; }
+      }
+    }
+  }
+  // (2) path-side: scan only the corridor bbox (any tile outside the
+  // waypoints bbox +/- 13 is > 12 from every segment, so it cannot
+  // pass the corridor check)
+  const x0 = Math.min.apply(null, wps.map(w => w.x)) - 13;
+  const x1 = Math.max.apply(null, wps.map(w => w.x)) + 13;
+  const y0 = Math.min.apply(null, wps.map(w => w.y)) - 13;
+  const y1 = Math.max.apply(null, wps.map(w => w.y)) + 13;
+  for (let y = Math.max(0, y0); y <= Math.min(G.rows - 1, y1); y++) {
+    for (let x = Math.max(0, x0); x <= Math.min(G.cols - 1, x1); x++) {
+      if (tileAt(x, y) !== "-") continue;
+      if (corridorDist2(x, y) > 144) continue; // 12^2
+      if (hash2(x, y) % 16 !== 0) continue;
+      for (const d of DIRS4) {
+        const nx = x + d[0], ny = y + d[1];
+        if (brambleOk(nx, ny)) { G.forage.push({ id: G.forage.length, x: nx, y: ny }); break; }
+      }
     }
   }
 }
@@ -4483,6 +4668,12 @@ function drawWorld() {
       if (p.kind === "worldhouse") { // art is 96x83, drawn x1.5; bottom on the block's south side
         ctx.save(); ctx.translate(p.x * TILE, (p.y + p.h) * TILE); ctx.scale(1.5, 1.5);
         drawWorldHouseProp(ctx, 0, 0, p.roof, hash2(p.x, p.y));
+        ctx.restore();
+        return;
+      }
+      if (p.kind === "commercial") { // same 96x83 box and scale as a house; a shopfront, not a cottage
+        ctx.save(); ctx.translate(p.x * TILE, (p.y + p.h) * TILE); ctx.scale(1.5, 1.5);
+        drawCommercialProp(ctx, 0, 0, p.shop);
         ctx.restore();
         return;
       }
