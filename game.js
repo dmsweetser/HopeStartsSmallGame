@@ -14,8 +14,27 @@
 // game sits close to the character on any display.
 const TILE = 48;
 const WALK_SPEED = 192;              // ~4 tiles per second (D-011: was 264, ~5.5 — Daniel: too fast)
-const SAVE_KEY = "hss-save-v1";
+// D-050: three save slots. The old single save (hss-save-v1) becomes
+// slot 1 — on the first boot after the update, if a legacy save
+// exists and slot 1 is empty, it is copied verbatim into slot 1.
+// The legacy key is left in place (never written again) so a failed
+// copy can never destroy the only save. The music toggle stays
+// global, not per slot.
+const LEGACY_SAVE_KEY = "hss-save-v1";
+const SLOT_KEYS = ["hss-save-slot-1", "hss-save-slot-2", "hss-save-slot-3"];
+const SLOT_PREF_KEY = "hss-slot";
 const MUSIC_KEY = "hss-music";
+function migrateLegacySave() {
+  try {
+    const legacy = localStorage.getItem(LEGACY_SAVE_KEY);
+    if (!legacy) return false;
+    if (localStorage.getItem(SLOT_KEYS[0])) return false; // already migrated
+    JSON.parse(legacy); // must be a real save, not junk
+    localStorage.setItem(SLOT_KEYS[0], legacy);
+    return true;
+  } catch (e) { return false; }
+}
+migrateLegacySave();
 const canvas = document.getElementById("game");
 const screenWrap = document.getElementById("screenwrap");
 const ctx = canvas.getContext("2d");
@@ -3534,7 +3553,8 @@ const G = {
   paused: false, registerOpen: false, mapOpen: false, bagOpen: false, bagSel: 0, bagMsg: null, intro: null,
   journalOpen: false, journalSec: 0,
   visited: null, _visCell: -1, _visitedVer: 0,
-  hasSave: !!localStorage.getItem(SAVE_KEY),
+  hasSave: slotHas(1),
+  slot: 1, // D-050: the active save slot (1-3); the pref is read just below
   toast: null, areaKey: "", areaToastT: 0,
   // run state (reset by newGame)
   lead: "frank", px: 0, py: 0, face: 1, moving: false, walkPhase: 0,
@@ -3552,6 +3572,11 @@ const G = {
   wildlife: null, // D-046: ambient birds / butterflies / fish (never saved — pure time + live bird state)
   faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
 };
+// D-050: the active slot is remembered across sessions (a global
+// pref, like the music toggle); hasSave always means "the active
+// slot holds a save".
+G.slot = readSlotPref();
+G.hasSave = slotHas(G.slot);
 function alvinMaxHp() { return Math.round(22 + (G.lv - 1) * 8 / 3); } // L1 = 22 (unchanged); +8/3 per level (was +4)
 // XP pacing (pass 7): each level costs ~2.2x the old requirement, and
 // Alvin's attack bonus grows at 2/3 the old rate (+1/level -> +2/3/level;
@@ -4359,9 +4384,40 @@ function areaKeyAt(tx, ty) {
 }
 
 // ---------------- save / load ----------------
+// D-050: three save slots. A slot holds one journey; the active
+// slot is G.slot (1-3) and every save/load goes through it. The
+// music toggle stays global (MUSIC_KEY), and a survival run never
+// writes any slot (see saveGame).
+function slotKey(n) { return SLOT_KEYS[n - 1]; }
+function slotHas(n) { try { return !!localStorage.getItem(slotKey(n)); } catch (e) { return false; } }
+// One line of progress, so a player can tell the slots apart at a
+// glance. Null when the slot is empty or its save cannot be read.
+function slotSummary(n) {
+  try {
+    const raw = localStorage.getItem(slotKey(n));
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    if (!d || typeof d !== "object" || typeof d.day !== "number") return null;
+    const plants = (d.rescues ? Object.keys(d.rescues).length : 0) + (Array.isArray(d.wild) ? d.wild.length : 0);
+    return { day: d.day, plants: plants, berries: d.berries || 0 };
+  } catch (e) { return null; }
+}
+function slotSummaries() { return [1, 2, 3].map(n => ({ slot: n, has: slotHas(n), summary: slotSummary(n) })); }
+function readSlotPref() {
+  try { const n = +localStorage.getItem(SLOT_PREF_KEY); return n >= 1 && n <= 3 ? n : 1; } catch (e) { return 1; }
+}
+function setSlot(n) {
+  if (n < 1 || n > 3 || n === G.slot) return;
+  G.slot = n;
+  try { localStorage.setItem(SLOT_PREF_KEY, String(n)); } catch (e) {}
+  G.hasSave = slotHas(n);
+  // keep the cursor on SAVE SLOT while cycling: the menu grows and
+  // shrinks with Continue, so the item's index moves (length - 2)
+  G.titleSel = titleItems().length - 2;
+}
 function saveGame(silent) {
   // D-042: a survival run is one-shot and never writes the journey
-  // save — an animal lead must never land in hss-save-v1.
+  // save — an animal lead must never land in a slot.
   if (G.run) return;
   const data = {
     zoom3: true, // positions saved in 48px-tile world units
@@ -4382,13 +4438,14 @@ function saveGame(silent) {
       bushes: G.endgame.bushes.map(b => ({ name: b.name, x: b.x, y: b.y, stage: b.stage, needsWater: b.needsWater, weeds: b.weeds, blanket: b.blanket, unnamed: !!b.unnamed, wildId: b.wildId != null ? b.wildId : null })),
     } : null,
   };
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) {}
+  try { localStorage.setItem(slotKey(G.slot), JSON.stringify(data)); } catch (e) {}
   G.hasSave = true;
   if (!silent) toast(TEXT.world.savedGame);
 }
-function loadGame() {
+function loadGame(slot) {
+  const n = slot || G.slot;
   let d = null;
-  try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+  try { d = JSON.parse(localStorage.getItem(slotKey(n))); } catch (e) {}
   if (!d) return false;
   if (!d.zoom3) { // migrate older saves: zoom2 positions were 32px-tile
     // units (x1.5 into 48px units); pre-zoom saves were 16px units (x3)
@@ -4400,7 +4457,9 @@ function loadGame() {
   // lead — but if one ever does, fall back to Frank rather than
   // loading a cow into the journey.
   if (!LEAD_KEYS.includes(G.lead)) G.lead = "frank";
-  G.greeted = d.greeted || {}; // old saves migrate with nothing greeted
+  // D-050: greetings are meta-progress (D-042) — a load merges,
+  // never ungreet: an animal greeted in another slot stays greeted.
+  G.greeted = Object.assign({}, d.greeted || {}, G.greeted);
   G.lv = d.lv; G.xp = d.xp; G.hp = d.hp; G.rescues = d.rescues || {};
   G.bosses = d.bosses || { stag: false, barber: false };
   G.arrived = !!d.arrived; G.day = d.day || 1; G.clockMin = d.clockMin || 480;
@@ -4466,6 +4525,10 @@ function loadGame() {
   };
   [G.px, G.py] = unstick(G.px, G.py);
   [G.restX, G.restY] = unstick(G.restX, G.restY);
+  // D-050: a successful load makes the loaded slot the active one.
+  G.slot = n;
+  try { localStorage.setItem(SLOT_PREF_KEY, String(n)); } catch (e) {}
+  G.hasSave = true;
   return true;
 }
 function newGame(lead) {
@@ -4769,6 +4832,17 @@ function advanceDialogue() {
 function startChoice(prompt, options, onPick) {
   G.choice = { prompt: prompt, options: options, sel: 0, onPick: onPick };
 }
+// One shared choice handler: the play update and the title both
+// use it, so a Yes/No on the title (the slot-overwrite confirm,
+// D-050) behaves exactly like one in the field.
+function updateChoiceInput() {
+  const c = G.choice; if (!c) return false;
+  if (Input.up()) c.sel = (c.sel + c.options.length - 1) % c.options.length;
+  if (Input.down()) c.sel = (c.sel + 1) % c.options.length;
+  if (Input.confirm()) { const idx = c.sel; G.choice = null; c.onPick(idx); }
+  if (Input.back()) { G.choice = null; }
+  return true;
+}
 function wrapText(text, maxChars) {
   const words = text.split(" "); const lines = []; let cur = "";
   for (const w of words) {
@@ -5058,14 +5132,7 @@ function updatePlay(dt) {
     if (Input.back()) { G.dialogue = null; if (d.onDone) d.onDone(); }
     return;
   }
-  if (G.choice) {
-    const c = G.choice;
-    if (Input.up()) c.sel = (c.sel + c.options.length - 1) % c.options.length;
-    if (Input.down()) c.sel = (c.sel + 1) % c.options.length;
-    if (Input.confirm()) { const idx = c.sel; G.choice = null; c.onPick(idx); }
-    if (Input.back()) { G.choice = null; }
-    return;
-  }
+  if (G.choice) { updateChoiceInput(); return; }
   if (G.battle) {
     // Encounter flash first: the world (and all input) freezes while
     // the transition plays; the battle only starts updating after it.
@@ -5093,7 +5160,9 @@ function updatePlay(dt) {
   // Alvin trail
   G.trail.unshift({ x: G.px, y: G.py });
   if (G.trail.length > 120) G.trail.pop();
-  updateAlvin(dt);
+  // D-049: in a survival run there is no Alvin and no wagon — the
+  // animal walks alone, so Alvin does not trail it.
+  if (!G.run) updateAlvin(dt);
   // area toast
   const pt = playerTile();
   const ak = areaKeyAt(pt.x, pt.y);
@@ -6004,6 +6073,8 @@ function drawWorld() {
     } });
   }
   // wagon + Alvin (the cast-sheet Alvin, same art as the menu)
+  // D-049: a run has no Alvin and no wagon — the animal IS the lead
+  // on foot, so neither is drawn in a run.
   // D-027: the wagon trails BEHIND Alvin along his own recent path
   // (WAGON_HIST): it swings around corners behind him instead of
   // teleporting to a fixed offset when he turns, which was half of
@@ -6013,6 +6084,7 @@ function drawWorld() {
   // centre on the path when travelling up/down (a clear gap, as the
   // up view already had) and 33px when travelling left/right
   // (hitched close, as before).
+  if (!G.run) {
   const wFacing = wagonFacing();
   ents.push({ y: Math.max(G.ay + 3, wFacing.y + 20), fn: () => {
     // Wagon wobble: a gentle rock + tiny sway, pure functions of
@@ -6030,6 +6102,7 @@ function drawWorld() {
     drawWagon(ctx, 0, 0, rescuedCount(), seasonKey(), G.alvinDist, wFacing.dir); ctx.restore();
     drawWalkChar(ctx, "alvin", G.ax, G.ay + 3, 51, G.alvinDir, G.alvinMoving, G.alvinDist);
   } });
+  } // D-049: end of the journey-only wagon + Alvin
   // player (walk-sheet frames when the lead has one; feet on the tile point)
   ents.push({ y: G.py, fn: () => {
     drawWalkChar(ctx, G.lead, G.px, G.py + 3, G.lead === "lily" ? 36 : 45,
@@ -6245,10 +6318,14 @@ function drawHUD() {
     ctx.fillStyle = "#6a55c9"; ctx.beginPath(); ctx.arc(15, 15, 2, 0, 7); ctx.fill();
     drawText(G.berries + "", 58, 11, 12, "#ffd97a", "right"); // right-aligned: a 5-digit count used to touch "Alvin Lv" (D-007)
   }
-  drawText("Alvin Lv " + G.lv, 62, 11, 11);
+  // D-049: the HUD names the fighter, not always Alvin — in a run
+  // it is the animal, with the animal's real max HP (st()'s maxHp
+  // was alvinMaxHp(), wrong in a run: 33 for a Lv 5 cow whose real
+  // max is 46).
+  drawText(fighterName() + " Lv " + G.lv, 62, 11, 11);
   // hp bar
   ctx.fillStyle = "#3a2a22"; ctx.fillRect(62, 27, 104, 7);
-  const frac = clamp(G.hp / alvinMaxHp(), 0, 1);
+  const frac = clamp(G.hp / fighterMaxHp(), 0, 1);
   ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   ctx.fillRect(62, 27, 104 * frac, 7);
   if (!G.run) drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
@@ -6589,9 +6666,7 @@ function drawTitle() {
   ctx.fillText(TEXT.title.sub, 240, 56);
   drawBerryCluster(ctx, 240, 70, 0.9, null, true);
   ctx.fillStyle = "#ffd97a"; ctx.fillRect(205, 80, 70, 1); // D-048 R21: gold rule under the subtitle
-  const items = [TEXT.title.newGame];
-  if (G.hasSave) items.push(TEXT.title.continueGame);
-  items.push(TEXT.title.controls);
+  const items = titleItems();
   G._titleItems = items;
   ctx.font = "bold 15px 'Courier New', monospace";
   items.forEach((it, i) => {
@@ -6600,6 +6675,26 @@ function drawTitle() {
     ctx.fillStyle = i === G.titleSel ? "#ffd97a" : "#f2ead8";
     ctx.fillText(it, 240, y);
   });
+  // D-050: the three slots, so a player can tell them apart at a
+  // glance — the active slot is gold and marked. The block sits on
+  // a STRONG dark strip (0.7, not the 0.45 the "Inspired by" line
+  // uses): the title's wanderers roam this exact band, and at 0.45
+  // they showed through and muddied the rows.
+  const slotY = 84 + items.length * 20 + 12;
+  ctx.fillStyle = "rgba(10,18,8,0.7)";
+  ctx.fillRect(240 - 152, slotY - 5, 304, 3 * 16 + 9);
+  ctx.font = "bold 10px 'Courier New', monospace";
+  ctx.textAlign = "left"; ctx.textBaseline = "top";
+  for (let n = 1; n <= 3; n++) {
+    const s = slotSummary(n);
+    const line = s ? fmt(TEXT.title.slotLine, { n: n, day: s.day, plants: s.plants, berries: s.berries })
+                   : fmt(TEXT.title.slotEmpty, { n: n });
+    const y = slotY + (n - 1) * 16;
+    ctx.fillStyle = n === G.slot ? "#ffd97a" : "#cdbf9f";
+    if (n === G.slot) ctx.fillText(">", 240 - 144, y);
+    ctx.fillText(line, 240 - 134, y);
+  }
+  ctx.textAlign = "center";
   if (!G.worldReady && !G.loadError) drawText(TEXT.title.growing, 240, 296, 11, "#cdbf9f", "center");
   if (G.loadError) drawText(TEXT.misc.noWorld, 240, 296, 11, "#e88", "center");
   if (G.worldReady) {
@@ -8757,11 +8852,25 @@ function handleControlsInput(exitFn) {
 }
 
 // ---------------- title / select updates ----------------
+// D-050: the title menu is one list — New Game, Continue (only
+// when the active slot holds a save), Save Slot (cycles 1→2→3),
+// Controls. The slots themselves are drawn by drawTitle.
 function titleItems() {
   const items = [TEXT.title.newGame];
   if (G.hasSave) items.push(TEXT.title.continueGame);
+  items.push(fmt(TEXT.title.saveSlot, { n: G.slot }));
   items.push(TEXT.title.controls);
   return items;
+}
+// D-050: New Game into an occupied slot confirms first — the slot's
+// own summary is in the prompt, so the player knows what they
+// would erase. An empty slot goes straight to the intro.
+function newGameConfirm() {
+  if (!slotHas(G.slot)) { startIntro(); return; }
+  const s = slotSummary(G.slot);
+  const prompt = s ? fmt(TEXT.title.overwriteQ, { n: G.slot, day: s.day, plants: s.plants, berries: s.berries })
+                   : fmt(TEXT.title.overwriteQPlain, { n: G.slot });
+  startChoice(prompt, [TEXT.title.overwriteYes, TEXT.title.overwriteNo], idx => { if (idx === 0) startIntro(); });
 }
 function updateTitle(dt) {
   for (const w of G.wanderers) {
@@ -8777,17 +8886,20 @@ function updateTitle(dt) {
       else w.dir = dy < 0 ? "up" : "down";
     }
   }
+  // D-050: a Yes/No on the title (the slot-overwrite confirm) is
+  // handled before the menu, by the same handler as in the field.
+  if (G.choice) { updateChoiceInput(); return; }
   const items = titleItems();
   if (Input.up()) G.titleSel = (G.titleSel + items.length - 1) % items.length;
   if (Input.down()) G.titleSel = (G.titleSel + 1) % items.length;
   if (Input.confirm()) {
-    const pick = items[G.titleSel];
-    if (pick === TEXT.title.newGame) { startIntro(); }
-    else if (pick === TEXT.title.continueGame) {
-      if (G.worldReady && loadGame()) { G.mode = "play"; toast(TEXT.world.welcomeBack, 3000); }
-    } else if (pick === TEXT.title.controls) {
-      G.controlsFrom = "title"; G.ctrlSel = 0; G.mode = "controls";
-    }
+    // Index-based, not string-based: the Save Slot label carries the
+    // slot number, so its text changes as it cycles.
+    const n = items.length, i = G.titleSel;
+    if (i === 0) { newGameConfirm(); }
+    else if (i === n - 1) { G.controlsFrom = "title"; G.ctrlSel = 0; G.mode = "controls"; }
+    else if (i === n - 2) { setSlot(G.slot % 3 + 1); }
+    else if (G.worldReady && loadGame()) { G.mode = "play"; toast(TEXT.world.welcomeBack, 3000); }
   }
 }
 function updateSelect(dt) {
@@ -8923,7 +9035,7 @@ function resetTransform() { baseTransform(); }
 function draw() {
   resetTransform();
   ctx.fillStyle = "#101410"; ctx.fillRect(0, 0, VW, VH); // page dark / letterbox
-  if (G.mode === "title") { stageTransform(true); drawTitle(); resetTransform(); }
+  if (G.mode === "title") { stageTransform(true); drawTitle(); resetTransform(); if (G.choice) drawChoice(); }
   else if (G.mode === "intro") { stageTransform(true, introCamera()); drawIntro(); resetTransform(); }
   else if (G.mode === "select") { stageTransform(true); drawSelect(); resetTransform(); }
   else if (G.mode === "controls") { stageTransform(false); drawControls(); resetTransform(); }

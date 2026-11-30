@@ -14,7 +14,7 @@
 // G) renders: every type at 360x780, grazing vs alert tell, select
 //    screens, run play.
 const lib = require('./lib');
-const { launch, st, check, info, summary, sleep, teleport, shot, newGameViaUI, ev, clearDialogue, approachTile, saveRaw, tap } = lib;
+const { launch, st, check, info, summary, sleep, teleport, shot, newGameViaUI, ev, clearDialogue, approachTile, saveRaw, tap, choose } = lib;
 const TILE = 48;
 const SPOTS = [
   ["duck", 679, 200], ["chicken", 675, 193], ["sheep", 675, 214], ["cow", 674, 205],
@@ -201,6 +201,9 @@ async function greetAt(page, ax, ay) {
     // back up to NEW GAME (index 0) before confirming, as newGameViaUI does
     for (let i = 0; i < 6 && (await st(page)).titleSel !== 0; i++) await tap(page, 'ArrowUp', 120);
     await tap(page, 'z', 250); // NEW GAME
+    // D-050: slot 1 holds the save just quit from, so New Game asks
+    // first — answer Yes, start over
+    if ((await st(page)).choice) await choose(page, 0);
     for (let i = 0; i < 8 && (await st(page)).mode === 'intro'; i++) await tap(page, 'Escape', 300);
     s = await st(page);
     check('C: on select', s.mode === 'select');

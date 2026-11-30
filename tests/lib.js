@@ -19,7 +19,7 @@ function hookSource() {
   // TEXT is a top-level const in text.js (a lexical global, not a window
   // property), so the served copy also pins it to window.TEXT for the
   // tests that read prices/labels from it. Production files untouched.
-  const expose = '\n;window.__HSS = { G, Input, Music, startBattle, startRun, startIntro, endIntro, loadGame, saveGame, newGame, isSolidTile, tileAt, playerTile, xpNext, alvinMaxHp, alvinAtk, animalMaxHp, animalAtk, fighterName, fighterMaxHp, moveName, knownMoves, shopRows, shopPrice, openShop, doSleep, doWine, seasonKey, fieldTilesList, boxSolid, tryInteract, collectWild, rescuedCount, wildFoundCount, totalGather, areaKeyAt, hasItem, startDialogue, advanceDialogue, journalRows, novelKindsFound, TEXT };\nwindow.TEXT = TEXT;\n';
+  const expose = '\n;window.__HSS = { G, Input, Music, startBattle, startRun, startIntro, endIntro, loadGame, saveGame, newGame, isSolidTile, tileAt, playerTile, xpNext, alvinMaxHp, alvinAtk, animalMaxHp, animalAtk, fighterName, fighterMaxHp, moveName, knownMoves, shopRows, shopPrice, openShop, doSleep, doWine, seasonKey, fieldTilesList, boxSolid, tryInteract, collectWild, rescuedCount, wildFoundCount, totalGather, areaKeyAt, hasItem, startDialogue, advanceDialogue, journalRows, novelKindsFound, slotSummaries, setSlot, TEXT };\nwindow.TEXT = TEXT;\n';
   _hook = src.replace(/\}\)\(\);\s*$/, expose + '})();');
   if (!_hook.includes('__HSS')) throw new Error('hook injection failed');
   return _hook;
@@ -62,11 +62,15 @@ async function launch(opts = {}) {
   page.on('response', r => { if (r.status() >= 400) failed.push('HTTP' + r.status() + ' ' + r.url()); });
   await page.route('**/game.js', route => route.fulfill({ contentType: 'application/javascript', body: hookSource() }));
   if (opts.seedSave !== undefined) {
+    // seeds the LEGACY key on purpose: boot migrates it into slot 1 (D-050)
     await page.goto('http://localhost:8907/'); // directory listing: any same-origin page
-    await page.evaluate(s => { if (s === null) localStorage.removeItem('hss-save-v1'); else localStorage.setItem('hss-save-v1', s); }, opts.seedSave);
+    await page.evaluate(s => {
+      localStorage.removeItem('hss-save-slot-1'); localStorage.removeItem('hss-save-slot-2'); localStorage.removeItem('hss-save-slot-3'); localStorage.removeItem('hss-slot');
+      if (s === null) localStorage.removeItem('hss-save-v1'); else localStorage.setItem('hss-save-v1', s);
+    }, opts.seedSave);
   } else if (opts.clearSave) {
     await page.goto('http://localhost:8907/');
-    await page.evaluate(() => { localStorage.removeItem('hss-save-v1'); localStorage.removeItem('hss-music'); });
+    await page.evaluate(() => { localStorage.removeItem('hss-save-v1'); localStorage.removeItem('hss-save-slot-1'); localStorage.removeItem('hss-save-slot-2'); localStorage.removeItem('hss-save-slot-3'); localStorage.removeItem('hss-slot'); localStorage.removeItem('hss-music'); });
   }
   await page.goto(URL);
   await page.waitForFunction(() => window.__HSS && window.__HSS.G.worldReady, null, { timeout: 30000 });
@@ -82,7 +86,8 @@ function st(page) {
     const pt = H.playerTile();
     return {
       mode: g.mode, lead: g.lead, px: g.px, py: g.py, tx: pt.x, ty: pt.y,
-      berries: g.berries, lv: g.lv, xp: g.xp, hp: g.hp, maxHp: H.alvinMaxHp(),
+      berries: g.berries, lv: g.lv, xp: g.xp, hp: g.hp, maxHp: H.fighterMaxHp(), // D-049: the fighter's real max (was alvinMaxHp(), wrong in a run)
+      slot: g.slot, slots: H.slotSummaries(), choicePrompt: g.choice ? g.choice.prompt : null,
       day: g.day, clockMin: g.clockMin, arrived: g.arrived,
       rescues: Object.keys(g.rescues).length, rescueNames: Object.keys(g.rescues),
       bosses: { ...g.bosses }, wild: g.wildOrder.length, fullGather: g.fullGatherDone,
@@ -110,7 +115,7 @@ const wildList = page => page.evaluate(() => window.__HSS.G.wild.map(w => ({ id:
 const standsList = page => page.evaluate(() => window.__HSS.G.stands.map(s => ({ x: s.x, y: s.y, idx: s.idx, name: s.name, visited: s.visited })));
 const fieldTiles = page => page.evaluate(() => window.__HSS.fieldTilesList());
 const bushes = page => page.evaluate(() => window.__HSS.G.endgame ? window.__HSS.G.endgame.bushes.map(b => ({ name: b.name, x: b.x, y: b.y, stage: b.stage, needsWater: b.needsWater, weeds: b.weeds, blanket: b.blanket, wildId: b.wildId != null ? b.wildId : null })) : null);
-const saveRaw = page => page.evaluate(() => localStorage.getItem('hss-save-v1'));
+const saveRaw = (page, slot) => page.evaluate(s => localStorage.getItem('hss-save-slot-' + (s || 1)), slot); // D-050: the journey save lives in a slot now (slot 1 by default)
 
 // ---------- input ----------
 async function tap(page, key, ms = 150) { await page.keyboard.press(key); await sleep(ms); }
@@ -402,6 +407,9 @@ async function newGameViaUI(page, leadIdx = 0) {
   // NEW GAME is always index 0
   for (let i = 0; i < 6 && (await st(page)).titleSel !== 0; i++) await tap(page, 'ArrowUp', 120);
   await tap(page, 'z', 250);
+  // D-050: New Game into an occupied slot asks first — answer Yes
+  // (probes that test the No path drive the title manually)
+  if ((await st(page)).choice) await choose(page, 0);
   s = await st(page);
   if (s.mode !== 'intro') throw new Error('intro did not start: ' + s.mode);
   // B/Esc now skips one cutscene step at a time, so press until the

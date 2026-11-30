@@ -23,6 +23,15 @@ title: {
   listen: "Listen to the audiobook",
   read: "Read the book",
   inspired: "Inspired by the novel Hope Starts Small",
+  // D-050: three save slots. The title shows all three, so a player
+  // can tell them apart at a glance; SAVE SLOT cycles the active one.
+  saveSlot: "SAVE SLOT {n}",
+  slotLine: "SLOT {n} — Day {day} · Plants {plants}/96 · {berries} berries",
+  slotEmpty: "SLOT {n} — Empty",
+  overwriteQ: "Save Slot {n} already holds a journey — Day {day}, {plants} plants, {berries} berries. Start a new one there and erase it?",
+  overwriteQPlain: "Save Slot {n} already holds a journey. Start a new one there and erase it?",
+  overwriteYes: "Yes, start over",
+  overwriteNo: "No, keep it",
 },
 pause: {
   heading: "PAUSED",

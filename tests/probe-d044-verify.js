@@ -3,7 +3,7 @@
 // B) greet one NEW-spot animal of each kind: the right sound line.
 // C) majority unlock at the new threshold: 4 of 6 geese -> goose unlocks.
 const lib = require('./lib');
-const { launch, st, check, info, summary, sleep, teleport, shot, newGameViaUI, ev, clearDialogue, approachTile, tap } = lib;
+const { launch, st, check, info, summary, sleep, teleport, shot, newGameViaUI, ev, clearDialogue, approachTile, tap, choose } = lib;
 const SOUND = { cow: "Moo.", duck: "Quack!", chicken: "Cluck.", sheep: "Baa.", goose: "Honk.", moose: "Bellow." };
 const NEW_SPOTS = { cow: [565, 205], chicken: [575, 217], sheep: [675, 214], duck: [679, 200], goose: [625, 233], moose: [630, 246] };
 const GOOSE_SPOTS = [[625, 233], [575, 205], [458, 205], [426, 242]];
@@ -91,6 +91,9 @@ async function greetAt(page, ax, ay) {
     await sleep(300);
     for (let i = 0; i < 6 && (await st(page)).titleSel !== 0; i++) await tap(page, 'ArrowUp', 120);
     await tap(page, 'z', 250); // NEW GAME
+    // D-050: slot 1 holds the save just quit from, so New Game asks
+    // first — answer Yes, start over
+    if ((await st(page)).choice) await choose(page, 0);
     for (let i = 0; i < 8 && (await st(page)).mode === 'intro'; i++) await tap(page, 'Escape', 300);
     s = await st(page);
     check('C: on select', s.mode === 'select');

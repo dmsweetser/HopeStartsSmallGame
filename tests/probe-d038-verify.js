@@ -167,11 +167,12 @@ async function advanceDialogue(page, timeout = 8000) {
     await battleToMenu(page, 8000);
 
     // F) old save without a thieves field migrates: all 6 present, unbeaten
+    // (D-050: the journey save lives in slot 1 now, not the legacy key)
     const oldSave = await ev(page, () => {
-      const raw = localStorage.getItem('hss-save-v1');
+      const raw = localStorage.getItem('hss-save-slot-1');
       const d = JSON.parse(raw);
       delete d.thieves;
-      localStorage.setItem('hss-save-v1', JSON.stringify(d));
+      localStorage.setItem('hss-save-slot-1', JSON.stringify(d));
       return Object.keys(d).includes('thieves');
     });
     check('F: migration save has no thieves field', oldSave === false);
