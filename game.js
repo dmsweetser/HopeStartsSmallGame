@@ -2272,68 +2272,66 @@ function bushSnow(g, x, y, w) {
   g.fillStyle = "#eef2f6"; g.fillRect(x, y, w, 1);
   g.fillStyle = "#d5dde6"; g.fillRect(x, y + 1, w, 1);
 }
-// Seasonal forage bramble (Pass 9 cosmetics, redrawn D-014). The game
-// calls the seasons "summer", "fall", "winter", "spring" (seasonKey()).
-// The bramble is drawn directly every frame (not atlas-cached), so the
-// season is read live, like Pass 8's bushes. D-014: a thorny tangle,
-// NOT a small bush — low, flat, brown canes with thorns and only a
-// few dark leaflets, no leafy canopy and no blue berries (two small
-// unripe red ones at most). The three-way distinction now reads at a
-// glance: brown flat tangle = forage bramble, big round leafy canopy
-// with blue clusters + glow ring = mature wild gather, potted +
-// sparkling = named rescue. The foliage leans ±1px on a slow sine
-// of t, a pure function of time, so the bramble sways without ever
-// jumping between frames.
+// Seasonal forage bramble (Pass 9 cosmetics, redrawn D-014, redesigned
+// D-023). The game calls the seasons "summer", "fall", "winter",
+// "spring" (seasonKey()). The bramble is drawn directly every frame
+// (not atlas-cached), so the season is read live, like Pass 8's bushes.
+// D-014's tall crossing arches read as a scary spider at game scale —
+// long thin legs radiating from a centre. D-023: a low, round,
+// leafy-bottomed tangle instead — a dark leaf mound hugging the
+// ground, short stubby canes poking out of it (nothing rises above
+// y+6, no element longer than ~9 units), thorns small and sparse,
+// berries big and clearly berries. Still NOT a small bush: no round
+// leafy canopy, no blue berries, no glow ring (the wild bush keeps
+// all three), no pot, no sparkle (the rescue bush). The foliage leans
+// ±1px on a slow sine of t, a pure function of time, so the bramble
+// sways without ever jumping between frames.
 function drawBramble(g, px, py, t, season) {
   const seasonName = season || seasonKey();
   const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
   const sway = Math.sin(t / 700); // ±1px lean, ~4.4s period
   g.save();
   g.translate(sway, 0);
-  // tall crossing arches (D-014b), bases on the ground, tips at y+1..3 —
-  // a proper thicket now, ~13 art units tall (was ~9: nothing above
-  // y+7). The 16-unit art box caps it there; any taller would spill
-  // onto the tile above. Still a thorny brown tangle, never a canopy:
-  // the wild bush keeps its round leafy crown + blue berries + glow
-  // ring, so the two still read apart at game scale.
+  // short stubby canes poking out of the leafy base — tips at y+6..8,
+  // never the tall crossing arches of D-014/D-014b, so nothing reads
+  // as a long leg
   g.strokeStyle = sb.cane; g.lineWidth = 1;
   g.beginPath();
-  g.moveTo(px + 1, py + 15); g.quadraticCurveTo(px + 4, py - 10, px + 10, py + 14);
-  g.moveTo(px + 5, py + 15); g.quadraticCurveTo(px + 9, py - 10, px + 15, py + 13);
-  g.moveTo(px + 0, py + 13); g.quadraticCurveTo(px + 8, py - 8, px + 14, py + 15);
+  g.moveTo(px + 3, py + 14); g.quadraticCurveTo(px + 4, py + 8, px + 6, py + 7);
+  g.moveTo(px + 8, py + 15); g.quadraticCurveTo(px + 8, py + 8, px + 10, py + 6);
+  g.moveTo(px + 12, py + 14); g.quadraticCurveTo(px + 12, py + 9, px + 14, py + 8);
   g.stroke();
-  // thorns: short dark ticks jutting off the tall canes
+  // thorns: two tiny ticks on the short canes, nothing more
   g.strokeStyle = "#4a2c18";
   g.beginPath();
-  g.moveTo(px + 3, py + 6); g.lineTo(px + 2, py + 4);
-  g.moveTo(px + 6, py + 5); g.lineTo(px + 7, py + 3);
-  g.moveTo(px + 9, py + 6); g.lineTo(px + 10, py + 4);
-  g.moveTo(px + 12, py + 8); g.lineTo(px + 13, py + 6);
-  g.moveTo(px + 5, py + 10); g.lineTo(px + 4, py + 8);
-  g.moveTo(px + 11, py + 11); g.lineTo(px + 12, py + 9);
+  g.moveTo(px + 5, py + 10); g.lineTo(px + 4, py + 9);
+  g.moveTo(px + 11, py + 9); g.lineTo(px + 12, py + 8);
   g.stroke();
-  if (!sb.snow) { // a few dark leaflets clinging to the canes — never a canopy
+  if (!sb.snow) { // leafy base: a low dark mound at the ground, y+9..15 — leaves, not legs
     g.fillStyle = sb.leafDark;
-    g.fillRect(px + 4, py + 7, 2, 2);
-    g.fillRect(px + 11, py + 6, 2, 2);
-    g.fillRect(px + 8, py + 10, 2, 2);
+    g.fillRect(px + 2, py + 12, 3, 2); g.fillRect(px + 6, py + 13, 3, 2); g.fillRect(px + 10, py + 12, 3, 2);
+    g.fillRect(px + 4, py + 10, 2, 2); g.fillRect(px + 9, py + 10, 2, 2);
+    g.fillStyle = sb.leaf;
+    g.fillRect(px + 3, py + 11, 2, 2); g.fillRect(px + 8, py + 12, 2, 2); g.fillRect(px + 12, py + 11, 2, 2);
   }
-  if (sb.snow) { // winter: dormant canes, frost on the tips, one pale-rose frozen berry
-    bushSnow(g, px + 4, py + 1, 3);
-    bushSnow(g, px + 9, py + 1, 3);
-    bushBerry(g, px + 6, py + 8, "#d8a0a8", "#eef2f6");
-  } else if (seasonName === "spring") { // blossoms on the canes, no fruit yet
-    bushBlossom(g, px + 4, py + 5, sb.bloom, sb.bloomCore);
-    bushBlossom(g, px + 10, py + 4, sb.bloom, sb.bloomCore);
-    bushBlossom(g, px + 7, py + 9, sb.bloom, sb.bloomCore);
-  } else if (seasonName === "fall") { // one red berry + a dry seed head on a tall stalk
-    bushBerry(g, px + 5, py + 7, "#c94a3a", "#e88a6a");
+  if (sb.snow) { // winter: dormant short canes, frost on the tips, one pale-rose frozen berry
+    bushSnow(g, px + 6, py + 7, 3);
+    bushSnow(g, px + 10, py + 6, 3);
+    bushSnow(g, px + 14, py + 8, 3);
+    bushBerry(g, px + 8, py + 11, "#d8a0a8", "#eef2f6");
+  } else if (seasonName === "spring") { // blossoms on the leafy base, no fruit yet
+    bushBlossom(g, px + 5, py + 8, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 10, py + 7, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 8, py + 11, sb.bloom, sb.bloomCore);
+  } else if (seasonName === "fall") { // one red berry + a short dry seed head
+    bushBerry(g, px + 6, py + 8, "#c94a3a", "#e88a6a");
     g.strokeStyle = "#a8894e"; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(px + 13, py + 9); g.lineTo(px + 14, py + 2); g.stroke();
-    g.fillStyle = "#d9c27a"; g.fillRect(px + 13, py + 1, 2, 2);
-  } else { // summer: two small unripe red berries, never blue
-    bushBerry(g, px + 5, py + 7, "#c94a3a", "#e88a6a");
-    bushBerry(g, px + 11, py + 6, "#c94a3a", "#e88a6a");
+    g.beginPath(); g.moveTo(px + 13, py + 12); g.lineTo(px + 13, py + 7); g.stroke();
+    g.fillStyle = "#d9c27a"; g.fillRect(px + 12, py + 6, 2, 2);
+  } else { // summer: three red berries, clearly berries — never blue
+    bushBerry(g, px + 5, py + 8, "#c94a3a", "#e88a6a");
+    bushBerry(g, px + 10, py + 7, "#c94a3a", "#e88a6a");
+    bushBerry(g, px + 8, py + 11, "#c94a3a", "#e88a6a");
   }
   g.restore();
 }
@@ -4908,11 +4906,23 @@ function drawHpBar(x, y, w, frac) {
   ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   if (frac > 0) ctx.fillRect(x, y, Math.max(1, w * frac), 8);
 }
-function drawText(text, x, y, size, color, align) {
+function drawText(text, x, y, size, color, align, heavy) {
   ctx.font = "bold " + (size || 11) + "px 'Courier New', monospace";
   ctx.textAlign = align || "left"; ctx.textBaseline = "top";
   ctx.fillStyle = color || "#f2ead8";
   ctx.fillText(text, x, y);
+  // D-023: heavy=true strokes the text in its own colour (font-weight
+  // 900 renders identically to bold in this Chromium — measured: the
+  // same 1599 ink px — so stroking is what makes it bolder: +47% ink
+  // at lineWidth 0.8, clean edges). Default off: every other caller
+  // keeps its current look.
+  if (heavy) {
+    ctx.save();
+    ctx.lineWidth = 0.8; ctx.lineJoin = "round";
+    ctx.strokeStyle = color || "#f2ead8";
+    ctx.strokeText(text, x, y);
+    ctx.restore();
+  }
 }
 function objectiveText() {
   if (!G.arrived) {
@@ -5852,17 +5862,17 @@ function drawBattle() {
   ctx.fillStyle = vg; ctx.fillRect(0, 0, 480, 320);
   // foe info plate (top-left): name, Lv, HP bar
   drawBox(10, 10, 208, 48);
-  drawText(B.def.name, 22, 17, 14, B.boss ? SELTXT : INK); // D-022: 12 -> 14 (longest name "Berry-Thief Bird" is 134px at 14, Lv starts at 167)
-  drawText("Lv " + B.foeLv, 206, 17, 13, INK, "right");
-  drawText("HP", 22, 35, 11, "#e8a020");
+  drawText(B.def.name, 22, 17, 14, B.boss ? SELTXT : INK, undefined, true); // D-022: 12 -> 14 (longest name "Berry-Thief Bird" is 134px at 14, Lv starts at 167)
+  drawText("Lv " + B.foeLv, 206, 17, 13, INK, "right", true);
+  drawText("HP", 22, 35, 11, "#e8a020", undefined, true);
   drawHpBar(42, 35, 164, B.foeHp / B.foeMax);
   // Alvin info plate (bottom-right): name, Lv, HP bar + numeric HP
   drawBox(262, 184, 208, 56);
-  drawText("Alvin", 274, 191, 15, INK); // D-022: 13 -> 15
-  drawText("Lv " + G.lv, 458, 191, 14, INK, "right");
-  drawText("HP", 274, 210, 11, "#e8a020");
+  drawText("Alvin", 274, 191, 15, INK, undefined, true); // D-022: 13 -> 15
+  drawText("Lv " + G.lv, 458, 191, 14, INK, "right", true);
+  drawText("HP", 274, 210, 11, "#e8a020", undefined, true);
   drawHpBar(294, 210, 164, G.hp / alvinMaxHp());
-  drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 12, DIMTXT, "right");
+  drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 12, DIMTXT, "right", true);
   // message / command box
   drawBox(10, 246, 460, 66, true); // dialogue box: sprig in the corner (Pass 15)
   // D-022: battle text 12px -> 15px stage (12px stage renders ~8 CSS px on
@@ -5872,32 +5882,39 @@ function drawBattle() {
   // (flagWake, 109 chars) still fits its 3 lines. Leading 18px, so the
   // 66px box and its y hold exactly (lines 256/274/292, bottom 307).
   ctx.font = "bold 15px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
+  // D-023: bfill strokes every battle string in its own colour (the
+  // same +47%-ink technique as drawText's heavy flag — font-weight 900
+  // is a no-op in this Chromium, so stroking is the bolding). The
+  // stroke adds ~0.4px per side; every D-022 bound keeps >=4px of
+  // margin. It reads ctx.fillStyle at call time, so set the colour
+  // first, exactly as the fillText calls below already do.
+  const bfill = (s, x, y) => { ctx.save(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.8; ctx.lineJoin = "round"; ctx.fillText(s, x, y); ctx.strokeText(s, x, y); ctx.restore(); };
   if (B.phase === "msg") {
     const cur = B.msgQueue[0] || "";
     const shown = cur.substring(0, Math.min(cur.length, (B.chars || 0) | 0));
-    wrapText(shown, 43).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 22, 256 + i * 18));
+    wrapText(shown, 43).slice(0, 3).forEach((ln, i) => bfill(ln, 22, 256 + i * 18));
     if ((B.chars || 0) >= cur.length && cur.length > 0) {
-      if (((G.time / 400) | 0) % 2 === 0) { drawMoreMark(448, 294); drawText("▼", 448, 294, 12, SELTXT); }
+      if (((G.time / 400) | 0) % 2 === 0) { drawMoreMark(448, 294); drawText("▼", 448, 294, 12, SELTXT, undefined, true); }
     }
   } else if (B.phase === "menu") {
-    ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
+    bfill(TEXT.battle.alvinTurn, 22, 256);
     ctx.font = "bold 14px 'Courier New', monospace"; // menu items 14px; prompt (15px, 189px) ends at 211, col 1 at 300
     TEXT.battle.menu.forEach((m, i) => {
       const x = 300 + (i % 2) * 82, y = 254 + ((i / 2) | 0) * 20;
-      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
+      if (i === B.sel) { ctx.fillStyle = SELTXT; bfill(">", x - 12, y); }
       ctx.fillStyle = INK;
-      ctx.fillText(m, x, y);
+      bfill(m, x, y);
     });
   } else if (B.phase === "fight") {
-    ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
+    bfill(TEXT.battle.alvinTurn, 22, 256);
     ctx.font = "bold 14px 'Courier New', monospace"; // moves 14px; cols 228/336: the 15px prompt (ends 211) must clear the ">" marker at col1-12 (216), and "Guard Stance" (101px) ends 329, col 2 at 336 ends 437
     knownMoves().forEach((m, i) => {
       // two columns like the main menu (D-007): five moves in one
       // column ran "Dig" out below the box
       const x = 228 + (i % 2) * 108, y = 254 + ((i / 2) | 0) * 20;
-      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
+      if (i === B.sel) { ctx.fillStyle = SELTXT; bfill(">", x - 12, y); }
       ctx.fillStyle = INK;
-      ctx.fillText(TEXT.alvin.moves[m.id], x, y);
+      bfill(TEXT.alvin.moves[m.id], x, y);
     });
   } else if (B.phase === "bag") {
     // bag items 13px, not 14: the longest label ("Pruning Shears x9",
@@ -5907,15 +5924,15 @@ function drawBattle() {
     // ends 173 and the marker clears by ~15px. Col 1's longest
     // ("Blueberry Pie x9", 125px) ends 325, col 2 at 330 ends 463.
     ctx.font = "bold 12px 'Courier New', monospace";
-    ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
+    bfill(TEXT.battle.alvinTurn, 22, 256);
     ctx.font = "bold 13px 'Courier New', monospace";
     usableBagItems().forEach((k, i) => {
       // two columns like the main menu (D-007): six items in one
       // column ran the last two out below the box
       const x = 200 + (i % 2) * 130, y = 254 + ((i / 2) | 0) * 20;
-      if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
+      if (i === B.sel) { ctx.fillStyle = SELTXT; bfill(">", x - 12, y); }
       ctx.fillStyle = INK;
-      ctx.fillText(TEXT.items[k].name + " x" + G.bag[k], x, y);
+      bfill(TEXT.items[k].name + " x" + G.bag[k], x, y);
     });
   }
 }
