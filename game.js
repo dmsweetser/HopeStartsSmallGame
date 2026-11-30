@@ -3857,7 +3857,7 @@ function tendStep(site, step) {
   const def = site.def;
   if (step >= def.tend.length) { completeRescue(site); return; }
   const t = def.tend[step];
-  startChoice(t.prompt, [t.good, "Just look at her a while", "Leave her for now"], idx => {
+  startChoice(t.prompt, [t.good, TEXT.tend.lookAwhile, TEXT.tend.leaveNow], idx => {
     if (idx === 0) {
       if (/water/i.test(t.good) && !hasItem("watering-can")) {
         toast(TEXT.tend.noCan);
@@ -3876,7 +3876,7 @@ function completeRescue(site) {
   site.done = true;
   G.rescues[site.name] = true;
   saveGame(true);
-  toast(site.name + " — " + rescuedCount() + " " + TEXT.register.count, 3200);
+  toast(fmt(TEXT.register.rescuedToast, { name: site.name, n: rescuedCount(), count: TEXT.register.count }), 3200);
 }
 function collectWild(n) {
   G.wildFound[n.id] = true;
@@ -5208,7 +5208,7 @@ function foeAct() {
   if (B.foeHp <= 0) { battleMsg([fmt(TEXT.battle.foeYields, { foe: B.def.name })], () => endBattleWin(false)); return; }
   if (B.foeSkip) {
     B.foeSkip = false;
-    battleMsg(["The " + B.def.name + " is startled and loses its moment."], () => { B.phase = "menu"; });
+    battleMsg([fmt(TEXT.battle.foeStartled, { foe: B.def.name })], () => { B.phase = "menu"; });
     return;
   }
   const msgs = [];
@@ -5221,12 +5221,12 @@ function foeAct() {
   if (B.guardTurns > 0) { dmg = Math.ceil(dmg / 2); B.guardTurns--; }
   dmg = Math.max(1, dmg);
   G.hp -= dmg; B.shake = 6;
-  msgs.push("Alvin takes " + dmg + " damage.");
+  msgs.push(fmt(TEXT.battle.foeDamage, { dmg: dmg }));
   battleMsg(msgs, () => {
     if (G.hp <= 0) { endBattleFlag(); return; }
     if (B.entangled) {
       B.entangled = false;
-      battleMsg(["Alvin is tangled and can't move!"], () => foeAct());
+      battleMsg([TEXT.battle.tangled], () => foeAct());
       return;
     }
     B.phase = "menu";
@@ -5267,7 +5267,7 @@ function doLead() {
   if (lead === "frank") {
     const heal = Math.round(alvinMaxHp() * 0.4);
     G.hp = Math.min(alvinMaxHp(), G.hp + heal);
-    battleMsg([TEXT.battle.sigText.frank, "Alvin recovers " + heal + " HP."], () => foeAct());
+    battleMsg([TEXT.battle.sigText.frank, fmt(TEXT.battle.healGain, { n: heal })], () => foeAct());
   } else if (lead === "constance") {
     doCalm(0.35);
   } else if (lead === "jeremiah") {
@@ -5275,7 +5275,7 @@ function doLead() {
     G.berries -= 3;
     const dmg = Math.round((12 + G.lv * 1.5) * (0.9 + Math.random() * 0.2));
     B.foeHp -= dmg; B.shake = 8;
-    battleMsg([TEXT.battle.sigText.jeremiah, "It lands for " + dmg + "."], () => foeAct());
+    battleMsg([TEXT.battle.sigText.jeremiah, fmt(TEXT.battle.landsFor, { n: dmg })], () => foeAct());
   } else if (lead === "zoey") {
     battleMsg([TEXT.battle.sigText.zoey, TEXT.battle.runWin], () => endBattleEscape());
   } else if (lead === "lily") {
@@ -5307,15 +5307,15 @@ function doBagItem(key) {
   const B = G.battle;
   if ((G.bag[key] || 0) <= 0) { B.phase = "menu"; return; }
   if (key === "shears" && B.foe !== "chokeweed") {
-    battleMsg(["The shears snap at the air. Not the tool for this."], () => { B.phase = "bag"; });
+    battleMsg([TEXT.battle.shearsWrong], () => { B.phase = "bag"; });
     return;
   }
   G.bag[key]--;
-  if (key === "blueberries") { G.hp = Math.min(alvinMaxHp(), G.hp + 10); battleMsg(["Alvin scarfs the blueberries. +10 HP."], () => foeAct()); }
-  else if (key === "basket") { G.hp = Math.min(alvinMaxHp(), G.hp + 30); battleMsg(["Alvin empties half the basket in one go. +30 HP."], () => foeAct()); }
+  if (key === "blueberries") { G.hp = Math.min(alvinMaxHp(), G.hp + 10); battleMsg([TEXT.battle.eatBlueberries], () => foeAct()); }
+  else if (key === "basket") { G.hp = Math.min(alvinMaxHp(), G.hp + 30); battleMsg([TEXT.battle.eatBasket], () => foeAct()); }
   else if (key === "pie") { G.hp = alvinMaxHp(); battleMsg([TEXT.battle.pieUsed], () => foeAct()); }
-  else if (key === "honey") { const h = Math.round(alvinMaxHp() / 2); G.hp = Math.min(alvinMaxHp(), G.hp + h); battleMsg(["Honey, slow and golden. Alvin recovers " + h + " HP."], () => foeAct()); }
-  else if (key === "compost") { B.foeHp -= 6; B.shake = 5; battleMsg([TEXT.battle.compostHit, "It lands for 6."], () => foeAct()); }
+  else if (key === "honey") { const h = Math.round(alvinMaxHp() / 2); G.hp = Math.min(alvinMaxHp(), G.hp + h); battleMsg([fmt(TEXT.battle.eatHoney, { n: h })], () => foeAct()); }
+  else if (key === "compost") { B.foeHp -= 6; B.shake = 5; battleMsg([TEXT.battle.compostHit, fmt(TEXT.battle.landsFor, { n: 6 })], () => foeAct()); }
   else if (key === "shears") { B.foeHp = 0; battleMsg([TEXT.battle.shearsWin], () => foeAct()); }
 }
 function updateBattle(dt) {
@@ -5358,7 +5358,7 @@ function updateBattle(dt) {
   }
   if (B.phase === "bag") {
     const items = usableBagItems();
-    if (!items.length) { battleMsg(["The bag is empty of anything useful."], () => { B.phase = "menu"; }); return; }
+    if (!items.length) { battleMsg([TEXT.battle.bagEmpty], () => { B.phase = "menu"; }); return; }
     if (Input.up() || Input.left()) B.sel = (B.sel + items.length - 1) % items.length;
     if (Input.down() || Input.right()) B.sel = (B.sel + 1) % items.length;
     if (Input.back()) { B.phase = "menu"; B.sel = 0; return; }
@@ -5882,7 +5882,7 @@ function plantSeedling() {
   if (!t) { toast(TEXT.tend.fieldFull, 2600); return; }
   G.bag["seedlings"]--;
   eg.seedlingsPlanted++;
-  eg.bushes.push({ name: "SEEDLING " + eg.seedlingsPlanted, x: t.x, y: t.y, stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: true });
+  eg.bushes.push({ name: fmt(TEXT.tend.seedlingName, { n: eg.seedlingsPlanted }), x: t.x, y: t.y, stage: 0, needsWater: true, weeds: false, blanket: false, unnamed: true });
   toast(TEXT.tend.seedlingPlanted, 3200);
   saveGame(true);
 }
@@ -5924,7 +5924,7 @@ function doSleep() {
   eg.frostTonight = (newSeason === "spring" || newSeason === "fall") && Math.random() < 0.35;
   const weather = rain ? TEXT.tend.weatherRain : (eg.frostTonight ? TEXT.tend.weatherFrost : TEXT.tend.weatherClear);
   toast(TEXT.tend.slept, 2400);
-  setTimeout(() => toast(fmt(TEXT.tend.morning, { weather: weather }) + " — " + TEXT.tend.seasons[newSeason] + ", day " + eg.day + ".", 4200), 1500);
+  setTimeout(() => toast(fmt(TEXT.tend.morning, { weather: weather, season: TEXT.tend.seasons[newSeason], day: eg.day }), 4200), 1500);
   saveGame(true);
 }
 function doWine() {
