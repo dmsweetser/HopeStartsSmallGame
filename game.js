@@ -228,6 +228,20 @@ const Input = {
 };
 
 // ---------------- music ----------------
+// ---------------- music ----------------
+// Two themes, one engine (D-047): TERRA BEATA is the overworld
+// theme and A MIGHTY FORTRESS IS OUR GOD is the battle theme.
+// Both are arranged for the same four chiptune voices — a warm
+// square lead (lowpass-softened, vibrato on long notes), soft
+// triangle chord pads, a triangle bass, and an eighth-note
+// arpeggio — at the same volumes, so switching themes is never
+// a jump in loudness. The drive in the battle theme comes from
+// its tempo (112 vs 96) and its marching quarter-note bass, not
+// from louder voices. The active theme follows G.battle
+// (update() calls setTheme every frame; it is a no-op when the
+// theme is unchanged), so every battle — random, trial, boss,
+// thief — gets the fortress, and every ending — win, lose, run,
+// CALM — returns to TERRA BEATA the moment G.battle clears.
 // TERRA BEATA (Franklin L. Sheppard, 1915; public domain) —
 // "This Is My Father's World", arranged for four chiptune voices:
 // a warm square lead (lowpass-softened, vibrato on long notes),
@@ -239,10 +253,25 @@ const Input = {
 // 1919 printing: a two-eighth pickup, range Bb3–Eb5, the second
 // half opening a fifth higher on Bb4, phrases 7–8 repeating
 // phrases 3–4, and both halves closing on the tonic.
+// A MIGHTY FORTRESS IS OUR GOD (Martin Luther, 1527–29; public
+// domain) — "Ein feste Burg", key of C major, 4/4, quarter = 112
+// (the Mutopia MIDI tempo). The melody is the Mutopia LilyPond
+// soprano (Mutopia-2008/01/13-1237, public domain, crosschecked
+// against other sources), which agrees note for note with the
+// piano.org engraving of the 1919 printing and with Hymnary's
+// incipit for ein_feste_burg_luther (11156 71765 17656): a
+// quarter-note pickup on C5, range C4–C5, bar form AAB (the
+// Stollen repeats, then the Abgesang), the F-sharp in bar 9
+// over a D-major chord, and the final phrase closing on the
+// tonic with a quarter rest before the pickup returns. Nothing
+// in this arrangement is written from memory alone.
 const Music = {
   ctx: null, on: localStorage.getItem(MUSIC_KEY) !== "0",
   started: false, step: 0, nextTime: 0, timer: null, soft: false,
-  master: null,
+  master: null, theme: "terra", _live: [], _noteLog: [],
+  songs: {
+  terra: {
+  bpm: 96,
   // Chord voicings: pads sit in the third octave, arps above them.
   chords: {
     Eb: { pad: ["Eb3", "G3", "Bb3"], arp: ["Eb4", "G4", "Bb4", "Eb5"] },
@@ -316,6 +345,94 @@ const Music = {
     ["Eb2",4],["C3",4],                                       // 16
     ["F2",4],["Bb2",4],                                       // 17
   ],
+  },
+  fortress: {
+  bpm: 112,
+  // Chord voicings: pads sit in the third octave, arps above them.
+  chords: {
+    C: { pad: ["C3", "E3", "G3"], arp: ["C4", "E4", "G4", "C5"] },
+    F: { pad: ["F3", "A3", "C4"], arp: ["F4", "A4", "C5", "A4"] },
+    G: { pad: ["G3", "B3", "D4"], arp: ["G4", "B4", "D5", "B4"] },
+    Am: { pad: ["A3", "C4", "E4"], arp: ["A4", "C5", "E5", "C5"] },
+    Dm: { pad: ["D3", "F3", "A3"], arp: ["D4", "F4", "A4", "F4"] },
+    Em: { pad: ["E3", "G3", "B3"], arp: ["E4", "G4", "B4", "G4"] },
+    D: { pad: ["D3", "F#3", "A3"], arp: ["D4", "F#4", "A4", "F#4"] },
+    E: { pad: ["E3", "G#3", "B3"], arp: ["E4", "G#4", "B4", "G#4"] },
+  },
+  // The verse as [chord, length in eighth notes] segments: the
+  // pickup, then eighteen bars. Bar 9's D major carries the
+  // F-sharp; bar 16's E major sits under the long E; bar 18
+  // walks Am–Dm–G–C home. The arpeggio never rests here.
+  segments: [
+    ["C", 2],                                     // pickup
+    ["C", 8],                                     // 1
+    ["C", 4], ["G", 4],                           // 2
+    ["G", 4], ["C", 4],                           // 3
+    ["F", 4], ["G", 2], ["C", 2],                 // 4
+    ["C", 8],                                     // 5
+    ["C", 4], ["G", 4],                           // 6
+    ["G", 4], ["C", 4],                           // 7
+    ["F", 4], ["G", 2], ["C", 2],                 // 8
+    ["G", 4], ["D", 4],                           // 9
+    ["G", 6], ["C", 2],                           // 10
+    ["G", 4], ["C", 4],                           // 11
+    ["C", 6], ["G", 2],                           // 12
+    ["C", 4], ["Am", 4],                          // 13
+    ["G", 6], ["Am", 2],                          // 14
+    ["Am", 4], ["F", 4],                          // 15
+    ["E", 6], ["C", 2],                           // 16
+    ["Am", 4], ["F", 4],                          // 17
+    ["Am", 2], ["Dm", 2], ["G", 2], ["C", 2],     // 18
+  ],
+  // Lead melody as [note, length in eighth notes] — the Mutopia
+  // LilyPond soprano (see the header comment). The quarter rest
+  // at the end of bar 18 is the breath before the pickup returns.
+  melody: [
+    ["C5", 2],                                    // pickup
+    ["C5", 2], ["C5", 2], ["G4", 1], ["A4", 1], ["B4", 2],  // 1
+    ["C5", 1], ["B4", 1], ["A4", 2], ["G4", 2], ["C5", 2],  // 2
+    ["B4", 2], ["A4", 2], ["G4", 2], ["A4", 2],              // 3
+    ["F4", 1], ["E4", 1], ["D4", 2], ["C4", 2], ["C5", 2],  // 4
+    ["C5", 2], ["C5", 2], ["G4", 1], ["A4", 1], ["B4", 2],  // 5
+    ["C5", 1], ["B4", 1], ["A4", 2], ["G4", 2], ["C5", 2],  // 6
+    ["B4", 2], ["A4", 2], ["G4", 2], ["A4", 2],              // 7
+    ["F4", 1], ["E4", 1], ["D4", 2], ["C4", 2], ["C4", 2],  // 8
+    ["G4", 2], ["A4", 2], ["G4", 2], ["F#4", 2],             // 9
+    ["G4", 6], ["C4", 2],                                    // 10
+    ["G4", 2], ["G4", 2], ["A4", 2], ["B4", 2],              // 11
+    ["C5", 6], ["B4", 2],                                    // 12
+    ["C5", 2], ["B4", 2], ["A4", 2], ["A4", 2],              // 13
+    ["G4", 6], ["A4", 2],                                    // 14
+    ["A4", 2], ["G4", 2], ["A4", 2], ["F4", 2],              // 15
+    ["E4", 6], ["C5", 2],                                    // 16
+    ["B4", 2], ["A4", 2], ["G4", 2], ["A4", 2],              // 17
+    ["F4", 1], ["E4", 1], ["D4", 2], ["C4", 2],              // 18
+  ],
+  // Bass line as [note, length in eighth notes]: a marching
+  // quarter-note root–fifth walk under each chord, entering
+  // with bar 1 like TERRA BEATA's bass.
+  bassLine: [
+    ["C3", 2], ["G2", 2], ["C3", 2], ["G2", 2],              // 1
+    ["C3", 2], ["G2", 2], ["G2", 2], ["D3", 2],              // 2
+    ["G2", 2], ["D3", 2], ["C3", 2], ["G2", 2],              // 3
+    ["F2", 2], ["C3", 2], ["G2", 2], ["C3", 2],              // 4
+    ["C3", 2], ["G2", 2], ["C3", 2], ["G2", 2],              // 5
+    ["C3", 2], ["G2", 2], ["G2", 2], ["D3", 2],              // 6
+    ["G2", 2], ["D3", 2], ["C3", 2], ["G2", 2],              // 7
+    ["F2", 2], ["C3", 2], ["G2", 2], ["C3", 2],              // 8
+    ["G2", 2], ["D3", 2], ["D3", 2], ["A2", 2],              // 9
+    ["G2", 2], ["D3", 2], ["G2", 2], ["C3", 2],              // 10
+    ["G2", 2], ["D3", 2], ["C3", 2], ["G2", 2],              // 11
+    ["C3", 2], ["G2", 2], ["C3", 2], ["G2", 2],              // 12
+    ["C3", 2], ["G2", 2], ["A2", 2], ["E3", 2],              // 13
+    ["G2", 2], ["D3", 2], ["G2", 2], ["A2", 2],              // 14
+    ["A2", 2], ["E3", 2], ["F2", 2], ["C3", 2],              // 15
+    ["E3", 2], ["B2", 2], ["E3", 2], ["C3", 2],              // 16
+    ["A2", 2], ["E3", 2], ["F2", 2], ["C3", 2],              // 17
+    ["A2", 2], ["D3", 2], ["G2", 2], ["C3", 2],              // 18
+  ],
+  },
+  },
   freq: function (n) {
     if (n === "R") return 0;
     const semis = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
@@ -323,25 +440,54 @@ const Music = {
     const s = semis[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (parseInt(m[3], 10) - 4) * 12;
     return 440 * Math.pow(2, s / 12);
   },
-  // Expand the three event lists onto the eighth-note step grid
-  // (and derive the per-step arpeggio) once, lazily.
+  // Expand each song's three event lists onto the eighth-note
+  // step grid (and derive the per-step arpeggio) once, lazily,
+  // into a per-theme cache the scheduler reads.
   build: function () {
-    const lead = {}, bass = {}, pad = {}, arp = {};
-    let s = 0;
-    for (const [n, len] of this.melody) { lead[s] = [n, len]; s += len; }
-    s = 2; // the bass enters with bar 1, after the pickup
-    for (const [n, len] of this.bassLine) { bass[s] = [n, len]; s += len; }
-    const arch = [0, 1, 2, 3, 2, 1]; // arpeggio contour per segment
-    let total = 0;
-    s = 0;
-    for (const seg of this.segments) {
-      const ch = this.chords[seg[0]], len = seg[1];
-      pad[s] = ch.pad.map((n, i) => [n, Math.max(1, len - i), i]);
-      if (seg[2] !== 0) for (let k = 0; k < len; k++) arp[s + k] = ch.arp[arch[k % 6]];
-      s += len; total += len;
+    if (this._cache) return;
+    this._cache = {};
+    for (const name of Object.keys(this.songs)) {
+      const song = this.songs[name];
+      const lead = {}, bass = {}, pad = {}, arp = {};
+      let s = 0;
+      for (const [n, len] of song.melody) { lead[s] = [n, len]; s += len; }
+      s = 2; // the bass enters with bar 1, after the pickup
+      for (const [n, len] of song.bassLine) { bass[s] = [n, len]; s += len; }
+      const arch = [0, 1, 2, 3, 2, 1]; // arpeggio contour per segment
+      let total = 0;
+      s = 0;
+      for (const seg of song.segments) {
+        const ch = song.chords[seg[0]], len = seg[1];
+        pad[s] = ch.pad.map((n, i) => [n, Math.max(1, len - i), i]);
+        if (seg[2] !== 0) for (let k = 0; k < len; k++) arp[s + k] = ch.arp[arch[k % 6]];
+        s += len; total += len;
+      }
+      this._cache[name] = { lead: lead, bass: bass, pad: pad, arp: arp, total: total };
     }
-    this._lead = lead; this._bass = bass; this._pad = pad; this._arp = arp;
-    this._total = total;
+  },
+  // Switch themes cleanly: stop every voice still ringing from
+  // the old theme (so the two themes never overlap), reset the
+  // step to the new theme's pickup, and leave a short gap before
+  // the first new note. A no-op when the theme is unchanged, so
+  // update() can call it every frame.
+  setTheme: function (name) {
+    if (this.theme === name) return;
+    this.theme = name;
+    this.step = 0;
+    this.stopLive();
+    if (this.ctx) this.nextTime = this.ctx.currentTime + 0.08;
+  },
+  stopLive: function () {
+    if (!this.ctx || !this._live.length) { this._live = []; return; }
+    const now = this.ctx.currentTime;
+    for (const v of this._live) {
+      try {
+        v.g.gain.cancelScheduledValues(now);
+        v.g.gain.setValueAtTime(0.0001, now);
+        v.o.stop(now + 0.03);
+      } catch (e) { /* already stopped */ }
+    }
+    this._live = [];
   },
   unlock: function () {
     if (!this.on) return;
@@ -360,21 +506,31 @@ const Music = {
   },
   schedule: function () {
     if (!this.ctx) return;
-    if (!this._total) this.build();
-    const eighth = 60 / 96 / 2; // quarter note = 96 bpm
+    if (!this._cache) this.build();
+    const song = this.songs[this.theme], c = this._cache[this.theme];
+    const eighth = 60 / song.bpm / 2; // quarter note at the theme's tempo
     const leadVol = this.soft ? 0.028 : 0.055;
     const bassVol = this.soft ? 0.022 : 0.045;
     const padVol = this.soft ? 0.008 : 0.016;
     const arpVol = this.soft ? 0.006 : 0.011;
+    // prune finished voices so the live list stays small
+    if (this._live.length) {
+      const now = this.ctx.currentTime;
+      this._live = this._live.filter(v => v.end > now);
+    }
     while (this.nextTime < this.ctx.currentTime + 0.3) {
-      const s = this.step % this._total, t = this.nextTime;
-      const L = this._lead[s];
-      if (L) this.leadTone(this.freq(L[0]), t, L[1] * eighth * 0.97, leadVol);
-      const B = this._bass[s];
+      const s = this.step % c.total, t = this.nextTime;
+      const L = c.lead[s];
+      if (L) {
+        this.leadTone(this.freq(L[0]), t, L[1] * eighth * 0.97, leadVol);
+        this._noteLog.push([this.theme, s, L[0]]);
+        if (this._noteLog.length > 96) this._noteLog.shift();
+      }
+      const B = c.bass[s];
       if (B) this.tone(this.freq(B[0]), t, B[1] * eighth * 0.95, bassVol, "triangle");
-      const P = this._pad[s];
+      const P = c.pad[s];
       if (P) for (const [n, len, off] of P) this.padTone(this.freq(n), t + off * eighth, len * eighth, padVol);
-      const A = this._arp[s];
+      const A = c.arp[s];
       if (A) this.tone(this.freq(A), t, eighth * 0.9, arpVol, "triangle");
       this.nextTime += eighth; this.step++;
     }
@@ -404,6 +560,7 @@ const Music = {
       lfo.start(t); lfo.stop(t + dur + 0.05);
     }
     o.start(t); o.stop(t + dur + 0.05);
+    this._live.push({ o: o, g: g, end: t + dur + 0.05 });
   },
   // Pad voice: a triangle chord tone with a slow swell in and
   // out — sustained harmony without a hard attack.
@@ -418,6 +575,7 @@ const Music = {
     g.gain.linearRampToValueAtTime(0.0001, t + dur);
     o.connect(g); g.connect(this.master || this.ctx.destination);
     o.start(t); o.stop(t + dur + 0.02);
+    this._live.push({ o: o, g: g, end: t + dur + 0.02 });
   },
   tone: function (f, t, dur, vol, type) {
     if (!f) return;
@@ -428,11 +586,15 @@ const Music = {
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(this.master || this.ctx.destination);
     o.start(t); o.stop(t + dur + 0.02);
+    this._live.push({ o: o, g: g, end: t + dur + 0.02 });
   },
   setOn: function (v) {
     this.on = v;
     localStorage.setItem(MUSIC_KEY, v ? "1" : "0");
-    if (!v && this.timer) { clearInterval(this.timer); this.timer = null; this.started = false; }
+    if (!v) {
+      if (this.timer) { clearInterval(this.timer); this.timer = null; this.started = false; }
+      this.stopLive(); // the toggle silences both themes, at once
+    }
     if (v) this.unlock();
   },
 };
@@ -8240,6 +8402,7 @@ function update(dt) {
   Input.pollPad();
   G.time += dt * 1000;
   Music.soft = G.mode !== "title";
+  Music.setTheme(G.battle ? "fortress" : "terra"); // D-047: battles get the fortress
   if (G.mode === "title") updateTitle(dt);
   else if (G.mode === "intro") updateIntro(dt);
   else if (G.mode === "select") updateSelect(dt);
