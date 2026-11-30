@@ -206,8 +206,8 @@ async function greetAt(page, ax, ay) {
     check('C: journal sec 0 shows HOPE note', j.sec0.find(r => r.name === 'HOPE').note === 'First of the twelve, from a windowsill.');
     check('C: journal sec 0 shows LAMPLIGHT not yet', !j.sec0.find(r => r.name === 'LAMPLIGHT').found);
     check('C: journal sec 0 wild line counts 0/84', j.sec0.find(r => r.name === 'Wild Blueberries').note === '0/84 gathered');
-    check('C: journal sec 1 shows Cow found', j.sec1.find(r => r.name === 'Cow').found);
-    check('C: journal sec 1 shows Moose not yet', !j.sec1.find(r => r.name === 'Moose').found);
+    check('C: journal sec 1 shows Cow 1/7 found', j.sec1.find(r => r.name === 'Cow 1/7').found);
+    check('C: journal sec 1 shows Moose 0/6 not yet', !j.sec1.find(r => r.name === 'Moose 0/6').found);
     check('C: journal sec 2 shows Home + Deerbrook Stand found', j.sec2.find(r => r.name === 'Home').found && j.sec2.find(r => r.name === 'Deerbrook Stand').found);
     check('C: journal sec 2 shows The Barn not yet', !j.sec2.find(r => r.name === 'The Barn').found);
     check('C: journal sec 3 shows Raspberry found', j.sec3.find(r => r.name === 'Raspberry').found);
@@ -248,7 +248,7 @@ async function greetAt(page, ax, ay) {
           hope: !!g.rescues.HOPE,
           cowGreeted: Object.keys(g.greeted).some(id => id.indexOf('cow') === 0),
           j0: H.journalRows(0).find(r => r.name === 'HOPE'),
-          j1: H.journalRows(1).find(r => r.name === 'Cow'),
+          j1: H.journalRows(1).find(r => r.name === 'Cow 1/7'),
           j3found: H.journalRows(3).filter(r => r.found).length,
         };
       });

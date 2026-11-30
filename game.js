@@ -6478,16 +6478,15 @@ function drawBerryCluster(g, cx, cy, s, cols, soft) {
   const offs = [[-4, 0], [4, 0], [0, 4]];
   for (const o of offs) {
     g.fillStyle = berry; g.beginPath(); g.arc(cx + o[0] * s, cy + o[1] * s, 4.5 * s, 0, 7); g.fill();
-    // D-041: on the title screen the pale highlight dot + crown read
-    // as white speckles, so the soft variant draws them smaller and
-    // dimmer. The in-game dialogue-box sprig (drawBoxSprig) keeps
-    // the full highlight — only title-screen call sites pass soft.
-    if (soft) {
-      g.save(); g.globalAlpha = 0.5;
-      g.fillStyle = hi; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 0.9 * s, 0, 7); g.fill();
-      g.fillStyle = crown; g.fillRect(cx + o[0] * s - 0.75, cy + o[1] * s - 4.5 * s, 1.5, 1.5);
-      g.restore();
-    } else {
+    // D-051: on the title screen the soft variant draws NO highlight
+    // dot and NO crown at all. D-041 had shrunk and dimmed them
+    // (0.9x radius, 0.5 alpha), but the ablation proved they are the
+    // white dots Daniel kept seeing: on the dark band every berry
+    // still carried a pale dot and a pale crown tick. The berries keep
+    // their colour, leaves and shape; only the two pale marks per
+    // berry go away. The in-game dialogue-box sprig (drawBoxSprig)
+    // never passes soft, so its full highlight is untouched.
+    if (!soft) {
       g.fillStyle = hi; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 1.5 * s, 0, 7); g.fill();
       g.fillStyle = crown; g.fillRect(cx + o[0] * s - 1, cy + o[1] * s - 4.5 * s, 2, 2); // crown
     }
@@ -6606,18 +6605,22 @@ function drawTitleScene() {
     drawWalkChar(ctx, w.key, w.x, w.y + 15, wpx, w.dir || "down", moving, w.dist || 0);
   }
   // drifting petals over the yard — seasonal (Pass 16): pink petals
-  // in spring, pale petals in summer (as before), gold/red leaves
-  // in fall, slow snow in winter. Summer's speeds and colours are
-  // exactly the old ones. D-015: the pale petals were near-white
-  // (0.85–0.9 alpha) and read as white specks on the lawn in a still
-  // frame — softened to 0.55, so the drift reads as shimmer, not static.
+  // in spring, gold/red leaves in fall, slow snow in winter. D-015:
+  // the pale summer petals were near-white (0.85–0.9 alpha) and read
+  // as white specks on the lawn — softened to 0.55. D-051: the
+  // ablation showed the summer motes still read as pale specks
+  // (only ~90px, but the only unexplained pale marks on the lawn),
+  // so the drift is skipped in summer entirely — the title keeps
+  // its clouds, birds and wanderers for life. Spring petals, fall
+  // leaves and winter snow keep drifting: coloured, they read as
+  // what they are.
   const drift = {
     summer: { cols: ["rgba(238,242,255,0.55)"], w: 3, h: 2, pxS: 7, pyS: 11 },
     spring: { cols: ["rgba(244,178,196,0.9)", "rgba(255,255,255,0.55)"], w: 3.5, h: 2.5, pxS: 8, pyS: 12 },
     fall: { cols: ["#d9a832", "#c96a2e"], w: 3, h: 2, pxS: 7, pyS: 9 },
     winter: { cols: ["rgba(255,255,255,0.9)"], w: 2, h: 2, pxS: 4, pyS: 5 },
   }[tseason] || { cols: ["rgba(238,242,255,0.85)"], w: 3, h: 2, pxS: 7, pyS: 11 };
-  for (let i = 0; i < 5; i++) {
+  if (tseason !== "summer") for (let i = 0; i < 5; i++) { // D-051: no summer drift (see above)
     const px = v.x0 + ((i * 97 + G.time * drift.pxS) % Math.max(1, v.x1 - v.x0));
     const py = 150 + ((i * 61 + G.time * drift.pyS) % 140);
     ctx.fillStyle = drift.cols[i % drift.cols.length];
@@ -8682,11 +8685,27 @@ function drawPause() {
 // the list with their description and a note saying why they cannot
 // be used here — nothing is consumed unless it actually heals.
 function bagRows() {
-  return Object.keys(TEXT.items).filter(k => (G.bag[k] || 0) > 0);
+  const rows = Object.keys(TEXT.items).filter(k => (G.bag[k] || 0) > 0);
+  // D-053: feed Alvin a loose berry (+1 HP each) — an action row, not
+  // an item. Only outside a run: in a run Alvin isn't the fighter
+  // and the run carries no loose berries.
+  if (!G.run) rows.push("feed");
+  return rows;
 }
 const BAG_HEAL = { blueberries: 10, basket: 30, pie: "full", honey: "half" };
 const BAG_BATTLE_ONLY = { shears: 1, compost: 1 };
 function useBagItem(key) {
+  if (key === "feed") { // D-053: one loose berry, +1 HP. Repeated
+    // presses feed one at a time (the bag UI has only Z/X, so a
+    // feed-1/feed-5 choice would need a second key; one berry per
+    // press fits the existing rows + Z). Full HP and 0 berries both
+    // refuse without consuming.
+    if (G.hp >= alvinMaxHp()) { G.bagMsg = TEXT.bag.full; return; }
+    if (G.berries <= 0) { G.bagMsg = TEXT.bag.noBerries; return; }
+    G.berries--; G.hp = Math.min(alvinMaxHp(), G.hp + 1);
+    G.bagMsg = TEXT.bag.fed;
+    return;
+  }
   if (!BAG_HEAL[key]) {
     G.bagMsg = BAG_BATTLE_ONLY[key] ? TEXT.bag.battleOnly : TEXT.bag.notUsable;
     return;
@@ -8712,6 +8731,13 @@ function drawBag() {
     if (G.bagSel >= rows.length) G.bagSel = rows.length - 1;
     rows.forEach((k, i) => {
       const y = by + 58 + i * 16;
+      if (k === "feed") { // D-053: the feed row shows the loose-berry count
+        const im = IMG.items.blueberries;
+        if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
+        if (i === G.bagSel) drawText(">", bx + 34, y, 12, SELTXT);
+        drawText(TEXT.bag.feedName + " x" + G.berries, bx + 48, y, 11, INK);
+        return;
+      }
       const def = TEXT.items[k];
       const im = IMG.items[k];
       if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
@@ -8721,8 +8747,8 @@ function drawBag() {
     const selKey = rows[G.bagSel];
     if (selKey) {
       const descY = by + 58 + rows.length * 16 + 8;
-      wrapText(TEXT.items[selKey].desc, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, descY + i * 12, 10, DIMTXT));
-      if (!BAG_HEAL[selKey]) {
+      wrapText(selKey === "feed" ? TEXT.bag.feedDesc : TEXT.items[selKey].desc, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, descY + i * 12, 10, DIMTXT));
+      if (selKey !== "feed" && !BAG_HEAL[selKey]) {
         const note = BAG_BATTLE_ONLY[selKey] ? TEXT.bag.battleOnly : TEXT.bag.notUsable;
         // D-048 R47: the note used to be drawn unwrapped and clipped
         // at the box's right edge at phone width — wrap it like the
@@ -8796,9 +8822,12 @@ function journalRows(sec) {
     return rows;
   }
   if (sec === 1) {
-    const greetedKinds = {};
-    for (const a of G.animals) if (G.greeted[a.id]) greetedKinds[a.kind] = true;
-    return ANIMAL_TYPES.map(k => ({ name: TEXT.animals[k].name, note: TEXT.journal.animals[k], found: !!greetedKinds[k] }));
+    // D-052: each kind's row carries its greeting count, "x out of y"
+    // (e.g. "Cow 3/7") — the totals come from the live animal roster
+    // via animalCounts(). A kind counts as found once any one of it
+    // is greeted, as before; 0/7 shows "not yet found".
+    const { total, greeted } = animalCounts();
+    return ANIMAL_TYPES.map(k => ({ name: TEXT.animals[k].name + " " + (greeted[k] || 0) + "/" + (total[k] || 0), note: TEXT.journal.animals[k], found: !!(greeted[k] || 0) }));
   }
   if (sec === 2) {
     const rows = [{ name: "Home", note: TEXT.journal.places.house, found: true }];
