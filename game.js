@@ -90,6 +90,9 @@ Object.keys(TEXT.items)
 // a new sheet into assets/sprites/walk/ just works.
 ["frank", "constance", "jeremiah", "zoey", "lily", "oma", "alvin"]
   .forEach(k => loadImg(IMG.walk, k, "assets/sprites/walk/" + k + ".png"));
+// D-040: the berry thief's walk sheet — same pipeline as the cast.
+// A missing file falls back to the procedural robber (drawThief).
+loadImg(IMG.walk, "thief", "assets/sprites/walk/thief.png");
 
 // ---------------- input ----------------
 const Input = {
@@ -3395,7 +3398,7 @@ function placeWorld() {
   // every thief back on his post, unbeaten or not.
   G.thieves = THIEF_POSTS.map(p => ({
     x: p.x, y: p.y, face: p.face, homeFace: p.face, beaten: false,
-    px: p.x * TILE + TILE / 2, py: (p.y + 1) * TILE, state: "watch",
+    px: p.x * TILE + TILE / 2, py: (p.y + 1) * TILE, state: "watch", distPx: 0,
   }));
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
@@ -3833,7 +3836,7 @@ function loadGame() {
   // save was made.
   for (const t of G.thieves) {
     t.px = t.x * TILE + TILE / 2; t.py = (t.y + 1) * TILE;
-    t.state = "watch"; t.face = t.homeFace;
+    t.state = "watch"; t.face = t.homeFace; t.distPx = 0;
   }
   for (const s of G.sites) s.done = !!G.rescues[s.name];
   if (d.endgame) {
@@ -3883,7 +3886,7 @@ function newGame(lead) {
   for (const s of G.stands) s.visited = false;
   for (const t of G.thieves) { // D-038/D-039: a new game meets every thief fresh, back on his post
     t.beaten = false; t.px = t.x * TILE + TILE / 2; t.py = (t.y + 1) * TILE;
-    t.state = "watch"; t.face = t.homeFace;
+    t.state = "watch"; t.face = t.homeFace; t.distPx = 0;
   }
   G.trail = []; G.ax = G.px - 54; G.ay = G.py;
   G.visited = null; ensureVisited(); G._visCell = -1; // fresh map fog
@@ -4331,6 +4334,7 @@ function moveThiefToward(t, tx, ty, dt, stopAt) {
   // stopped just short of the player and never caught him.
   if (d <= stopAt + 0.5) return true;
   const step = Math.min(THIEF_CHASE_SPEED * dt, d - stopAt);
+  const ox = t.px, oy = t.py; // D-040: the walk cycle runs on distance actually walked
   const nx = t.px + dx / d * step, ny = t.py + dy / d * step;
   let moved = false;
   if (Math.abs(nx - t.px) > 0.001 && !boxSolid(nx, t.py)) { t.px = nx; moved = true; }
@@ -4345,7 +4349,10 @@ function moveThiefToward(t, tx, ty, dt, stopAt) {
     if (!boxSolid(t.px + px, t.py + py)) { t.px += px; t.py += py; moved = true; }
     else if (!boxSolid(t.px - px, t.py - py)) { t.px -= px; t.py -= py; moved = true; }
   }
-  if (moved) t.face = thiefFaceFor(dx, dy);
+  if (moved) {
+    t.face = thiefFaceFor(dx, dy);
+    t.distPx = (t.distPx || 0) + Math.hypot(t.px - ox, t.py - oy);
+  }
   return false;
 }
 // One thief's chase state, run from updatePlay (so it only ever runs
@@ -4620,6 +4627,20 @@ function startRandomBattle(pt) {
 }
 
 // ---------------- the berry thief (D-038) ----------------
+// D-040: the thief's walk sheet (assets/sprites/walk/thief.png,
+// 5x4 grid like the cast, 48-color palette, built by
+// hidden_files/thief-sheet/build_thief_sheet.py). Drawn through the
+// same drawWalkChar as the cast, at the lead's stature: the sheet's
+// union aspect is ~256/244, so width 50 draws him ~52 tall.
+// Returns false when the sheet has not loaded, so callers fall back
+// to the procedural robber below.
+const THIEF_WALK_W = 50;
+function drawThiefSheet(g, t) {
+  if (!walkImg("thief")) return false;
+  const moving = t.state === "chase" || t.state === "return";
+  drawWalkChar(g, "thief", t.px, t.py, THIEF_WALK_W, t.face, moving, t.distPx || 0);
+  return true;
+}
 // One procedural robber, drawn in the caller's units with his feet
 // at (cx, feetY) and total height H: the overworld calls it at
 // H=52 world px (the lead's own stature), the battle at H=76 stage
@@ -5109,7 +5130,9 @@ function drawWorld() {
     if (t.beaten) continue; // beaten thieves slink off for good (D-038)
     if (!vis(t.px - TILE / 2, t.py - TILE, TILE * 2)) continue;
     ents.push({ y: t.py, fn: () => {
-      drawThief(ctx, t.px, t.py, 52, t.face);
+      // D-040: the walk sheet draws him at main-character quality;
+      // the procedural robber stays as the fallback if it never loads.
+      if (!drawThiefSheet(ctx, t)) drawThief(ctx, t.px, t.py, 52, t.face);
     } });
   }
   if (G.endgame) {
@@ -5494,7 +5517,7 @@ const SEASON_TITLE_BERRY = {
   fall: ["#c98a2a", "#f4d06a", "#8a5a30"],
   winter: ["#a8c8e8", "#e8f2ff", "#ffffff"],
 };
-function drawBerryCluster(g, cx, cy, s, cols) {
+function drawBerryCluster(g, cx, cy, s, cols, soft) {
   const berry = (cols && cols[0]) || "#4a3f9e", hi = (cols && cols[1]) || "#a99be0", crown = (cols && cols[2]) || "#d8d4f0";
   g.fillStyle = "#3d7a35";
   g.beginPath(); g.ellipse(cx - 7 * s, cy - 2 * s, 5 * s, 2.5 * s, -0.5, 0, 7); g.fill();
@@ -5502,8 +5525,19 @@ function drawBerryCluster(g, cx, cy, s, cols) {
   const offs = [[-4, 0], [4, 0], [0, 4]];
   for (const o of offs) {
     g.fillStyle = berry; g.beginPath(); g.arc(cx + o[0] * s, cy + o[1] * s, 4.5 * s, 0, 7); g.fill();
-    g.fillStyle = hi; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 1.5 * s, 0, 7); g.fill();
-    g.fillStyle = crown; g.fillRect(cx + o[0] * s - 1, cy + o[1] * s - 4.5 * s, 2, 2); // crown
+    // D-041: on the title screen the pale highlight dot + crown read
+    // as white speckles, so the soft variant draws them smaller and
+    // dimmer. The in-game dialogue-box sprig (drawBoxSprig) keeps
+    // the full highlight — only title-screen call sites pass soft.
+    if (soft) {
+      g.save(); g.globalAlpha = 0.5;
+      g.fillStyle = hi; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 0.9 * s, 0, 7); g.fill();
+      g.fillStyle = crown; g.fillRect(cx + o[0] * s - 0.75, cy + o[1] * s - 4.5 * s, 1.5, 1.5);
+      g.restore();
+    } else {
+      g.fillStyle = hi; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 1.5 * s, 0, 7); g.fill();
+      g.fillStyle = crown; g.fillRect(cx + o[0] * s - 1, cy + o[1] * s - 4.5 * s, 2, 2); // crown
+    }
   }
 }
 function drawTitleScene() {
@@ -5643,7 +5677,7 @@ function drawTitleScene() {
   for (let x = Math.floor(v.x0 / 44) * 44; x < v.x1; x += 44) {
     const cx = x + 22;
     if (cx > 170 && cx < 310) continue;
-    drawBerryCluster(ctx, cx, bandY + 5, 1, bandBerry); // +5, not +7: the cluster's
+    drawBerryCluster(ctx, cx, bandY + 5, 1, bandBerry, true); // +5, not +7: the cluster's
     // berries overhang its centre by ~8.5 units, so centred at +7
     // they would poke 1.5 units past the band's bottom edge — which
     // is now the screen edge and would clip them
@@ -5656,8 +5690,10 @@ function drawTitle() {
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   // berry sprigs flanking the logo (cropped on narrow phones, where
   // the small cluster under the subtitle carries the motif instead)
-  drawBerryCluster(ctx, 24, 26, 1.6);
-  drawBerryCluster(ctx, 456, 26, 1.6);
+  // D-041: soft highlights on the title screen — the pale dots read
+  // as white speckles at full strength.
+  drawBerryCluster(ctx, 24, 26, 1.6, null, true);
+  drawBerryCluster(ctx, 456, 26, 1.6, null, true);
   // the name must fit the visible (safe) width even at full zoom
   ctx.font = "bold 34px Georgia, serif";
   const nameW = ctx.measureText(TEXT.title.name).width, visW = v.x1 - v.x0;
@@ -5669,7 +5705,7 @@ function drawTitle() {
   ctx.fillStyle = "rgba(255,240,176,0.75)"; ctx.fillText(TEXT.title.name, 240, 17);
   ctx.font = "italic bold 13px Georgia, serif"; ctx.fillStyle = "#f2ead8";
   ctx.fillText(TEXT.title.sub, 240, 56);
-  drawBerryCluster(ctx, 240, 70, 0.9);
+  drawBerryCluster(ctx, 240, 70, 0.9, null, true);
   const items = [TEXT.title.newGame];
   if (G.hasSave) items.push(TEXT.title.continueGame);
   items.push(TEXT.title.controls);
@@ -6282,12 +6318,17 @@ function drawBattle() {
   const foeCap = B.boss ? 96 : 76;
   let foeW = 80;
   if (B.foe === "thief") {
-    // D-038: the thief has no sprite sheet — he is drawn by the
-    // same procedural robber as the overworld, at the regular-foe
-    // cap, facing Alvin. His drawn width (~0.8 x cap) sizes the
-    // ground shadow below.
-    drawThief(ctx, 330 + shakeX, 128, foeCap, "left");
-    foeW = 60;
+    // D-040: the walk sheet's down-facing stand frame, at the
+    // regular-foe cap; the procedural robber stays as the fallback
+    // if the sheet never loads. The portrait's width at the cap
+    // sizes the ground shadow below.
+    if (drawWalkPortrait(ctx, "thief", 330 + shakeX, 128 - foeCap, foeCap)) {
+      const tm = walkMeta("thief", walkImg("thief"));
+      foeW = foeCap * (tm.r - tm.l) / (tm.b - tm.t);
+    } else {
+      drawThief(ctx, 330 + shakeX, 128, foeCap, "left");
+      foeW = 60;
+    }
   } else if (fim && fim.complete && fim.naturalWidth > 0) {
     const sc = Math.min(foeCap / fim.naturalWidth, foeCap / fim.naturalHeight);
     const w = fim.naturalWidth * sc, h = fim.naturalHeight * sc;
