@@ -13,7 +13,7 @@
 // (see drawWorld) decides how big a tile appears on screen, so the
 // game sits close to the character on any display.
 const TILE = 48;
-const WALK_SPEED = 264;              // ~5.5 tiles per second
+const WALK_SPEED = 192;              // ~4 tiles per second (D-011: was 264, ~5.5 — Daniel: too fast)
 const SAVE_KEY = "hss-save-v1";
 const MUSIC_KEY = "hss-music";
 const canvas = document.getElementById("game");
@@ -607,6 +607,33 @@ function walkMeta(key, im) {
   WALK_META[key] = meta;
   return meta;
 }
+// The row's own content box: the union of its three cells' boxes.
+// drawWalkChar used to draw every row from the sheet-wide union trim,
+// so a row whose art is shorter than the union's tallest row (the side
+// rows: 184px of content in a 256px union) drew a shorter figure —
+// Frank stood ~53px facing down and ~39px facing left/right. Drawing
+// each row from its own box, at one fixed height, keeps every direction
+// the same size; the width follows the row's own aspect (a side step is
+// a wide lunge, a stand is a narrow profile — both correct).
+function walkRowBox(key, row) {
+  const im = walkImg(key);
+  if (!im) return null;
+  const meta = walkMeta(key, im);
+  if (meta.cells) {
+    let l = Infinity, t = Infinity, r = 0, b = 0, any = false;
+    for (let col = 0; col < 3; col++) {
+      const cell = meta.cells[row * 3 + col];
+      if (!cell) continue;
+      any = true;
+      if (cell.l < l) l = cell.l;
+      if (cell.t < t) t = cell.t;
+      if (cell.r > r) r = cell.r;
+      if (cell.b > b) b = cell.b;
+    }
+    if (any) return { l: l, t: t, r: r, b: b };
+  }
+  return { l: meta.l, t: meta.t, r: meta.r, b: meta.b };
+}
 const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
 // The frame's own content box, in cell-relative px (Pass 10 anchor).
 // Returns the union box when the sheet never scanned.
@@ -690,11 +717,12 @@ function walkShadeCanvas(key, row, artCol) {
   const im = walkImg(key);
   if (!im) return null;
   const meta = walkMeta(key, im);
-  const sw = meta.r - meta.l, sh = meta.b - meta.t;
+  const rb = walkRowBox(key, row); // D-011: the shade bakes from the row box, matching the sprite
+  const sw = rb.r - rb.l, sh = rb.b - rb.t;
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.ceil(sw)); c.height = Math.max(1, Math.ceil(sh));
   const g = c.getContext("2d");
-  g.drawImage(im, artCol * meta.cw + meta.l, row * meta.ch + meta.t, sw, sh, 0, 0, c.width, c.height);
+  g.drawImage(im, artCol * meta.cw + rb.l, row * meta.ch + rb.t, sw, sh, 0, 0, c.width, c.height);
   // the sun stands to the upper-left, so the sprite's screen-right edge
   // wears the shade; source-in keeps it on the sprite's own pixels only,
   // so no dark smudge ever lands on the grass behind the walker
@@ -874,13 +902,18 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx, season) {
   const col = moving ? WALK_SEQ[Math.floor(distPx / STEP_LEN) % WALK_SEQ.length] : 0;
   // The B step is drawn from the A-step art with mirrored legs (see WALK_HIP).
   const artCol = (moving && col === 2) ? 1 : col;
-  const sx = artCol * meta.cw + meta.l, sy = row * meta.ch + meta.t;
-  const sw = meta.r - meta.l, sh = meta.b - meta.t;
-  const dw = widthPx, dh = widthPx * sh / sw;
+  // D-011: each row draws from its OWN box (walkRowBox), at one fixed
+  // height for every direction — the sheet-wide union trim made the
+  // side rows draw ~26% shorter than the down row.
+  const rb = walkRowBox(key, row);
+  const sx = artCol * meta.cw + rb.l, sy = row * meta.ch + rb.t;
+  const sw = rb.r - rb.l, sh = rb.b - rb.t;
+  const dh = widthPx * (meta.b - meta.t) / (meta.r - meta.l); // the old union height, kept as the canonical height
+  const dw = dh * sw / sh;
   const sn = season || seasonKey();
   // the frame's own head top + height, in draw units (see walkCellBox)
   const cell = walkCellBox(key, row, artCol);
-  const headTop = feetY - dh + (cell.t - meta.t) * (dh / sh);
+  const headTop = feetY - dh + (cell.t - rb.t) * (dh / sh);
   const frameH = (cell.b - cell.t) * (dh / sh);
   // soft ground shadow, always on the ground (never bobs with the sprite)
   drawWalkShadow(g, cx, feetY, dw);
