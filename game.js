@@ -1101,9 +1101,19 @@ function makeTile(ch, variant, wframe, season) {
     const off = (wframe || 0) * 3;
     g.fillRect((2 + off) % 14, 3, 5, 1); g.fillRect((8 + off) % 13, 9, 4, 1); g.fillRect((3 + off) % 14, 13, 5, 1);
   } else if (ch === "W" && variant === 3) { // a tree
-    g.fillStyle = "#6f4a26"; g.fillRect(7, 10, 2, 4);
-    g.fillStyle = dark; g.beginPath(); g.arc(8, 7, 6, 0, 7); g.fill();
-    g.fillStyle = light; g.beginPath(); g.arc(6, 5, 3, 0, 7); g.fill();
+    if (season === "winter") { // bare limbs + snow, no canopy
+      g.fillStyle = "#6f4a26"; g.fillRect(7, 8, 2, 7);
+      g.strokeStyle = "#6f4a26"; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(8, 9); g.lineTo(4, 4); g.moveTo(8, 9); g.lineTo(12, 4); g.moveTo(8, 11); g.lineTo(5, 8); g.stroke();
+      g.fillStyle = "#e8f1e6"; g.fillRect(4, 3, 2, 1); g.fillRect(11, 3, 2, 1);
+    } else {
+      g.fillStyle = "#6f4a26"; g.fillRect(7, 10, 2, 4);
+      g.fillStyle = season === "fall" ? "#c98a2a" : (season === "spring" ? "#57b957" : dark);
+      g.beginPath(); g.arc(8, 7, 6, 0, 7); g.fill();
+      g.fillStyle = season === "fall" ? "#eed68f" : (season === "spring" ? "#d2f7b0" : light);
+      g.beginPath(); g.arc(6, 5, 3, 0, 7); g.fill();
+      if (season === "spring") { g.fillStyle = "#f2c0d0"; g.fillRect(4, 4, 1, 1); g.fillRect(11, 6, 1, 1); g.fillRect(7, 3, 1, 1); }
+    }
   } else if (ch === "O") { // orchard tree dots
     g.fillStyle = dark; g.beginPath(); g.arc(4, 4, 3, 0, 7); g.arc(12, 12, 3, 0, 7); g.fill();
   } else if (ch === "=") {
@@ -1111,16 +1121,26 @@ function makeTile(ch, variant, wframe, season) {
   } else if (ch === "T") { // tilled soil
     g.fillStyle = dark; for (let y = 1; y < 16; y += 3) g.fillRect(0, y, 16, 1);
   } else if (ch === "M" && variant === 1) { // meadow flowers
-    g.fillStyle = "#f2ead8"; g.fillRect(3, 5, 1, 1); g.fillRect(11, 9, 1, 1);
-    g.fillStyle = "#e8c832"; g.fillRect(7, 12, 1, 1); g.fillRect(13, 3, 1, 1);
+    if (season === "winter") { /* dormant: no flowers */ }
+    else if (season === "fall") { // asters: blue-violet + gold
+      g.fillStyle = "#8a7ad8"; g.fillRect(3, 5, 1, 1); g.fillRect(11, 9, 1, 1);
+      g.fillStyle = "#e8a020"; g.fillRect(7, 12, 1, 1); g.fillRect(13, 3, 1, 1);
+    } else { // summer + spring: daisies + buttercups, as before
+      g.fillStyle = "#f2ead8"; g.fillRect(3, 5, 1, 1); g.fillRect(11, 9, 1, 1);
+      g.fillStyle = "#e8c832"; g.fillRect(7, 12, 1, 1); g.fillRect(13, 3, 1, 1);
+    }
   }
   return c;
 }
 const TILE_CACHE = {};
 function tileCanvas(ch, x, y, wframe) {
   const variant = hash2(x, y) % 4;
-  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0);
-  if (!TILE_CACHE[key]) TILE_CACHE[key] = makeTile(ch, variant, ch === "~" ? wframe : 0);
+  // Pass 16: the season rides in the key for the seasonal chars, so a
+  // loaded endgame save re-bakes the title/select yard in its season;
+  // other chars share one cache entry across seasons, as before.
+  const skey = (ch === "." || ch === "M" || ch === "W") ? seasonKey() : "";
+  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + (skey ? "|" + skey : "");
+  if (!TILE_CACHE[key]) TILE_CACHE[key] = makeTile(ch, variant, ch === "~" ? wframe : 0, skey || undefined);
   return TILE_CACHE[key];
 }
 
