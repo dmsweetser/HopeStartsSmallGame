@@ -4264,7 +4264,7 @@ function drawDialogue() {
   const d = G.dialogue; if (!d) return;
   const w = Math.min(VW - 16, 620), h = 66;
   const bx = (VW - w) / 2, by = VH - h - 10; // real bottom edge, centered
-  drawBox(bx, by, w, h);
+  drawBox(bx, by, w, h, true); // dialogue box: sprig in the corner (Pass 15)
   const line = d.lines[d.i];
   const maxChars = dialogueWrapChars();
   const pages = textPages(line, maxChars);
@@ -5851,7 +5851,7 @@ function drawIntroDialogue() {
   const v = stageView();
   const w = Math.min(448, (v.x1 - v.x0) - 32), h = 66;
   const bx = (v.x0 + v.x1) / 2 - w / 2, by = 320 - 76;
-  drawBox(bx, by, w, h);
+  drawBox(bx, by, w, h, true); // dialogue box: sprig in the corner (Pass 15)
   const pages = textPages(line, introWrapChars());
   if (I.page === undefined) I.page = 0;
   if (I.page >= pages.length) I.page = pages.length - 1;
