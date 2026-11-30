@@ -1292,11 +1292,12 @@ function tileCanvas32(ch, x, y, wframe) {
   }
   const ekey = ch === "~" ? "" : nb; // water keeps its own shore art; its key already carries the land mask
   // Grass, meadow, water, trees, farmland and roads/paths are
-  // seasonal (Pass 1, Pass 2, Pass 3, Pass 4, Pass 5): the season
+  // seasonal (Pass 1, Pass 2, Pass 3, Pass 4, Pass 5); commercial
+  // joins them in Pass 20 for its lone variant-3 tree. The season
   // rides in the cache key so a season change re-bakes those tiles;
   // other tiles are season-blind and share one cache entry across
   // seasons.
-  const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O" || ch === "F" || ch === "T" || ch === "=" || ch === "-") ? seasonKey() : "";
+  const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O" || ch === "F" || ch === "T" || ch === "=" || ch === "-" || ch === "C") ? seasonKey() : "";
   const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "") + (iso ? "|I" + iso + "|" + seasonKey() : "") + (bridge ? "|B" + bridge : "") + (bend ? "|C" + bend : "");
   if (!TILE32_CACHE[key]) {
     if (iso) {
@@ -1870,7 +1871,23 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     } else {
       g.fillStyle = "#dfe3e6";
       for (let x = 12; x < 90; x += 24) { g.fillRect(x, 12, 3, 27); g.fillRect(x, 60, 3, 27); }
-      if (variant === 3) canopyBlob(80, 14, 12, LEAF);
+      if (variant === 3) {
+        // Pass 20: the lone commercial tree wears the season like the
+        // woods do. Summer keeps the exact old LEAF palette
+        // (SEASON_TREE.summer.canopy IS LEAF); fall cycles
+        // gold/orange/red, spring blossoms, winter stands bare with
+        // snow. No rng is consumed here, so the parking lines and
+        // any bridge/bend art after this branch keep their order.
+        const STC = SEASON_TREE[season] || SEASON_TREE.summer;
+        if (season === "winter") {
+          R(78, 20, 3, 8, STC.trunk); // a stub of trunk under the bare limbs
+          bareTree(80, 28, 12, 20, STC.trunkDark, "#ffffff");
+        } else {
+          const pal = season === "fall" ? STC.canopyCycle[variant % 3] : STC.canopy;
+          canopyBlob(80, 14, 12, pal);
+          if (season === "spring") { flower(76, 8, STC.blossom[0]); flower(86, 12, STC.blossom[1]); }
+        }
+      }
     }
   } else if (ch === "~") { // water: bold wave shapes, a few sparkles, gradient sand + foam shores
     // Seasonal water (Pass 2): summer keeps the palette exactly; the
@@ -3673,8 +3690,15 @@ function drawMap() {
     // The Long Fields rides low so it clears The Flats (D-007: the
     // two labels touched at the corner at (348,352))
     label(348, 372, TEXT.areas.fields);
-    label(242, 322, TEXT.areas.crossing);
-    label(108, 352, TEXT.areas.berryhill);
+    // Pass 20: at phone width the three western labels piled into
+    // one stack — River Crossing and Berryhill sat 12px apart with
+    // overlapping x-runs, Berryhill and The Long Fields 8px apart.
+    // Crossing rides 18 tiles north onto open grass and Berryhill
+    // 16 tiles south onto open meadow, so at 360px the gaps are
+    // ~27px and ~28px; Berryhill and The Long Fields now share a
+    // row but never overlap in x (a 21px gap between them).
+    label(242, 304, TEXT.areas.crossing);
+    label(108, 368, TEXT.areas.berryhill);
     // home + barn markers: little drawn glyphs, always visible
     const glyph = (tx, ty, body, roof, str) => {
       const x = MX(tx), y = MY(ty);

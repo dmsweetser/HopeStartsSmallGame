@@ -1630,3 +1630,178 @@ Suggested hunk markers for the parent's selective commit (by body
 content): `SEASON_FIELD`, `drawFieldEdge`, `drawTastingTable`,
 `seasonal touches`, `wreath`, `lantern's light spills`, `dusk shadows`,
 `canopy's east edge`.
+
+## Pass 20 — Final cohesion: palette, contrast, performance — Nov 29, 2026
+
+**The last pass. No new surface — it makes the nineteen before it
+read as one game.** Three leftovers caught, a full sweep over every
+surface in all four seasons at 360x780 and 1280x800, and a
+performance check on the atlas cache and the hot paths.
+
+**Leftover 1 — the commercial tile's lone variant-3 tree (FIXED):**
+the `C` branch of `makeTile32` painted its one tree with a flat
+`canopyBlob(80, 14, 12, LEAF)` in every season, because `ST`
+(`SEASON_TREE[season]`) is only defined for the `W`/`O` branches and
+`tileCanvas32`'s `skey` list did not include `"C"` — commercial tiles
+were season-blind. The fix adds `"C"` to the `skey` list (so a season
+change re-bakes commercial tiles once, like the other seasonal tiles)
+and gives the tree the `SEASON_TREE` treatment in its own branch:
+summer keeps the exact old palette (`SEASON_TREE.summer.canopy` IS
+`LEAF`), fall cycles gold/orange/red (`canopyCycle[variant % 3]`,
+gold for variant 3), spring wears the fresh-green canopy with two
+fixed blossom dots (`flower`, which consumes no rng), winter stands
+bare — a trunk stub plus `bareTree` with snow. No rng is consumed in
+the new code (`canopyBlob`, `bareTree`, `R`, `flower` are all
+rng-free), so the parking lines and any bridge/bend art after the
+branch keep their order. Verified with `tests/probe-c-tree.js`, which
+renders the real atlas tile (extracted verbatim) in all four seasons
+plus HEAD's summer tile: **summer pixel diff vs HEAD is 0** (96x96
+RGBA), and the tree-region mean colours are summer [84,132,89] green,
+fall [155,118,82] gold, winter [183,181,180] pale grey (bare limbs +
+snow), spring [115,154,115] fresh green. Viewed
+`/tmp/c-tree-seasons.png` firsthand: green canopy in summer, gold in
+fall, bare limbs with snow in winter, fresh green with a blossom dot
+in spring — identical to HEAD in summer at both 96px and 48px game
+scale.
+
+**Leftover 2 — the faint thin dark line above Alvin's back at large
+draw widths (CLOSED WITH EVIDENCE, no code change):** the Pass 11
+flag said the sheet is clean (zero alpha 0–20 pixels in any cell), so
+the line must come from the `drawWalkChar` draw path. It does not.
+`tests/probe-alvin-line2.js` renders the real `drawWalkChar` for
+Alvin at 220px (4 directions x idle/A/B) beside a raw `drawImage`
+control of the same rects, then profiles the pixel band above the
+figure row by row for five variants — full draw, raw draw, smoothing
+off, shade-only, sprite-only — in both the A step and the mirrored
+B step. Every variant is **pixel-identical in the top band** (the
+top rows are y=235–237, all dark, x 74–118, maxA 111 on the first
+row — the figure's own top edge, nothing floating above it), and a
+direct PIL read of `assets/sprites/walk/alvin.png` confirms the
+source: the left step-A cell's top four rows (y=304–307) are solid
+opaque near-black `(1,1,1,255)` across x 408–463 — the generated
+art's own dark outline along the top of Alvin's back. The draw path
+reproduces the sheet faithfully; removing the line would mean editing
+the PNG or trimming the row box, both out of scope (no PNG changes,
+no drawn-size/position changes). At the 51px game size those four
+source rows are under one drawn pixel — sub-pixel and invisible in
+play, exactly as Pass 11 concluded about visibility. The first
+probe's scan was contaminated by the ground-shadow ellipse bleeding
+between 200px-tall cells (the shadow's ry is ~26px at 220px draw
+width); the second probe keeps cells tall and excludes the shadow
+band. No game.js change for this item.
+
+**Leftover 3 — the winter 360px pause-map western labels (FIXED):**
+measured from the live render, River Crossing (242,322) and
+Berryhill (108,352) sat 12.6px apart vertically with overlapping
+x-runs, and Berryhill and The Long Fields (348,372) 8.3px apart —
+under the 11px font size, so the three labels piled into one stack
+in the lower-left at 360px (confirmed by a cream-pixel scan of the
+render: Crossing y 340–349, Berryhill y 351–355, Fields y 356–363).
+The fix moves the anchors, in the D-007 spirit of nudging labels
+for legibility: Crossing 18 tiles north to (242,304), onto open
+grass east of the road, and Berryhill 16 tiles south to (108,368),
+onto open meadow with a path (both spots checked in `data/world.json`
+— no water, house, stand, or field tile under either anchor). At
+360px the gaps are now ~27px (Crossing–Berryhill) and ~28px
+(Crossing–Fields); Berryhill and The Long Fields share a row but
+never overlap in x (a 21px gap). Verified with
+`tests/probe-map20.js` (4/4, no page errors): the cream-pixel scan
+of the new winter-360 render reads Crossing y 332–338, then clear
+space, then Berryhill + The Long Fields on one row y 354–363, and
+the 3x zoom `/tmp/map20-winter-360-fixed.png` viewed firsthand shows
+all three labels separate and legible.
+
+**Cohesion sweep — every surface, four seasons, both sizes
+(`tests/probe-sweep20.js`, 16/16, no page errors):** title, select,
+cutscene (always fall by design — shot once), overworld day + dusk,
+battle (deer trial), shop (Deerbrook stand), register, pause map,
+and the endgame field, each at 360x780 and 1280x800 — 73 PNGs in
+`/tmp/sweep20-*.png`, contact sheets in `/tmp/sheet20-*.png`, all
+viewed firsthand. The game reads as one game in every season:
+summer lush green, fall gold with leaf litter and pumpkins, winter
+pale frosted with bare canes and snow, spring fresh green with
+blossoms; the seasonal box rules (green/gold/blue/pink), HUD chips,
+register columns, shop rows, battle plates, and map labels all hold
+their contrast in every season; the dusk sky tints (warm summer/fall,
+pale-blue winter, pink spring) and the lit house windows read at
+both sizes; the field's four canopies and the barn wreath/table track
+the season. **No cohesion defect was found that needed a fix.**
+Two observations, both NOT defects: (1) the sweep's 360px battle
+shots came out blank white — that is the 0.66s encounter flash
+(`G.battleFx`), caught mid-flash because the 360 pages' rAF loop
+runs slightly behind the 1280 ones in this environment; a recheck
+with a 1500ms wait (`/tmp/battle360-recheck.png`) shows the full
+battle (Brazen Deer Lv 6, Alvin Lv 5, treeline, intro message
+typing), and the 1280 battle sheets render the same fight in all
+four seasons. (2) The field shots show white rectangles on some
+bushes in every season — those are the frost-blanket overlays from
+the sweep's own setup (blanket on every 11th bush), not a seasonal
+defect. The winter dusk overworld is the palest pairing in the game
+(pale-blue tint over frosted grass) but the house, paths, and Frank
+still read; the winter title's distant treeline stays deep green
+(the Pass 16 evergreens judgment call).
+
+**Performance — cache and hot paths (`tests/probe-perf20.js`):**
+code audit first: `TILE32_CACHE` is module-level and `tileCanvas32`
+returns the cached canvas on a hit, so a season change re-bakes the
+seasonal tiles once and steady state is cache hits (the `"C"` added
+above joins that scheme); `WALK_SHADE` caches the per-row shade
+canvases; `drawWalkChar` allocates nothing per frame (0 `new`, 0
+array ops, 0 gradients); `drawWorld` allocates one small render-list
+array (`const ents = []`) and two gradients per frame; `drawWeather`
+allocates one 3-string leaf palette; `drawHUD`'s only `.map` runs
+when a toast is showing; `drawSkyLayer`'s three gradients are
+transient. Empirically, rAF deltas in the real game (1280 overworld,
+3s windows): steady summer median 16.7ms, flip summer→fall median
+16.7ms, steady fall 16.7ms, flip fall→winter 16.7ms, steady winter
+16.7ms, walking right 3s 16.7ms — full 60fps in every window, with
+p95 16.8–33.4ms and max 33–67ms of environment jitter appearing
+identically in steady-state windows. The re-bake after a season flip
+fits inside a frame (no sustained elevation); walking/scrolling does
+not dent the budget either. Headless rAF timestamps are quantized
+to vsync steps, so the sub-frame bake cost is not resolvable here —
+what is established is that there is no per-frame re-bake and no
+per-frame allocation growth in the hot paths.
+
+**Files touched:** `game.js` only (29 insertions, 5 deletions: the
+`"C"` in `tileCanvas32`'s `skey` list, the seasonal commercial tree
+in `makeTile32`'s `C` branch, the two moved map labels in
+`drawMap`). Render harnesses live in `tests/` (`probe-c-tree.js`,
+`probe-alvin-line.js`, `probe-alvin-line2.js`, `probe-map20.js`,
+`probe-sweep20.js`, `probe-perf20.js` — untracked, like the playtest
+probes) and `/tmp` (`c-tree-seasons.png`, `alvin-line*.png`,
+`map20-*.png`, `sweep20-*.png`, `sheet20-*.png`,
+`battle360-recheck.png`) — not committed. The other untracked
+`tests/probe-*.js` files in the tree are the playtest agent's, not
+this pass's — the parent selectively commits only the Pass 20 hunks.
+
+Suggested hunk markers for the parent's selective commit (by body
+content): `joins them in Pass 20`, `lone commercial tree wears the
+season`, `Pass 20: at phone width the three western labels`.
+
+---
+
+## The cosmetics campaign is complete
+
+Twenty passes, all live, plus the D-011 walk fix and the map
+cleanup that ran alongside them:
+
+1. Grass and meadow texture · 2. Water · 3. Trees and woods ·
+4. Farmland and orchard · 5. Roads and paths · 6. Houses and barn ·
+7. Stands and shops · 8. Blueberry bushes · 9. Wild plants and
+forage · 10. Characters · 11. Alvin and the wagon · 12. Sky and
+day/night · 13. Weather · 14. Battle backgrounds · 15. Dialogue and
+UI boxes · 16. Title and select screens, seasonal · 17. Cutscene
+sets · 18. HUD, register, and map · 19. The barn field endgame ·
+20. Final cohesion (this entry).
+
+Every pass carries appropriate variants for all four seasons
+(summer/fall/winter/spring), summer art kept exact underneath where
+a pass says so, zero per-frame cost by construction (seasonal atlas
+tiles bake once into `TILE32_CACHE`, props read the season live),
+and every pass render-verified in all four seasons at 360x780 and
+1280x800 before shipping. The three leftovers the log flagged
+across the campaign — the commercial tree, the Alvin line, the
+winter map labels — are all closed in this entry (two fixed, one
+proven to be the sheet art's own outline). Daniel's playtest verdict
+on the campaign is still pending; his eye is the arbiter.
