@@ -671,22 +671,36 @@ const WALK_HIP = 0.58;
 // so they can never jump between frames. The bob is one rise per STEP
 // (0 at the frame swaps, peak mid-step): a two-step bob peaks at one
 // swap and bottoms at the other, which reads as a limp once the legs
-// actually alternate. Amplitude is 1px (was 2) so the fastest
-// per-frame change stays ~0.5px. The lean already alternates sides
-// per step and is unchanged. Idle stays perfectly still on the stand
-// frame.
-const WALK_BOB = 1, WALK_LEAN = 0.03;
+// actually alternate. Amplitude is 2px (was 1): at 192px/s the
+// fastest per-frame change is ~0.76px, inside the smooth bound the
+// D-003 probe measured (~0.8px reads smooth, ~1.5px reads as a buzz).
+// The lean already alternates sides per step and is unchanged.
+// Idle stays perfectly still on the stand frame.
+const WALK_BOB = 2, WALK_LEAN = 0.05;
+// The legs' stride swing (D-012): the sheets' step frames are so
+// near-identical that mirroring them changes literally nothing in
+// the side rows (probe-d012: Frank left/right A vs B pixel-identical
+// at width 96, 3–8% changed at game scale — the walk was a still
+// image with a 1px bob). So each step also shears the legs below the
+// hip line around the hip — step A leans one way, step B the other
+// (mirrored) — so the feet plant ~4px apart per step and the lower
+// silhouette genuinely alternates. The shear is zero exactly on the
+// hip line, so the torso seam never opens; the sun-side shade's leg
+// half shears with it (drawWalkShade's swing param).
+const WALK_SWING = 0.18;
 // ---------------- seasonal character dressing (Pass 10) ----------------
 // Draw-time only: the walk sheets are never edited. Each walker gets a
 // soft ground shadow, a sun-side shade baked from the sprite's own
-// pixels, and one small seasonal touch — spring flower, summer straw
-// hat, fall shawl, winter scarf + breath puffs. Touches are placed in
+// pixels, and one small seasonal touch — spring flower, fall shawl,
+// winter scarf + breath puffs. Summer has no touch: the straw hat
+// (D-013) read as a weird wide tan brim on every lead, including on
+// the title-screen wanderers, so it is gone. Touches are placed in
 // fractions of the sprite's drawn box, so they fit every lead at every
-// size; the hat and flower sit above the chin, the shawl and scarf
-// below it, and none of them ever covers the face. Alvin gets shadow
-// + shade + breath, but no accessories — he stays himself.
+// size; the flower sits above the chin, the shawl and scarf below it,
+// and none of them ever covers the face. Alvin gets shadow + shade +
+// breath, but no accessories — he stays himself.
 const SEASON_CHAR = {
-  summer: { hat: "#d9b878", hatDark: "#b8934a", hatBand: "#8a5a30" },
+  summer: {},
   fall: { shawl: ["#b85a2a", "#c98a2a"], shawlDark: "#8a3a1a", fringe: "#d98a4a" },
   winter: { scarf: ["#b03a2e", "#3a6e3a"], scarfDark: "#7e2a20" },
   spring: { flower: ["#f2a0c0", "#f2d060", "#ffffff"], flowerCore: "#e8a020" },
@@ -735,16 +749,21 @@ function walkShadeCanvas(key, row, artCol) {
   return c;
 }
 // Draw the cached sun-side shade over the sprite rect (dx, dy, dw, dh
-// in the caller's space). When hipDh > 0 the legs are mirrored, so the
-// shade's leg half is mirrored the same way — the shade stays on the
-// same leg pixels it was baked from.
-function drawWalkShade(g, key, row, artCol, dx, dy, dw, dh, hipDh) {
+// in the caller's space). When hipDh > 0 the legs are a separate half,
+// mirrored when the sprite's legs are (the B step) and sheared with
+// them when swing is given (D-012) — the shade stays on the same leg
+// pixels it was baked from, never smearing off the feet.
+function drawWalkShade(g, key, row, artCol, dx, dy, dw, dh, hipDh, swing, mirror) {
   const sc = walkShadeCanvas(key, row, artCol);
   if (!sc) return;
   if (hipDh > 0) {
     const hipH = sc.height * WALK_HIP;
     g.drawImage(sc, 0, 0, sc.width, hipH, dx, dy, dw, hipDh);
-    g.drawImage(sc, 0, hipH, sc.width, sc.height - hipH, dx + dw, dy + hipDh, -dw, dh - hipDh);
+    g.save();
+    if (swing) g.transform(1, 0, swing, 1, -swing * (dy + hipDh), 0);
+    if (mirror) g.drawImage(sc, 0, hipH, sc.width, sc.height - hipH, dx + dw, dy + hipDh, -dw, dh - hipDh);
+    else g.drawImage(sc, 0, hipH, sc.width, sc.height - hipH, dx, dy + hipDh, dw, dh - hipDh);
+    g.restore();
   } else {
     g.drawImage(sc, 0, 0, sc.width, sc.height, dx, dy, dw, dh);
   }
@@ -844,18 +863,8 @@ function drawWalkSeason(g, key, dir, cx, headTop, dw, frameH, season, allowPuff)
     }
     return;
   }
-  if (season === "summer") {
-    // straw hat: brim over the hair, crown above it, band around the crown
-    const chin = charChin(key);
-    const hx = cx + fx * dw * 0.06, hy = headTop + frameH * chin * 0.22;
-    g.fillStyle = sc.hat;
-    g.beginPath(); g.ellipse(hx, hy, dw * 0.28, frameH * 0.04, 0, 0, 7); g.fill();
-    g.beginPath(); g.ellipse(hx, hy - frameH * 0.045, dw * 0.16, frameH * 0.045, 0, 0, 7); g.fill();
-    g.fillStyle = sc.hatBand;
-    g.fillRect(hx - dw * 0.16, hy - frameH * 0.07, dw * 0.32, frameH * 0.022);
-    g.fillStyle = sc.hatDark;
-    g.beginPath(); g.ellipse(hx, hy + frameH * 0.01, dw * 0.28, frameH * 0.016, 0, 0, 7); g.fill();
-  } else if (season === "spring") {
+  // D-013: summer has no touch — the straw hat is removed, not restyled.
+  if (season === "spring") {
     // a small flower tucked at the temple on the facing side
     const px = cx + (fx !== 0 ? fx : 1) * dw * 0.24, py = headTop + frameH * charChin(key) * 0.55;
     g.fillStyle = sc.flower[charPick(key)];
@@ -926,15 +935,19 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx, season) {
   const bob = WALK_BOB * (0.5 - 0.5 * Math.cos(2 * Math.PI * distPx / STEP_LEN));
   const lean = WALK_LEAN * Math.sin(Math.PI * distPx / STEP_LEN);
   g.save(); g.translate(cx, feetY - bob); g.rotate(lean);
-  if (col === 2) {
-    const hipH = sh * WALK_HIP, hipDh = dh * WALK_HIP;
-    g.drawImage(im, sx, sy, sw, hipH, -dw / 2, -dh, dw, hipDh); // torso, as drawn
-    g.drawImage(im, sx, sy + hipH, sw, sh - hipH, dw / 2, -dh + hipDh, -dw, dh - hipDh); // legs, mirrored
-    drawWalkShade(g, key, row, artCol, -dw / 2, -dh, dw, dh, hipDh);
-  } else {
-    g.drawImage(im, sx, sy, sw, sh, -dw / 2, -dh, dw, dh);
-    drawWalkShade(g, key, row, artCol, -dw / 2, -dh, dw, dh, 0);
-  }
+  // D-012: both steps split at the hip — torso as drawn, legs sheared
+  // around the hip line (step A one way, step B the other, mirrored),
+  // so the stride reads at game scale. The shear is zero on the hip
+  // line itself, so the torso seam never opens.
+  const hipH = sh * WALK_HIP, hipDh = dh * WALK_HIP;
+  const swing = (col === 2) ? WALK_SWING : -WALK_SWING;
+  g.drawImage(im, sx, sy, sw, hipH, -dw / 2, -dh, dw, hipDh); // torso, as drawn
+  g.save();
+  g.transform(1, 0, swing, 1, -swing * (-dh + hipDh), 0);
+  if (col === 2) g.drawImage(im, sx, sy + hipH, sw, sh - hipH, dw / 2, -dh + hipDh, -dw, dh - hipDh); // legs, mirrored
+  else g.drawImage(im, sx, sy + hipH, sw, sh - hipH, -dw / 2, -dh + hipDh, dw, dh - hipDh); // legs, as drawn
+  g.restore();
+  drawWalkShade(g, key, row, artCol, -dw / 2, -dh, dw, dh, hipDh, swing, col === 2);
   // the seasonal touch rides the same bob + lean, so it stays on the body
   // (local head top = the global headTop shifted by the bob)
   drawWalkSeason(g, key, dir, 0, headTop - feetY + bob, dw, frameH, sn);
@@ -1158,8 +1171,13 @@ function makeTile(ch, variant, wframe, season) {
     else if (season === "fall") { // asters: blue-violet + gold
       g.fillStyle = "#8a7ad8"; g.fillRect(3, 5, 1, 1); g.fillRect(11, 9, 1, 1);
       g.fillStyle = "#e8a020"; g.fillRect(7, 12, 1, 1); g.fillRect(13, 3, 1, 1);
-    } else { // summer + spring: daisies + buttercups, as before
-      g.fillStyle = "#f2ead8"; g.fillRect(3, 5, 1, 1); g.fillRect(11, 9, 1, 1);
+    } else { // summer + spring: daisies + buttercups, as before — D-015:
+      // the daisy white was #f2ead8, near-white at 2x scale, and read
+      // as white static on the title lawn (12 true-white px on the
+      // lower lawn alone, plus the drifting petals). The petals are
+      // now a soft sage that still reads as a flower beside the
+      // yellow buttercups, without popping white on the grass.
+      g.fillStyle = "#e2e8c2"; g.fillRect(3, 5, 1, 1); g.fillRect(11, 9, 1, 1);
       g.fillStyle = "#e8c832"; g.fillRect(7, 12, 1, 1); g.fillRect(13, 3, 1, 1);
     }
   }
@@ -2239,54 +2257,63 @@ function bushSnow(g, x, y, w) {
   g.fillStyle = "#eef2f6"; g.fillRect(x, y, w, 1);
   g.fillStyle = "#d5dde6"; g.fillRect(x, y + 1, w, 1);
 }
-// Seasonal forage bramble (Pass 9 cosmetics). The game calls the
-// seasons "summer", "fall", "winter", "spring" (seasonKey()). The
-// bramble is drawn directly every frame (not atlas-cached), so the
-// season is read live, like Pass 8's bushes. It stays the small
-// young thing: 16x16 art, no glow ring (that is the wild bush's
-// mark), at most four berries — the three-way distinction reads:
-// potted + sparkling = named rescue, glow ring + big + berried =
-// mature wild gather, small + few berries = forage bramble. The
-// foliage leans ±1px on a slow sine of t, a pure function of time,
-// so the bramble sways without ever jumping between frames.
+// Seasonal forage bramble (Pass 9 cosmetics, redrawn D-014). The game
+// calls the seasons "summer", "fall", "winter", "spring" (seasonKey()).
+// The bramble is drawn directly every frame (not atlas-cached), so the
+// season is read live, like Pass 8's bushes. D-014: a thorny tangle,
+// NOT a small bush — low, flat, brown canes with thorns and only a
+// few dark leaflets, no leafy canopy and no blue berries (two small
+// unripe red ones at most). The three-way distinction now reads at a
+// glance: brown flat tangle = forage bramble, big round leafy canopy
+// with blue clusters + glow ring = mature wild gather, potted +
+// sparkling = named rescue. The foliage leans ±1px on a slow sine
+// of t, a pure function of time, so the bramble sways without ever
+// jumping between frames.
 function drawBramble(g, px, py, t, season) {
   const seasonName = season || seasonKey();
   const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
-  if (sb.snow) { // winter: dormant brown canes, frosted stems, one frozen berry
-    bushCanes(g, px, py, sb.cane);
-    bushSnow(g, px + 4, py + 4, 3);
-    bushSnow(g, px + 9, py + 3, 3);
-    bushBerry(g, px + 6, py + 8, sb.frozen, "#eef2f6");
-    return;
-  }
   const sway = Math.sin(t / 700); // ±1px lean, ~4.4s period
   g.save();
   g.translate(sway, 0);
-  // fuller bramble: dark mass, mid lobes, light crown, thin canes poking out
-  g.fillStyle = sb.leafDark; g.beginPath(); g.arc(px + 8, py + 10, 6, 0, 7); g.fill();
-  g.fillStyle = sb.leaf; g.beginPath(); g.arc(px + 5, py + 8, 4, 0, 7); g.arc(px + 11, py + 8, 4, 0, 7); g.fill();
-  g.fillStyle = sb.leafLight; g.beginPath(); g.arc(px + 8, py + 6, 2.5, 0, 7); g.fill();
-  g.strokeStyle = sb.cane; g.lineWidth = 1; // a few thin canes tucked inside the mass
+  // low crossing arches, bases on the ground, nothing above y+7 —
+  // the tangle stays flat where the wild bush rises into a canopy
+  g.strokeStyle = sb.cane; g.lineWidth = 1;
   g.beginPath();
-  g.moveTo(px + 5, py + 9); g.lineTo(px + 3, py + 6);
-  g.moveTo(px + 11, py + 9); g.lineTo(px + 13, py + 6);
+  g.moveTo(px + 1, py + 14); g.quadraticCurveTo(px + 5, py + 6, px + 9, py + 13);
+  g.moveTo(px + 4, py + 15); g.quadraticCurveTo(px + 8, py + 7, px + 14, py + 12);
+  g.moveTo(px + 2, py + 12); g.quadraticCurveTo(px + 8, py + 8, px + 15, py + 14);
   g.stroke();
-  if (seasonName === "spring") { // blossoms, no fruit yet
-    bushBlossom(g, px + 4, py + 7, sb.bloom, sb.bloomCore);
-    bushBlossom(g, px + 10, py + 6, sb.bloom, sb.bloomCore);
-    bushBlossom(g, px + 7, py + 10, sb.bloom, sb.bloomCore);
-  } else if (seasonName === "fall") { // the last berries + a seed head
-    bushBerry(g, px + 4, py + 7, sb.berry, sb.berryHi);
-    bushBerry(g, px + 10, py + 9, sb.berry, sb.berryHi);
+  // thorns: short dark ticks jutting off the canes
+  g.strokeStyle = "#4a2c18";
+  g.beginPath();
+  g.moveTo(px + 4, py + 10); g.lineTo(px + 3, py + 8);
+  g.moveTo(px + 7, py + 9); g.lineTo(px + 8, py + 7);
+  g.moveTo(px + 10, py + 10); g.lineTo(px + 11, py + 8);
+  g.moveTo(px + 12, py + 12); g.lineTo(px + 13, py + 10);
+  g.moveTo(px + 6, py + 12); g.lineTo(px + 5, py + 10);
+  g.stroke();
+  if (!sb.snow) { // a few dark leaflets clinging to the canes — never a canopy
+    g.fillStyle = sb.leafDark;
+    g.fillRect(px + 4, py + 9, 2, 2);
+    g.fillRect(px + 11, py + 8, 2, 2);
+    g.fillRect(px + 8, py + 11, 2, 2);
+  }
+  if (sb.snow) { // winter: dormant canes, frost caps, one pale-rose frozen berry
+    bushSnow(g, px + 4, py + 6, 3);
+    bushSnow(g, px + 9, py + 5, 3);
+    bushBerry(g, px + 6, py + 9, "#d8a0a8", "#eef2f6");
+  } else if (seasonName === "spring") { // blossoms on the canes, no fruit yet
+    bushBlossom(g, px + 4, py + 8, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 10, py + 7, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 7, py + 11, sb.bloom, sb.bloomCore);
+  } else if (seasonName === "fall") { // one red berry + a dry seed head
+    bushBerry(g, px + 5, py + 9, "#c94a3a", "#e88a6a");
     g.strokeStyle = "#a8894e"; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(px + 13, py + 8); g.lineTo(px + 14, py + 3); g.stroke();
-    g.fillStyle = "#d9c27a"; g.fillRect(px + 13, py + 2, 2, 2);
-  } else { // summer: four berries with highlights (was three loose dots)
-    const tw = ((t / 500) | 0) % 2;
-    bushBerry(g, px + 4, py + 7, sb.berry, sb.berryHi);
-    bushBerry(g, px + 10, py + 6 + tw, sb.berry, sb.berryHi);
-    bushBerry(g, px + 7, py + 10, sb.berry, sb.berryHi);
-    bushBerry(g, px + 11, py + 10, sb.berry, sb.berryHi);
+    g.beginPath(); g.moveTo(px + 13, py + 9); g.lineTo(px + 14, py + 4); g.stroke();
+    g.fillStyle = "#d9c27a"; g.fillRect(px + 13, py + 3, 2, 2);
+  } else { // summer: two small unripe red berries, never blue
+    bushBerry(g, px + 5, py + 9, "#c94a3a", "#e88a6a");
+    bushBerry(g, px + 11, py + 8, "#c94a3a", "#e88a6a");
   }
   g.restore();
 }
@@ -4879,8 +4906,8 @@ function drawTitleScene() {
       } else if (tseason === "winter") {
         ctx.fillStyle = "rgba(238,242,246,0.55)";
         ctx.beginPath(); ctx.ellipse(sx, sy, 8, 3, 0, 0, 7); ctx.fill();
-      } else { // spring petals on the lawn
-        ctx.fillStyle = i % 2 ? "rgba(244,178,196,0.9)" : "rgba(255,255,255,0.9)";
+      } else { // spring petals on the lawn — D-015: soft, not near-white
+        ctx.fillStyle = i % 2 ? "rgba(244,178,196,0.9)" : "rgba(255,255,255,0.55)";
         ctx.beginPath(); ctx.ellipse(sx, sy, 3, 2, (i % 3 - 1) * 0.5, 0, 7); ctx.fill();
       }
     }
@@ -4904,9 +4931,9 @@ function drawTitleScene() {
       ctx.fillStyle = i % 2 ? "#c96a2e" : "#d9a832";
       ctx.beginPath(); ctx.ellipse(150 + hash2(i * 17 + 2, 6) % 180, 217 + hash2(i * 5 + 1, 8) % 8, 3, 2, 0, 0, 7); ctx.fill();
     }
-  } else if (tseason === "spring") { // blossom flecks on the path
+  } else if (tseason === "spring") { // blossom flecks on the path — D-015: soft, not near-white
     for (let i = 0; i < 6; i++) {
-      ctx.fillStyle = i % 2 ? "rgba(244,178,196,0.9)" : "rgba(255,255,255,0.9)";
+      ctx.fillStyle = i % 2 ? "rgba(244,178,196,0.9)" : "rgba(255,255,255,0.55)";
       ctx.beginPath(); ctx.ellipse(150 + hash2(i * 17 + 2, 6) % 180, 217 + hash2(i * 5 + 1, 8) % 8, 2.5, 2, 0, 0, 7); ctx.fill();
     }
   }
@@ -4926,10 +4953,12 @@ function drawTitleScene() {
   // drifting petals over the yard — seasonal (Pass 16): pink petals
   // in spring, pale petals in summer (as before), gold/red leaves
   // in fall, slow snow in winter. Summer's speeds and colours are
-  // exactly the old ones.
+  // exactly the old ones. D-015: the pale petals were near-white
+  // (0.85–0.9 alpha) and read as white specks on the lawn in a still
+  // frame — softened to 0.55, so the drift reads as shimmer, not static.
   const drift = {
-    summer: { cols: ["rgba(238,242,255,0.85)"], w: 3, h: 2, pxS: 7, pyS: 11 },
-    spring: { cols: ["rgba(244,178,196,0.9)", "rgba(255,255,255,0.9)"], w: 3.5, h: 2.5, pxS: 8, pyS: 12 },
+    summer: { cols: ["rgba(238,242,255,0.55)"], w: 3, h: 2, pxS: 7, pyS: 11 },
+    spring: { cols: ["rgba(244,178,196,0.9)", "rgba(255,255,255,0.55)"], w: 3.5, h: 2.5, pxS: 8, pyS: 12 },
     fall: { cols: ["#d9a832", "#c96a2e"], w: 3, h: 2, pxS: 7, pyS: 9 },
     winter: { cols: ["rgba(255,255,255,0.9)"], w: 2, h: 2, pxS: 4, pyS: 5 },
   }[tseason] || { cols: ["rgba(238,242,255,0.85)"], w: 3, h: 2, pxS: 7, pyS: 11 };
