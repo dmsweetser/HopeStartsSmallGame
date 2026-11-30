@@ -5554,6 +5554,17 @@ function drawVineBand(y, s, off) {
     ctx.fillStyle = "#5d3a1e";
   }
 }
+function drawFarVines(y, off) { // hazy vineyard rows on the far hill (Pass 17)
+  const v = stageView();
+  const spacing = 34;
+  const shift = ((off % spacing) + spacing) % spacing;
+  ctx.fillStyle = "#7aa05e";
+  for (let x = v.x0 - spacing - shift; x < v.x1 + spacing; x += spacing) {
+    ctx.fillRect(x, y - 12, 2, 12);
+    ctx.beginPath(); ctx.arc(x + 8, y - 11, 4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 16, y - 12, 3, 0, 7); ctx.fill();
+  }
+}
 function drawIntroWheel(x, y, r, ang) {
   ctx.fillStyle = "#26221e";
   ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
@@ -5617,6 +5628,19 @@ function drawIntroDrive(I, parked) {
   ctx.beginPath(); ctx.arc(398, 94, 42, 0, 7); ctx.fill();
   ctx.fillStyle = "#ffd97a";
   ctx.beginPath(); ctx.arc(398, 94, 25, 0, 7); ctx.fill();
+  ctx.fillStyle = "rgba(255,217,122,0.14)"; // low sun rays, fanning up
+  for (const [dx, dy] of [[-62, -34], [-30, -52], [6, -56], [40, -48], [66, -26]]) {
+    ctx.beginPath(); ctx.moveTo(398, 94); ctx.lineTo(398 + dx, 94 + dy); ctx.lineTo(398 + dx + 10, 94 + dy + 4); ctx.closePath(); ctx.fill();
+  }
+  ctx.strokeStyle = "rgba(60,50,40,0.7)"; ctx.lineWidth = 1.5; // birds, riding the evening
+  for (let k = 0; k < 3; k++) {
+    const bxx = ((110 + t * 5 + k * 150) % 560) - 40, byy = 64 + k * 14;
+    ctx.beginPath(); ctx.moveTo(bxx - 5, byy); ctx.quadraticCurveTo(bxx, byy - 4, bxx + 5, byy); ctx.stroke();
+  }
+  ctx.fillStyle = "#6fa055"; // the far hill, hazier, with its own vineyard rows
+  ctx.fillRect(v.x0, 124, v.x1 - v.x0, 18);
+  ctx.beginPath(); ctx.arc(140, 126, 26, 0, 7); ctx.arc(380, 124, 34, 0, 7); ctx.fill();
+  drawFarVines(140, scroll * 14);
   ctx.fillStyle = "#3a6b2f"; // hill line
   ctx.fillRect(v.x0, 140, v.x1 - v.x0, 26);
   ctx.beginPath(); ctx.arc(90, 142, 34, 0, 7); ctx.arc(300, 140, 44, 0, 7); ctx.arc(470, 142, 30, 0, 7); ctx.fill();
@@ -5769,16 +5793,30 @@ function drawIntroSeeds(I, sprouted) {
   ctx.fillStyle = "#cfe0e8"; ctx.fillRect(152, 56, 58, 84);
   ctx.fillStyle = "#e8f0f2"; ctx.fillRect(152, 56, 58, 30);
   ctx.fillStyle = "#4a3220"; ctx.fillRect(178, 56, 4, 84); ctx.fillRect(152, 96, 58, 4);
+  // a small framed print on the wall between window and cabinet
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(238, 64, 46, 36);
+  ctx.fillStyle = "#cfe0e8"; ctx.fillRect(242, 68, 38, 28);
+  ctx.fillStyle = "#4c8a3a"; ctx.fillRect(242, 84, 38, 12);
+  ctx.fillStyle = "#ffd97a"; ctx.beginPath(); ctx.arc(272, 76, 4, 0, 7); ctx.fill();
   // the refrigerator
   ctx.fillStyle = "#dde2e5"; ctx.fillRect(36, 84, 68, 168);
   ctx.fillStyle = "#c3c9cd"; ctx.fillRect(36, 118, 68, 3);
   ctx.fillStyle = "#8f959c"; ctx.fillRect(96, 96, 4, 14); ctx.fillRect(96, 128, 4, 26);
   ctx.fillStyle = "#e8c832"; ctx.fillRect(48, 138, 7, 7); // a magnet, and a note
   ctx.fillStyle = "#f6f0fa"; ctx.fillRect(58, 136, 16, 20);
+  ctx.fillStyle = "#8f959c"; ctx.fillRect(61, 141, 10, 1); ctx.fillRect(61, 145, 10, 1); ctx.fillRect(61, 149, 7, 1); // lines on the note
+  ctx.fillStyle = "#c03a5a"; ctx.fillRect(78, 138, 6, 6); // a second magnet
+  ctx.fillStyle = "#a85f32"; ctx.fillRect(62, 70, 10, 12); // the cinnamon jar, on top of the fridge
+  ctx.fillStyle = "#5d3a1e"; ctx.fillRect(62, 68, 10, 3);
+  ctx.fillStyle = "#f2ead8"; ctx.fillRect(64, 75, 6, 4);
   // the china cabinet
   ctx.fillStyle = "#4a3220"; ctx.fillRect(316, 56, 136, 196);
   ctx.fillStyle = "#93aeb2"; ctx.fillRect(326, 76, 52, 76); ctx.fillRect(390, 76, 52, 76);
   ctx.fillStyle = "#4a3220"; ctx.fillRect(326, 160, 116, 6); ctx.fillRect(326, 196, 116, 6);
+  ctx.fillStyle = "#3a2818"; ctx.fillRect(312, 51, 144, 5); // crown moulding on top
+  ctx.fillStyle = "rgba(255,255,255,0.35)"; // glass glints, window light on the panes
+  ctx.fillRect(334, 80, 3, 60); ctx.fillRect(398, 80, 3, 60);
+  ctx.fillStyle = "#c9a24a"; ctx.fillRect(348, 178, 3, 3); ctx.fillRect(416, 178, 3, 3); // drawer knobs
   ctx.fillStyle = "#f2ead8"; // plates behind the glass
   for (const [px, py, r] of [[344, 100, 11], [362, 100, 11], [406, 100, 11], [424, 100, 11], [352, 132, 9], [416, 132, 9]]) {
     ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
@@ -5788,6 +5826,9 @@ function drawIntroSeeds(I, sprouted) {
   ctx.fillStyle = "#6f4a26"; ctx.fillRect(340, 46, 88, 10);
   ctx.fillStyle = "#4a3220";
   for (let k = 0; k < 6; k++) ctx.fillRect(346 + k * 14, 49, 9, 5);
+  ctx.fillStyle = "#f6f0fa"; ctx.fillRect(432, 48, 16, 8); // the folded towel, waiting on the cabinet top
+  ctx.fillStyle = "#c3c9cd"; ctx.fillRect(432, 51, 16, 1);
+  ctx.fillStyle = "#a85f32"; ctx.fillRect(436, 53, 2, 2); ctx.fillRect(441, 52, 2, 2); // cinnamon specks
   if (sprouted) {
     ctx.fillStyle = "#4c8a3a";
     for (let k = 0; k < 6; k++) {
@@ -5814,6 +5855,10 @@ function drawIntroSeeds(I, sprouted) {
     return;
   }
   // sprouts: a tray down on the low table, and Frank tending it
+  ctx.fillStyle = "rgba(255,230,150,0.10)"; // the window's light, falling on the table
+  ctx.beginPath(); ctx.moveTo(170, 140); ctx.lineTo(210, 140); ctx.lineTo(330, 250); ctx.lineTo(285, 250); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#8a3b2a"; ctx.beginPath(); ctx.ellipse(292, 270, 66, 7, 0, 0, 7); ctx.fill(); // a braided rug
+  ctx.fillStyle = "#a85f32"; ctx.beginPath(); ctx.ellipse(292, 270, 52, 5, 0, 0, 7); ctx.fill();
   ctx.fillStyle = "#6f4a26"; ctx.fillRect(246, 240, 92, 6);
   ctx.fillRect(252, 246, 5, 12); ctx.fillRect(327, 246, 5, 12);
   ctx.fillStyle = "#4a3220"; ctx.fillRect(252, 230, 80, 10);
@@ -5870,6 +5915,13 @@ function drawIntroScatter(I) {
   drawWalkChar(ctx, "frank", 292, 258, 22, "right", false, 0, "fall");
   drawWalkChar(ctx, "zoey", 228, 264, 20, "right", false, 0, "fall");
   drawWalkChar(ctx, "lily", 210, 256, 18, "right", false, 0, "fall");
+  // moving day: boxes by the house door, taped and waiting, and a suitcase
+  ctx.fillStyle = "#b98a56"; ctx.fillRect(96, 224, 26, 20); ctx.fillRect(124, 228, 22, 16);
+  ctx.fillRect(100, 208, 20, 16);
+  ctx.fillStyle = "#8a5a33"; ctx.fillRect(96, 224, 26, 2); ctx.fillRect(124, 228, 22, 2); ctx.fillRect(100, 208, 20, 2);
+  ctx.fillStyle = "#d8c9a0"; ctx.fillRect(108, 224, 3, 20); ctx.fillRect(134, 228, 3, 16); ctx.fillRect(109, 208, 3, 16); // tape
+  ctx.fillStyle = "#6f4a26"; ctx.fillRect(150, 232, 18, 12); // the suitcase
+  ctx.fillStyle = "#4a3220"; ctx.fillRect(156, 228, 6, 4);
   // the goose: saunters in, then thinks better of it
   let gooseX;
   if (t < 2.5) gooseX = 580;
@@ -5937,6 +5989,22 @@ function drawIntroMap(t) {
   const pulse = 3 + Math.sin(t * 4) * 1.2;
   ctx.fillStyle = "#ffd97a";
   ctx.beginPath(); ctx.arc(org.x, org.y, pulse, 0, 7); ctx.fill();
+  // the road west, drawing itself in: home to the barn land, dashed gold
+  const end = (G.endTile && G.endTile.x) ? { x: MX(G.endTile.x), y: MY(G.endTile.y) } : { x: ox + fit.w * 0.24, y: oy + fit.h * 0.55 };
+  const rp = clamp(t / 3.5, 0, 1);
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,217,122,0.85)"; ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 3]); ctx.lineDashOffset = -t * 8;
+  ctx.beginPath(); ctx.moveTo(org.x, org.y);
+  ctx.lineTo(lerp(org.x, end.x, rp), lerp(org.y, end.y, rp)); ctx.stroke();
+  ctx.restore();
+  if (t > 3) { // the barn, waiting at the far end
+    ctx.fillStyle = "rgba(255,217,122,0.30)";
+    ctx.beginPath(); ctx.arc(end.x, end.y, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#8a3b2a"; ctx.fillRect(end.x - 3, end.y - 2, 6, 4);
+    ctx.fillStyle = "#5d3a1e";
+    ctx.beginPath(); ctx.moveTo(end.x - 4, end.y - 2); ctx.lineTo(end.x, end.y - 6); ctx.lineTo(end.x + 4, end.y - 2); ctx.closePath(); ctx.fill();
+  }
   const rng = mulberry32(20240);
   for (let i = 0; i < 44; i++) {
     const tx = 16 + rng() * (cols - 32), ty = 14 + rng() * (rows - 28);

@@ -1158,3 +1158,89 @@ Suggested hunk markers for the parent's selective commit (by
 body content): `SEASON_GRASS[season]`, `SEASON_TITLE_BERRY`,
 `tseason`, `drawBerryCluster(ctx, cx, bandY`,
 `boxSeason().rule`.
+
+## Pass 17 — Cutscene sets — Nov 29, 2026
+
+**What changed** (`game.js`, intro-scene draw code only — a DRAW-TIME
+pass; no cutscene text, step list, timing, typewriter, skip, character
+drawing, gameplay value, or PNG changed, and `text.js` is untouched):
+
+- **Drive / idea (`drawIntroDrive`, `drawIntroTruck`, new
+  `drawFarVines`):** a hazier far hill with its own small vineyard
+  rows (`drawFarVines`, muted green, scrolling slower than the near
+  rows), five faint sun rays fanning up from the low sun disc, three
+  birds riding the evening (pure functions of `I.t`), and a sun
+  glint on the truck's cab window. The near vineyard rows, the road,
+  and the dashes are untouched.
+- **Why (`drawIntroWhy`):** long evening shadows stretching east
+  under Frank and Constance, and eight deterministic fallen leaves
+  on the path (`mulberry32(2022)`). The thought bubble and all four
+  elimination vignettes are untouched.
+- **Seeds / sprouts (`drawIntroSeeds`):** the dining room is
+  furnished properly now — a small framed landscape print on the
+  wall between window and cabinet; the fridge gains a cinnamon jar
+  on top, a second (red) magnet, and ruled lines on the note; the
+  china cabinet gains a crown moulding, glass glints on both panes,
+  and brass drawer knobs; the folded towel waits on the cabinet top
+  beside the tray, cinnamon specks and all. In the sprouts step the
+  window's light falls on the low table as a soft diagonal shaft,
+  the sprout leaves carry pale highlights on their tops, and a
+  braided rug sits under the table.
+- **Scatter (`drawIntroScatter`):** moving day — a stack of taped
+  cardboard boxes and a suitcase by the house door, on the path.
+  The family, the goose, Alvin's chase, the wagon tip, and the
+  burst are untouched.
+- **Map (`drawIntroMap`):** the road west draws itself in — a
+  dashed gold line from home to the barn land, marching dashes,
+  completing over the first 3.5 s — and the barn waits at the far
+  end with a soft gold halo once the line arrives. The sparkles are
+  untouched.
+
+**Staging fix found during verification (pre-existing, NOT a
+regression — the truck and stand were invisible in the shipped
+cutscene):** the dialogue box sits at stage y 244–310, and the
+truck and the stand were drawn at groundY 296 — entirely behind
+it. Only a 4px red sliver of the truck's bed wall ever showed.
+The truck and the stand now sit at groundY 258, so the cab, the
+bed with its two potted bushes, Frank at the wheel, and the whole
+stand (canopy, counter, crates) clear the box and read; the
+wheels sit just behind the panel's top edge, a natural foreground
+occlusion. The moving boxes were raised the same way (they sat at
+y 248–268, also behind the box). One number per call site; no
+timing, text, or choreography changed.
+
+**Verification:** `node --check` passes. Rendered the REAL
+cutscene in the real game via the playtest rig's `__HSS` hook
+(server `:8907`, killed when done) — `/tmp/cut-*.png` (20 shots:
+all seven steps at 360x780 and 1280x800; harness
+`/tmp/shot_cutscene.js`) plus `/tmp/cut2-*.png` (8 re-check shots
+after the staging fix; harness `/tmp/shot_cutscene2.js`). I viewed
+them: every step reads as its scene — the truck driving through
+wine country with the far hill and birds, the parked truck and
+stand under the berry thought, the grape trellis and bleach
+bottle in the why bubble, the fridge / cabinet / towel / tray in
+the dining room, the light shaft on the sprouting tray, the
+moving boxes and the tipping wagon, the dashed road west on the
+map. The novel's text stays fully legible over every set at both
+sizes. B/Esc skip probed separately: mode goes `intro` →
+`select`, zero page errors. Zero page errors in every run (only
+the sandbox GoatCounter block and the known favicon close-timing
+abort). The 360px portrait shots crop the stage's sides the way
+the portrait stage transform always has — the sets were judged on
+the 1280px renders, where the whole stage shows.
+
+**Files touched:** `game.js` only (83 insertions, 3 deletions:
+`drawFarVines`, the drive rays/birds/far hill, the cab glint, the
+why shadows + leaves, the seeds furniture + towel, the sprouts
+light shaft + rug + leaf highlights, the scatter boxes, the map
+route + barn, the truck/stand/boxes staging fix). Render
+harnesses live in `/tmp` (`shot_cutscene.js`,
+`shot_cutscene2.js`, `cut-*.png`, `cut2-*.png`) — not committed.
+The untracked `tests/probe-*.js` / `tests/t0*.log` /
+`tests/e2e-runner.log` files in the tree are the playtest agent's,
+not this pass's — the parent selectively commits only the Pass 17
+hunks.
+
+Suggested hunk markers for the parent's selective commit (by
+body content): `drawFarVines`, `low sun rays`, `cinnamon jar`,
+`folded towel`, `window's light, falling`, `moving day`, `road west, drawing itself`.
