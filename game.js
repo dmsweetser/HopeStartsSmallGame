@@ -5852,29 +5852,36 @@ function drawBattle() {
   ctx.fillStyle = vg; ctx.fillRect(0, 0, 480, 320);
   // foe info plate (top-left): name, Lv, HP bar
   drawBox(10, 10, 208, 48);
-  drawText(B.def.name, 22, 17, 12, B.boss ? SELTXT : INK);
-  drawText("Lv " + B.foeLv, 206, 17, 11, INK, "right");
-  drawText("HP", 22, 35, 9, "#e8a020");
+  drawText(B.def.name, 22, 17, 14, B.boss ? SELTXT : INK); // D-022: 12 -> 14 (longest name "Berry-Thief Bird" is 134px at 14, Lv starts at 167)
+  drawText("Lv " + B.foeLv, 206, 17, 13, INK, "right");
+  drawText("HP", 22, 35, 11, "#e8a020");
   drawHpBar(42, 35, 164, B.foeHp / B.foeMax);
   // Alvin info plate (bottom-right): name, Lv, HP bar + numeric HP
   drawBox(262, 184, 208, 56);
-  drawText("Alvin", 274, 191, 13, INK);
-  drawText("Lv " + G.lv, 458, 191, 12, INK, "right");
-  drawText("HP", 274, 210, 9, "#e8a020");
+  drawText("Alvin", 274, 191, 15, INK); // D-022: 13 -> 15
+  drawText("Lv " + G.lv, 458, 191, 14, INK, "right");
+  drawText("HP", 274, 210, 11, "#e8a020");
   drawHpBar(294, 210, 164, G.hp / alvinMaxHp());
-  drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 10, DIMTXT, "right");
+  drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 12, DIMTXT, "right");
   // message / command box
   drawBox(10, 246, 460, 66, true); // dialogue box: sprig in the corner (Pass 15)
-  ctx.font = "bold 12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
+  // D-022: battle text 12px -> 15px stage (12px stage renders ~8 CSS px on
+  // a 360px phone, stage scale 0.658). Courier advances 0.6em (measured:
+  // 9.0px/char at 15px), so the box's 436px of text run minus a 3-char
+  // reserve for the ▼ corner wraps at 43 chars; the longest battle line
+  // (flagWake, 109 chars) still fits its 3 lines. Leading 18px, so the
+  // 66px box and its y hold exactly (lines 256/274/292, bottom 307).
+  ctx.font = "bold 15px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   if (B.phase === "msg") {
     const cur = B.msgQueue[0] || "";
     const shown = cur.substring(0, Math.min(cur.length, (B.chars || 0) | 0));
-    wrapText(shown, 54).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 22, 256 + i * 16));
+    wrapText(shown, 43).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 22, 256 + i * 18));
     if ((B.chars || 0) >= cur.length && cur.length > 0) {
-      if (((G.time / 400) | 0) % 2 === 0) { drawMoreMark(448, 294); drawText("▼", 448, 294, 11, SELTXT); }
+      if (((G.time / 400) | 0) % 2 === 0) { drawMoreMark(448, 294); drawText("▼", 448, 294, 12, SELTXT); }
     }
   } else if (B.phase === "menu") {
     ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
+    ctx.font = "bold 14px 'Courier New', monospace"; // menu items 14px; prompt (15px, 189px) ends at 211, col 1 at 300
     TEXT.battle.menu.forEach((m, i) => {
       const x = 300 + (i % 2) * 82, y = 254 + ((i / 2) | 0) * 20;
       if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
@@ -5883,16 +5890,25 @@ function drawBattle() {
     });
   } else if (B.phase === "fight") {
     ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
+    ctx.font = "bold 14px 'Courier New', monospace"; // moves 14px; cols 228/336: the 15px prompt (ends 211) must clear the ">" marker at col1-12 (216), and "Guard Stance" (101px) ends 329, col 2 at 336 ends 437
     knownMoves().forEach((m, i) => {
       // two columns like the main menu (D-007): five moves in one
       // column ran "Dig" out below the box
-      const x = 200 + (i % 2) * 130, y = 254 + ((i / 2) | 0) * 20;
+      const x = 228 + (i % 2) * 108, y = 254 + ((i / 2) | 0) * 20;
       if (i === B.sel) { ctx.fillStyle = SELTXT; ctx.fillText(">", x - 12, y); }
       ctx.fillStyle = INK;
       ctx.fillText(TEXT.alvin.moves[m.id], x, y);
     });
   } else if (B.phase === "bag") {
+    // bag items 13px, not 14: the longest label ("Pruning Shears x9",
+    // 133px at 13px) overflows the box at 14px in col 2 (143px from 330
+    // ends 473). The prompt is 12px here, not 13: at 13px its tail
+    // ("?", ends 186) touches the row-0 ">" marker at 188; at 12px it
+    // ends 173 and the marker clears by ~15px. Col 1's longest
+    // ("Blueberry Pie x9", 125px) ends 325, col 2 at 330 ends 463.
+    ctx.font = "bold 12px 'Courier New', monospace";
     ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
+    ctx.font = "bold 13px 'Courier New', monospace";
     usableBagItems().forEach((k, i) => {
       // two columns like the main menu (D-007): six items in one
       // column ran the last two out below the box
