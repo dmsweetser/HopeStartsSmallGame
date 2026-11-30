@@ -3414,17 +3414,54 @@ const MAP_COLORS = {
   "C": "#9aa0a4", "W": "#1d5c24", "S": "#6da344", "O": "#2f7d2c",
   "~": "#2b83f0", "=": "#d9c48f", "-": "#e0c184", "T": "#7a5230",
 };
-let MAP_CANVAS = null, MAP_FOG_CANVAS = null, MAP_FOG_VER = -1;
+// Seasonal map colours (Pass 18): the pause-menu map was summer-locked.
+// Summer keeps MAP_COLORS exactly; the other seasons re-tint from the
+// atlas tables (grass/road/water/farm/tree) so the map matches the world
+// you walk. Residential and scrub follow the grass tones; commercial
+// grey barely moves (rooftops don't season). The stand marker stays
+// gold, amber in fall.
+const SEASON_MAP = {
+  fall: {
+    ".": "#cfa844", "M": "#dcbb58", "F": "#96683a", "T": "#96683a",
+    "W": "#5c4a22", "O": "#5c4a22", "~": "#2f7fd6", "=": "#d9b878",
+    "-": "#e3c184", "R": "#9c7c2e", "C": "#9aa0a4", "S": "#ab8c33",
+    stand: "#e8a83c",
+  },
+  winter: {
+    ".": "#a9bfa6", "M": "#b3c8ae", "F": "#a08a6e", "T": "#97826a",
+    "W": "#7e9a80", "O": "#7e9a80", "~": "#7fa8c8", "=": "#d8cbb2",
+    "-": "#ddcfb4", "R": "#7e9a80", "C": "#a8b0b8", "S": "#8aa585",
+    stand: "#e8c832",
+  },
+  spring: {
+    ".": "#7ed957", "M": "#8ce06a", "F": "#7a4e2e", "T": "#7a5230",
+    "W": "#2a7a30", "O": "#2a7a30", "~": "#3a90f0", "=": "#cbb384",
+    "-": "#d3b57e", "R": "#46a848", "C": "#9aa0a4", "S": "#57b957",
+    stand: "#e8c832",
+  },
+};
+function mapSeasonColors() {
+  const s = seasonKey();
+  if (s === "summer") return MAP_COLORS;
+  return SEASON_MAP[s] || MAP_COLORS;
+}
+let MAP_CANVAS = null, MAP_FOG_CANVAS = null, MAP_FOG_VER = -1, MAP_SEASON = null;
 function ensureMapCanvas() {
-  if (MAP_CANVAS || !G.tiles) return MAP_CANVAS;
+  // the season rides with the bake: a loaded endgame save in fall
+  // re-bakes the map in fall colours, and the fog re-bakes over it
+  const s = seasonKey();
+  if (MAP_CANVAS && MAP_SEASON === s) return MAP_CANVAS;
+  if (!G.tiles) return MAP_CANVAS;
   const c = document.createElement("canvas");
   c.width = G.cols * 2; c.height = G.rows * 2;
   const g = c.getContext("2d");
+  const mc = mapSeasonColors();
   for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) {
-    g.fillStyle = MAP_COLORS[G.tiles[y].charAt(x)] || "#3f9e33";
+    g.fillStyle = mc[G.tiles[y].charAt(x)] || "#3f9e33";
     g.fillRect(x * 2, y * 2, 2, 2);
   }
-  MAP_CANVAS = c;
+  MAP_CANVAS = c; MAP_SEASON = s;
+  MAP_FOG_CANVAS = null; MAP_FOG_VER = -1;
   return c;
 }
 function ensureMapFog() {
@@ -3496,7 +3533,7 @@ function drawMap() {
     for (const s of G.stands) {
       if (!s.visited) continue;
       const x = MX(s.x + 1), y = MY(s.y);
-      ctx.fillStyle = "#e8c832"; ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+      ctx.fillStyle = mapSeasonColors().stand || "#e8c832"; ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
       ctx.strokeStyle = "#141a10"; ctx.lineWidth = 1; ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
     }
     for (const s of G.sites) {
@@ -4279,11 +4316,33 @@ function drawWorld() {
   }
   drawHUD();
 }
+// Seasonal HUD chip tints (Pass 18): the dark chips keep their light
+// text in every season — summer keeps the exact old fill, the others
+// shift the dark tone (warm brown fall, slate winter, fresh green
+// spring) while the pass-15 seasonal rule stays on top.
+const SEASON_HUD = {
+  summer: { chip: "rgba(16,26,12,0.82)" },
+  spring: { chip: "rgba(14,26,16,0.82)" },
+  fall: { chip: "rgba(28,20,10,0.82)" },
+  winter: { chip: "rgba(12,20,28,0.82)" },
+};
+function hudSeason() { return SEASON_HUD[seasonKey()] || SEASON_HUD.summer; }
 function drawPanel(x, y, w, h) {
-  ctx.fillStyle = "rgba(16,26,12,0.82)"; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = hudSeason().chip; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = "#cdbf9f"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   // the same seasonal inner rule the white boxes wear (Pass 15),
   // kept quiet on the dark green — the chips belong to the same family
+  ctx.save(); ctx.globalAlpha = 0.7;
+  ctx.strokeStyle = boxSeason().rule; ctx.lineWidth = 1;
+  ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+  ctx.restore();
+}
+// A light chip for the objective (Pass 18): seasonal paper with the
+// seasonal rule, so the objective reads as a paper label among the
+// dark chips — and its text stays dark on a light chip in every season.
+function drawLightPanel(x, y, w, h) {
+  ctx.fillStyle = boxSeason().paper; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = "#282828"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   ctx.save(); ctx.globalAlpha = 0.7;
   ctx.strokeStyle = boxSeason().rule; ctx.lineWidth = 1;
   ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
@@ -4419,14 +4478,19 @@ function drawHUD() {
   let osize = 10;
   ctx.font = "bold " + osize + "px 'Courier New', monospace";
   let w = ctx.measureText(obj).width + 16;
-  while (w > VW - 12 && osize > 8) {
+  // the 8px floor still overflows the chip for the longest endgame
+  // objective (65 chars) at the real 316px phone width — the text
+  // spilled ~4px past the paper on both sides (Pass 18, measured in
+  // the browser: 312px of text in a 304px chip). One more step, to
+  // 7px, holds it inside the chip; shorter objectives never go there
+  while (w > VW - 12 && osize > 7) {
     osize -= 1;
     ctx.font = "bold " + osize + "px 'Courier New', monospace";
     w = ctx.measureText(obj).width + 16;
   }
   w = Math.min(w, VW - 12);
-  drawPanel(VW / 2 - w / 2, 48, w, 18);
-  drawText(obj, VW / 2, 52, osize, "#f2ead8", "center");
+  drawLightPanel(VW / 2 - w / 2, 48, w, 18);
+  drawText(obj, VW / 2, 52, osize, INK, "center");
   // day / clock (top-right) — the size steps down for 3-digit days
   // so "Day 123 23:59" still fits its panel (D-007)
   const hh = String(Math.floor(G.clockMin / 60)).padStart(2, "0");
@@ -4797,8 +4861,19 @@ function drawControlsBody(bx, by, bw) { // body of the controls box, at its orig
   // box's right edge on the title screen (D-007)
   const narrow = bw < 360;
   let fsize = narrow ? 11 : 12, tx = bx + (narrow ? 20 : 32);
-  const longest = Math.max(...TEXT.controls.lines.map(l => l.length));
-  if (longest * fsize * 0.6 > bw - (tx - bx) - 8) { fsize = 11; tx = bx + 20; }
+  // measure the real longest line: the old 0.6em-per-char estimate
+  // under-read the fallback monospace at 11px, so the Gamepad and
+  // Touch lines ran past the box's right edge at 360px (Pass 15,
+  // verified pre-existing against HEAD). Step the size down once,
+  // the D-007 way (12 -> 11 with the margin to match), then pull the
+  // margin in before shrinking the text any further, never below 9px.
+  const lineW = () => {
+    ctx.font = "bold " + fsize + "px 'Courier New', monospace";
+    return Math.max(...TEXT.controls.lines.map(l => ctx.measureText(l).width));
+  };
+  if (lineW() > bw - (tx - bx) - 8 && fsize === 12) { fsize = 11; tx = bx + 20; }
+  if (lineW() > bw - (tx - bx) - 8) tx = bx + 12;
+  while (lineW() > bw - (tx - bx) - 8 && fsize > 9) fsize -= 1;
   ctx.font = "bold " + fsize + "px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   TEXT.controls.lines.forEach((ln, i) => ctx.fillText(ln, tx, by + 52 + i * 20));
   const m = TEXT.controls.music + ": " + (Music.on ? TEXT.controls.on : TEXT.controls.off);
@@ -6254,12 +6329,25 @@ function drawPause() {
     drawText(o, bx + 32, y, 12, INK);
   });
 }
+// Seasonal register status colours (Pass 18): summer keeps the exact
+// greens/greys; the awaiting grey never goes lighter — winter darkens
+// it to hold the contrast on the pale winter paper.
+const SEASON_REGISTER = {
+  summer: { rescued: "#3e8e3e", awaiting: "#7a7a7a" },
+  spring: { rescued: "#2f9e3e", awaiting: "#6a6a6a" },
+  fall: { rescued: "#7a8a2e", awaiting: "#6a6a6a" },
+  winter: { rescued: "#2f7a5a", awaiting: "#666666" },
+};
+function registerSeason() { return SEASON_REGISTER[seasonKey()] || SEASON_REGISTER.summer; }
 function drawRegister() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
   const [bx, by, bw, bh] = clampBox((VW - 376) / 2, (VH - 276) / 2, 376, 276);
   drawBox(bx, by, bw, bh);
   drawText(TEXT.register.heading, VW / 2, by + 10, 14, ACCENT, "center");
   drawText(rescuedCount() + " " + TEXT.register.count, VW / 2, by + 30, 11, DIMTXT, "center");
+  // seasonal header rule: the season's rule colour divides the heading
+  // from the rows
+  ctx.fillStyle = boxSeason().rule; ctx.fillRect(bx + 18, by + 40, bw - 36, 2);
   TEXT.plants.forEach((p, i) => {
     const y = by + 44 + i * 14;
     const got = !!G.rescues[p.name];
@@ -6272,11 +6360,11 @@ function drawRegister() {
     // both show the overlap
     const varX = bw < 340 ? bx + 84 : bx + 118;
     drawText("'" + p.variety + "'", varX, y, 11, DIMTXT);
-    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, bx + bw - 16, y, 10, got ? "#3e8e3e" : "#7a7a7a", "right");
+    drawText(got ? TEXT.register.rescued : TEXT.register.awaiting, bx + bw - 16, y, 10, got ? registerSeason().rescued : registerSeason().awaiting, "right");
   });
   drawText(fmt(TEXT.register.wild, { n: wildFoundCount() }), VW / 2, by + 218, 11, INK, "center");
   drawText(fmt(TEXT.register.total, { n: totalGather() }), VW / 2, by + 232, 11, ACCENT, "center");
-  if (totalGather() >= 96) drawText(TEXT.register.full, VW / 2, by + 246, 10, "#3e8e3e", "center");
+  if (totalGather() >= 96) drawText(TEXT.register.full, VW / 2, by + 246, 10, registerSeason().rescued, "center");
   drawText(TEXT.register.hint, VW / 2, by + 260, 10, DIMTXT, "center");
 }
 function drawControlsOverlay() {

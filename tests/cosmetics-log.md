@@ -1391,3 +1391,104 @@ from /tmp.
 Suggested hunk markers for the parent's selective commit (by
 body content): `isoTile`, `Map cleanup`, `bridge`, `bend`,
 `|I" + iso`, `rounded road corners`.
+
+## Pass 18 — HUD, register, and map — Nov 29, 2026
+
+Three surfaces that were still partly summer-locked, plus the
+pre-existing controls-overlay clip the pass-15 agent found.
+
+**Pause-menu map (`SEASON_MAP` + `mapSeasonColors()`):** summer keeps
+`MAP_COLORS` exactly; fall/winter/spring re-tint from the atlas tables
+(grass/road/water/farm/tree floors) so the map matches the world you
+walk — fall gold, winter pale frosted grey-green, spring bright fresh
+green. Residential/scrub follow the grass tones; commercial grey
+barely moves (rooftops don't season). The stand marker stays gold,
+amber in fall. The bake is season-aware: `ensureMapCanvas` carries a
+`MAP_SEASON` and re-bakes the base — and nulls the fog canvas so the
+fog re-bakes over it — when the season changes. Fog, YOU marker,
+stand/rescue glyphs, area names, and the legend are untouched.
+
+**HUD chips (`SEASON_HUD` + `hudSeason()`):** `drawPanel`'s fill is
+now the season's dark tint — summer keeps the exact old
+`rgba(16,26,12,0.82)`, fall warm brown, winter slate, spring fresh
+green — with the pass-15 seasonal rule on top, so the chips belong
+to the same family as the white boxes. The objective chip is now a
+light chip (`drawLightPanel`: seasonal paper + seasonal rule, dark
+`INK` text on it in every season) instead of a dark panel with light
+text. The area toast and the toast panel keep the dark chips and the
+D-007 two-line toast wrap.
+
+**Objective fit fix (found during verification, pre-existing — the
+step-down loop and the 8px floor are unchanged since D-007):** at the
+real phone width the game canvas is 316px, not 360, and the longest
+endgame objective (65 chars, "Tend the field — harvest 0/300
+berries, keep 2 honey for the wine") measures 312px at 8px — 4px
+past the paper on both sides of its 304px chip. The floor is now 7px
+(one more step, only for objectives long enough to need it); the
+worst case (67 chars at 300/300) measures 297px and fits. Shorter
+objectives never go below 8px.
+
+**Register (`SEASON_REGISTER` + `registerSeason()`):** a seasonal
+header rule under the "n of 12 rescued" line (the season's
+`boxSeason().rule` colour), and season-tinted status text — summer
+keeps the exact `#3e8e3e` / `#7a7a7a`; the awaiting grey never goes
+lighter (winter darkens it to `#666666` on the pale winter paper);
+the rescued green goes olive in fall, deep teal-green in winter.
+The FULL GATHER line wears the rescued colour too. Columns, rows,
+and the D-007 fit are untouched.
+
+**Controls overlay geometry fix (pre-existing, verified against HEAD
+by the pass-15 agent, NOT a regression):** `drawControlsBody` no
+longer estimates with 0.6em-per-char — it measures the real longest
+line with `ctx.measureText`. Step down once the D-007 way (12 → 11
+with the margin to match), then pull the margin in to `bx+12`
+before shrinking the text any further, never below 9px. Measured in
+the browser: the longest line is 303.6px at 11px (the 0.6em estimate
+was 303.6 — the estimate itself was accurate; the clip came from the
+box being 348px wide after `clampBox` at a 360px viewport, which the
+old arithmetic never re-checked after stepping down). The title-screen
+controls keep the D-007 outcome (12 → 11, final "t" intact).
+
+**Verification:** `node --check` passes. Rendered the REAL HUD
+(long 89-char seedling toast), register (3 rescued / 9 awaiting),
+pause map, and controls overlay in the real game via the playtest
+rig's `__HSS` hook (server `:8907`, killed when done) —
+`/tmp/hud-*.png` (32 shots: 4 seasons × 360x780 and 1280x800 × HUD /
+register / map / controls; harness `/tmp/shot_hud.js`) plus
+`/tmp/hud-title-controls-360.png` (F8 case) and
+`/tmp/hud-invalidation-fall.png`. I viewed them: four seasons
+clearly distinct on every surface; the 89-char toast still wraps
+in the taller panel; register columns stay separated; the map's
+fog/markers/names are unchanged; the Gamepad/Touch lines now end
+inside the box at 360px with the final "t" visible, and the title
+controls match. Measured from the renders: the map's lit band
+means summer (102,162,79) green, fall (197,165,87) gold, winter
+(176,190,167) pale grey-green, spring (138,197,101) bright green;
+summer-vs-fall differ in 101,345 of 120,000 band pixels; the
+in-page summer → fall re-bake is pixel-identical to the fresh fall
+bake (0 differing pixels). Zero page errors in every run (only the
+sandbox GoatCounter block). One harness bug caught during
+verification: `G.visited` is null until play starts, so the first
+map run's visited band never applied and most of the map showed
+fogged — fixed in the harness (create the array first), re-ran,
+10/10 checks pass. **Note for later passes:** the winter 360px map's
+area labels crowd at the left ("River Crossing" / "The Long Fields"
+/ "Berryhill") — pre-existing label layout at small size, not this
+pass's scope.
+
+**Files touched:** `game.js` only (114 insertions, 13 deletions:
+`SEASON_MAP` + `mapSeasonColors` + `MAP_SEASON` invalidation + stand
+marker, `SEASON_HUD` + `hudSeason` + `drawLightPanel` + objective
+chip, objective 7px floor, `SEASON_REGISTER` + `registerSeason` +
+header rule + status colours, `drawControlsBody` measure fix).
+Render harnesses live in `/tmp` (`shot_hud.js`, `probe_obj.js`,
+`probe_fog.js`, `probe_chip.js`, `hud-*.png`, `crop-*.png`) — not
+committed. The untracked `tests/probe-*.js` / `tests/t0*.log` /
+`tests/e2e-runner.log` files in the tree are the playtest agent's,
+not this pass's — the parent selectively commits only the Pass 18
+hunks.
+
+Suggested hunk markers for the parent's selective commit (by body
+content): `SEASON_MAP`, `mapSeasonColors`, `SEASON_HUD`,
+`drawLightPanel`, `osize > 7`, `SEASON_REGISTER`, `registerSeason`,
+`ctx.measureText(l).width`.
