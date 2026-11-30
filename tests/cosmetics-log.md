@@ -1066,3 +1066,95 @@ Nothing else touched. The untracked `tests/probe-*.js` /
 `tests/t0*.log` / `tests/e2e-runner.log` files in the tree are
 the playtest agent's, not this pass's — the parent selectively
 commits only the Pass 15 hunks.
+
+## Pass 16 — Title and select screens, seasonal — Nov 29, 2026
+
+**What changed** (`game.js`, title/select draw code only — a DRAW-TIME
+pass; no menu structure, wanderer path, box size, box position, wrap
+width, portrait size, gameplay value, or PNG changed, and the band
+anchor `bandY = v.y1 − 14` is untouched):
+
+- The title yard's ground was summer-locked: `drawTitleScene` paints
+  its 32px grid from the 16px `makeTile` painter, and the select
+  backdrop paints the same tiles at 16px. `makeTile` now takes an
+  optional `season` (defaulting to `seasonKey()`) and grass/meadow
+  wear the `SEASON_GRASS` triad; the lone variant-3 tree re-tints
+  (gold in fall, bare limbs + snow in winter, fresh green + blossom
+  dots in spring); meadow flowers become fall asters and go dormant
+  in winter. `tileCanvas` carries the season in the cache key for
+  `.`/`M`/`W` only, so a loaded endgame save re-bakes the yard in
+  its season. Summer is pixel-identical by construction (same triad
+  as `TILE_COLORS`, same rng order, same shapes) — and verified:
+  the summer select screen from `HEAD:game.js` vs the new code
+  differs in **0 pixels** outside the portrait-cell rects.
+  (The cutscene yard uses the same tiles, but the cutscene only
+  plays on a new game, when `seasonKey()` is "summer" — identical
+  output there too.)
+- The house, barn, and berry rows needed nothing new: Pass 6's
+  props and Pass 8's bushes already default to `seasonKey()`, so
+  the diorama already had fall pumpkins, winter snow + chimney
+  smoke, spring blossom, and bare winter canes — this pass
+  completes the yard around them.
+- Title yard dressing, all of it new and all of it paint-only:
+  seasonal scatter on the open lawn between the buildings
+  (12 deterministic flecks — fallen leaves in fall, snow patches
+  in winter, petals in spring; summer clean); snow caps on the
+  fence rail and posts in winter; leaves drifted onto the path in
+  fall, blossom flecks in spring; the drifting motes over the yard
+  are now seasonal (pink petals in spring, pale petals in summer
+  at the old speeds and colours exactly, gold/red leaves in fall,
+  slow white snow in winter).
+- `SEASON_TITLE_BERRY` + an optional colour triple on
+  `drawBerryCluster`: the band's clusters are gold in fall and
+  frosted pale blue in winter, blueberry blue in spring/summer.
+  The logo's corner sprigs and the cluster under the subtitle keep
+  the blueberry blue always — the band is the signature, the logo
+  is the logo. (Pass 15's `drawBoxSprig` calls with no colours, so
+  the dialogue sprig is unchanged too.)
+- Select screen: the backdrop is the seasonal ground now (same
+  `makeTile` change), and every portrait cell wears a thin
+  seasonal inner rule — the pass-15 `SEASON_BOX` rule at 0.7
+  alpha, on the exact D-007 selection-box geometry — with the
+  selected lead's 2px red box drawn over it. The box itself keeps
+  its pass-15 seasonal paper + rule.
+
+**Verification:** `node --check` passes. Rendered the REAL title
+and select screens in the real game via the playtest rig's `__HSS`
+hook (server `:8907`, killed when done) — `/tmp/title-*.png` (16
+shots: title + select in all four seasons at 360x780 and
+1280x800; harness `/tmp/shot_title.js`). I viewed them: the four
+seasons are clearly distinct on both screens (fall gold ground +
+redder sky + pumpkins + leaves + gold band; winter frosted ground
++ bare canes + snow-capped fence + frosted band + snow on both
+roofs; spring pink dawn + blossom rows + pink petals; summer the
+lush look, unchanged); the logo and the book links stay readable
+in every season with the band hugging the bottom edge and the
+links on clean dark green; the select box keeps its seasonal
+paper with the thin cell rules visible on all six portraits and
+the red selection box over Frank's. Portrait heights measured
+from the 360 summer select shot (pixel scan of the portrait
+bands): Constance 49.4, Lily 30.3, Zoey 32.6, Frank 44.9, Oma
+51.7, Jeremiah 41.6 stage units — **Lily/Constance = 0.614**,
+the intended ~0.62, Zoey 0.66, Frank 0.91, Oma tallest at the
+52px cell. Zero page errors in every run (only the sandbox
+GoatCounter block and the known favicon close-timing abort).
+One judgment call, left as-is: the distant treeline along the
+title horizon stays deep green in winter — it reads as
+evergreens, and it is the same treeline Pass 12's sky work
+already shipped.
+
+**Files touched:** `game.js` only (seasonal `makeTile` +
+`tileCanvas` key, `SEASON_TITLE_BERRY` + `drawBerryCluster`
+colour param, `drawTitleScene` yard dressing + drift + band,
+`drawSelect` cell rules). Render harnesses live in `/tmp`
+(`shot_title.js`, `shot_select_once.js`, `title-*.png`,
+`select-new.png`, `select-head.png`) — not committed. The
+untracked `tests/probe-*.js` / `tests/t0*.log` /
+`tests/e2e-runner.log` files in the tree are the playtest
+agent's, not this pass's — the parent selectively commits only
+the Pass 16 hunks.
+
+Suggested hunk markers for the parent's selective commit (by
+body content): `SEASON_GRASS[season]`, `SEASON_TITLE_BERRY`,
+`tseason`, `drawBerryCluster(ctx, cx, bandY`,
+`boxSeason().rule`.

@@ -1067,10 +1067,18 @@ const SEASON_ROAD = {
     "-": { base: "#ddcfb4", dark: "#b8a888", light: "#f4efe4", rut: "#a3937a", stone: "#d4c9b2", grass: "#9ab596", grassLight: "#d8e4d8", puddle: "#a8c8de" },
   },
 };
-function makeTile(ch, variant, wframe) {
+function makeTile(ch, variant, wframe, season) {
   const c = document.createElement("canvas"); c.width = 16; c.height = 16;
   const g = c.getContext("2d");
-  const [base, dark, light] = TILE_COLORS[ch] || TILE_COLORS["."];
+  // Seasonal ground (Pass 16): the title yard and the select backdrop
+  // paint from these 16px tiles, and they were summer-locked — a loaded
+  // endgame save's fall/winter/spring never reached them. Grass and
+  // meadow now wear the SEASON_GRASS triad; the lone variant-3 tree
+  // re-tints too. Summer is pixel-identical: the same triad as
+  // TILE_COLORS, the same rng order, the same shapes.
+  season = season || seasonKey();
+  const tri = (ch === "." || ch === "M") ? (SEASON_GRASS[season] || SEASON_GRASS.summer)[ch] : (TILE_COLORS[ch] || TILE_COLORS["."]);
+  const [base, dark, light] = tri;
   g.fillStyle = base; g.fillRect(0, 0, 16, 16);
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17);
   // D-008: no per-pixel speckle. The old painter baked 5 dark 2x1 dashes
@@ -4300,15 +4308,26 @@ function drawChoice() {
 // ---------------- drawing: title / select / controls ----------------
 // A little blueberry cluster: three berries with crowns and two
 // leaves. Used for the title's berry band and corner sprigs.
-function drawBerryCluster(g, cx, cy, s) {
+// Seasonal berry colours for the title band's clusters (Pass 16):
+// the band is the game's signature and stays put — only the berries
+// change: gold in fall, frosted pale in winter, blueberry blue in
+// spring/summer. The logo sprigs keep the blueberry blue always.
+const SEASON_TITLE_BERRY = {
+  summer: ["#4a3f9e", "#a99be0", "#d8d4f0"],
+  spring: ["#4a3f9e", "#a99be0", "#d8d4f0"],
+  fall: ["#c98a2a", "#f4d06a", "#8a5a30"],
+  winter: ["#a8c8e8", "#e8f2ff", "#ffffff"],
+};
+function drawBerryCluster(g, cx, cy, s, cols) {
+  const berry = (cols && cols[0]) || "#4a3f9e", hi = (cols && cols[1]) || "#a99be0", crown = (cols && cols[2]) || "#d8d4f0";
   g.fillStyle = "#3d7a35";
   g.beginPath(); g.ellipse(cx - 7 * s, cy - 2 * s, 5 * s, 2.5 * s, -0.5, 0, 7); g.fill();
   g.beginPath(); g.ellipse(cx + 7 * s, cy - 2 * s, 5 * s, 2.5 * s, 0.5, 0, 7); g.fill();
   const offs = [[-4, 0], [4, 0], [0, 4]];
   for (const o of offs) {
-    g.fillStyle = "#4a3f9e"; g.beginPath(); g.arc(cx + o[0] * s, cy + o[1] * s, 4.5 * s, 0, 7); g.fill();
-    g.fillStyle = "#a99be0"; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 1.5 * s, 0, 7); g.fill();
-    g.fillStyle = "#d8d4f0"; g.fillRect(cx + o[0] * s - 1, cy + o[1] * s - 4.5 * s, 2, 2); // crown
+    g.fillStyle = berry; g.beginPath(); g.arc(cx + o[0] * s, cy + o[1] * s, 4.5 * s, 0, 7); g.fill();
+    g.fillStyle = hi; g.beginPath(); g.arc(cx + o[0] * s - 1.5 * s, cy + o[1] * s - 1.5 * s, 1.5 * s, 0, 7); g.fill();
+    g.fillStyle = crown; g.fillRect(cx + o[0] * s - 1, cy + o[1] * s - 4.5 * s, 2, 2); // crown
   }
 }
 function drawTitleScene() {
@@ -4336,6 +4355,7 @@ function drawTitleScene() {
   // spring pink, fall redder, winter pale; summer is exactly the
   // old sky
   const tsk = skySeason();
+  const tseason = seasonKey(); // the yard follows the loaded save's season, like the sky
   const sky = ctx.createLinearGradient(0, v.y0, 0, 132);
   sky.addColorStop(0, "rgb(" + tsk.dawn[0] + ")"); sky.addColorStop(0.6, "rgb(" + tsk.dawn[1] + ")"); sky.addColorStop(1, "rgb(" + tsk.dawn[2] + ")");
   ctx.fillStyle = sky; ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, 132 - v.y0);
@@ -4357,6 +4377,27 @@ function drawTitleScene() {
     ctx.ellipse(cx + 20, cy + 4, 20, 8, 0, 0, 7);
     ctx.fill();
   }
+  // seasonal scatter on the open lawn (Pass 16): fallen leaves in
+  // fall, snow patches in winter, petals in spring; summer stays
+  // clean, as before. Deterministic positions in the lawn between
+  // the buildings (x 132–316) and above the fence — clear of the
+  // house, barn, fence, path, and berry rows.
+  if (tseason !== "summer") {
+    for (let i = 0; i < 12; i++) {
+      const sx = 132 + (hash2(i * 13 + 5, 9) % 184);
+      const sy = 152 + (hash2(i * 7 + 3, 4) % 36);
+      if (tseason === "fall") {
+        ctx.fillStyle = i % 2 ? "#c96a2e" : "#d9a832";
+        ctx.beginPath(); ctx.ellipse(sx, sy, 3, 2, (i % 3 - 1) * 0.5, 0, 7); ctx.fill();
+      } else if (tseason === "winter") {
+        ctx.fillStyle = "rgba(238,242,246,0.55)";
+        ctx.beginPath(); ctx.ellipse(sx, sy, 8, 3, 0, 0, 7); ctx.fill();
+      } else { // spring petals on the lawn
+        ctx.fillStyle = i % 2 ? "rgba(244,178,196,0.9)" : "rgba(255,255,255,0.9)";
+        ctx.beginPath(); ctx.ellipse(sx, sy, 3, 2, (i % 3 - 1) * 0.5, 0, 7); ctx.fill();
+      }
+    }
+  }
   // house and barn, scaled up 1.5x and sitting below the title band
   ctx.save(); ctx.translate(24, 126); ctx.scale(1.5, 1.5); drawHouseProp(ctx, 0, 0); ctx.restore();
   ctx.save(); ctx.translate(330, 122); ctx.scale(1.5, 1.5); drawBarnProp(ctx, 0, 0); ctx.restore();
@@ -4364,8 +4405,24 @@ function drawTitleScene() {
   ctx.fillStyle = "#8a5a33";
   for (let x = 132; x < 318; x += 16) { ctx.fillRect(x, 194, 4, 12); }
   ctx.fillRect(132, 198, 186, 3);
+  if (tseason === "winter") { // snow caps the rail and the posts
+    ctx.fillStyle = "rgba(238,242,246,0.85)";
+    ctx.fillRect(132, 197, 186, 2);
+    for (let x = 132; x < 318; x += 16) { ctx.fillRect(x, 193, 4, 2); }
+  }
   // path
   ctx.fillStyle = "#c9b083"; ctx.fillRect(v.x0, 214, v.x1 - v.x0, 14);
+  if (tseason === "fall") { // leaves drifted onto the path
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = i % 2 ? "#c96a2e" : "#d9a832";
+      ctx.beginPath(); ctx.ellipse(150 + hash2(i * 17 + 2, 6) % 180, 217 + hash2(i * 5 + 1, 8) % 8, 3, 2, 0, 0, 7); ctx.fill();
+    }
+  } else if (tseason === "spring") { // blossom flecks on the path
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = i % 2 ? "rgba(244,178,196,0.9)" : "rgba(255,255,255,0.9)";
+      ctx.beginPath(); ctx.ellipse(150 + hash2(i * 17 + 2, 6) % 180, 217 + hash2(i * 5 + 1, 8) % 8, 2.5, 2, 0, 0, 7); ctx.fill();
+    }
+  }
   // blueberry rows, in fruit and in flower, scaled up to match
   const fake = { stage: 4, weeds: false, needsWater: false, blanket: false };
   const fake2 = { stage: 2, weeds: false, needsWater: false, blanket: false };
@@ -4379,12 +4436,21 @@ function drawTitleScene() {
     const wpx = w.key === "lily" ? 30 : (w.isDog ? 44 : 38);
     drawWalkChar(ctx, w.key, w.x, w.y + 15, wpx, w.dir || "down", moving, w.dist || 0);
   }
-  // drifting petals over the yard
+  // drifting petals over the yard — seasonal (Pass 16): pink petals
+  // in spring, pale petals in summer (as before), gold/red leaves
+  // in fall, slow snow in winter. Summer's speeds and colours are
+  // exactly the old ones.
+  const drift = {
+    summer: { cols: ["rgba(238,242,255,0.85)"], w: 3, h: 2, pxS: 7, pyS: 11 },
+    spring: { cols: ["rgba(244,178,196,0.9)", "rgba(255,255,255,0.9)"], w: 3.5, h: 2.5, pxS: 8, pyS: 12 },
+    fall: { cols: ["#d9a832", "#c96a2e"], w: 3, h: 2, pxS: 7, pyS: 9 },
+    winter: { cols: ["rgba(255,255,255,0.9)"], w: 2, h: 2, pxS: 4, pyS: 5 },
+  }[tseason] || { cols: ["rgba(238,242,255,0.85)"], w: 3, h: 2, pxS: 7, pyS: 11 };
   for (let i = 0; i < 5; i++) {
-    const px = v.x0 + ((i * 97 + G.time * 7) % Math.max(1, v.x1 - v.x0));
-    const py = 150 + ((i * 61 + G.time * 11) % 140);
-    ctx.fillStyle = "rgba(238,242,255,0.85)";
-    ctx.beginPath(); ctx.ellipse(px, py, 3, 2, Math.sin(G.time + i) * 0.6, 0, 7); ctx.fill();
+    const px = v.x0 + ((i * 97 + G.time * drift.pxS) % Math.max(1, v.x1 - v.x0));
+    const py = 150 + ((i * 61 + G.time * drift.pyS) % 140);
+    ctx.fillStyle = drift.cols[i % drift.cols.length];
+    ctx.beginPath(); ctx.ellipse(px, py, drift.w, drift.h, Math.sin(G.time + i) * 0.6, 0, 7); ctx.fill();
   }
   // blueberry band along the bottom edge — anchored to the bottom
   // of the stage view (not the 10-tile stage), so on tall screens
@@ -4395,10 +4461,11 @@ function drawTitleScene() {
   // Clusters skip the centre strip where the book links overlay it.
   const bandY = v.y1 - 14;
   ctx.fillStyle = "#2c5a2e"; ctx.fillRect(v.x0, bandY, v.x1 - v.x0, 14);
+  const bandBerry = SEASON_TITLE_BERRY[tseason] || SEASON_TITLE_BERRY.summer;
   for (let x = Math.floor(v.x0 / 44) * 44; x < v.x1; x += 44) {
     const cx = x + 22;
     if (cx > 170 && cx < 310) continue;
-    drawBerryCluster(ctx, cx, bandY + 5, 1); // +5, not +7: the cluster's
+    drawBerryCluster(ctx, cx, bandY + 5, 1, bandBerry); // +5, not +7: the cluster's
     // berries overhang its centre by ~8.5 units, so centred at +7
     // they would poke 1.5 units past the band's bottom edge — which
     // is now the screen edge and would clip them
@@ -4478,11 +4545,16 @@ function drawSelect() {
   LEAD_KEYS.forEach((k, i) => {
     const row = i < 4 ? 0 : 1, colI = row === 0 ? i : i - 4, cols = row === 0 ? 4 : 3;
     const x = 240 + (colI - (cols - 1) / 2) * 82, y = row === 0 ? 46 : 118;
+    // every portrait cell wears a thin seasonal inner rule (Pass 16,
+    // the pass-15 SEASON_BOX rule) — the selected lead's 2px red box
+    // draws over it. The cell geometry is the D-007 selection box.
+    ctx.font = "bold 10px 'Courier New', monospace";
+    const nw = Math.max(54, ctx.measureText(TEXT.leads[k].name).width + 12);
+    ctx.strokeStyle = boxSeason().rule; ctx.globalAlpha = 0.7; ctx.lineWidth = 1;
+    ctx.strokeRect(x - nw / 2, y - 5, nw, 74); ctx.globalAlpha = 1;
     if (i === G.selIdx) {
       // the box fits the lead's name: "Jeremiah" used to stick out
       // past the sides and the bottom edge struck through it (D-007)
-      ctx.font = "bold 10px 'Courier New', monospace";
-      const nw = Math.max(54, ctx.measureText(TEXT.leads[k].name).width + 12);
       ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - nw / 2, y - 5, nw, 74);
     }
     // the portrait IS the in-game character: the walk sheet's
