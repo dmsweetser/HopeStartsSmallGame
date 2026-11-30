@@ -1,0 +1,52 @@
+PASS in play after new game
+INFO animals: [["chicken",675,193,".",false],["cow",674,205,".",false],["duck",625,254,".",false],["sheep",624,242,".",false],["goose",575,205,".",false],["moose",575,193,".",false],["cow",525,240,".",false],["chicken",525,252,".",false],["duck",472,193,".",false],["sheep",468,205,".",false],["goose",426,242,".",false],["moose",425,227,".",false],["cow",375,205,".",false],["chicken",375,218,".",false],["sheep",325,241,".",false],["duck",318,253,".",false],["goose",275,205,".",false],["moose",275,217,".",false],["cow",227,242,".",false],["chicken",225,255,".",false]]
+PASS A: 20 animals
+PASS A: counts cow 4 chicken 4 sheep 3 duck 3 goose 3 moose 3
+PASS A: spots match the fixed list
+PASS A: all on grass/meadow
+PASS A: none on a solid tile
+PASS A: feet box free everywhere
+PASS A: none greeted on a new game
+PASS A: graze faces away, home faces the path
+PASS A: no unlocks yet
+SHOT d042-cow-graze.png
+SHOT d042-chicken-graze.png
+SHOT d042-sheep-graze.png
+SHOT d042-duck-graze.png
+SHOT d042-goose-graze.png
+SHOT d042-moose-graze.png
+SHOT d042-cow-dip.png
+PASS B: cow says Moo.
+PASS B: duck says Quack!
+PASS B: chicken says Cluck.
+PASS B: 3 greeted (cow, duck, chicken)
+PASS B: still no unlock (1 of 4 cows)
+PASS C: cow 2 says Moo.
+PASS C: cow 3 says Moo.
+PASS C: unlock toast names the cow
+PASS C: cow unlocked at 3 of 4
+SHOT d042-cow-alert.png
+PASS F: walked through the cow tile (no block, no battle)
+PASS E: save has greeted map
+PASS E: save lead still frank
+PASS E: back on title after reload
+PASS E: continued into play
+PASS E: greetings survive the load
+PASS E: lead is frank after load
+PASS C: paused
+PASS C: back on title
+PASS C: on select
+PASS C: run tile is selIdx 6
+SHOT d042-select-run-tile.png
+PASS C: run screen (cow + journey back = 2 entries)
+SHOT d042-select-run.png
+PASS C: run started, mode play
+PASS C: lead is the cow, run set, no berries
+PASS C: run intro names the cow
+SHOT d042-run-play-cow.png
+PASS D: win dialogue at the barn
+PASS D: run ends back on title
+PASS D: run cleared
+PASS D: journey save still frank after the run
+== d042: 38 passed, 0 failed ==
+PASS 0 page errors

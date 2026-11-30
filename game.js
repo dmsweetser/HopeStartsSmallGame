@@ -93,6 +93,10 @@ Object.keys(TEXT.items)
 // D-040: the berry thief's walk sheet — same pipeline as the cast.
 // A missing file falls back to the procedural robber (drawThief).
 loadImg(IMG.walk, "thief", "assets/sprites/walk/thief.png");
+// D-042: farm-animal walk sheets — same pipeline as the thief.
+// A missing file simply never becomes "ready" (see drawAnimal).
+["cow", "sheep", "goose", "moose", "duck", "chicken"]
+  .forEach(k => loadImg(IMG.walk, k, "assets/sprites/walk/" + k + ".png"));
 
 // ---------------- input ----------------
 const Input = {
@@ -3189,9 +3193,11 @@ const G = {
   trail: [], ax: 0, ay: 0, alvinFrame: 0,
   berries: 8, bag: {}, lv: 1, xp: 0, hp: 20,
   rescues: {}, bosses: { stag: false, barber: false }, arrived: false,
+  greeted: {}, // D-042: greeted animals, by id (meta-progress — newGame does NOT reset this)
+  run: null, runWon: false, // D-042: the survival run, while one is in progress
   day: 1, clockMin: 8 * 60, playtime: 0, encCooldown: 0, stepAcc: 0,
   restX: 0, restY: 0, endgame: null, forageDay: {},
-  sites: [], forage: [], stands: [], thieves: [], props: [], houseTile: null, barnTile: null,
+  sites: [], forage: [], stands: [], thieves: [], animals: [], props: [], houseTile: null, barnTile: null,
   wanderers: [], worldHouses: [], commercial: [], clearTiles: new Set(),
   wild: [], wildFound: {}, wildOrder: [], fullGatherDone: false,
   faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
@@ -3307,6 +3313,36 @@ const THIEF_POSTS = [
   { x: 300, y: 207, face: "right" }, // AMOS to EDEN leg
   { x: 238, y: 204, face: "right" }, // past the river crossing, PSALM to BERRYHILL
 ];
+// ---------------- farm animals (D-042) ----------------
+// Fixed spots, hand-picked on walkable grass/meadow near the route
+// (clear of paths, sites, stands, thief posts, the barn field).
+// The animals are found by walking, never marked on the map.
+// Counts: cow 4, chicken 4, sheep 3, duck 3, goose 3, moose 3 = 20.
+// A kind unlocks when a MAJORITY of it has been greeted (Daniel,
+// Nov 30) — 3 of 4, 2 of 3 — so the unlock is a hunt, not a sweep.
+const ANIMAL_TYPES = ["cow", "chicken", "sheep", "duck", "goose", "moose"];
+const ANIMAL_SPOTS = [
+  { kind: "chicken", x: 675, y: 193 },
+  { kind: "cow", x: 674, y: 205 },
+  { kind: "duck", x: 625, y: 254 },
+  { kind: "sheep", x: 624, y: 242 },
+  { kind: "goose", x: 575, y: 205 },
+  { kind: "moose", x: 575, y: 193 },
+  { kind: "cow", x: 525, y: 240 },
+  { kind: "chicken", x: 525, y: 252 },
+  { kind: "duck", x: 472, y: 193 },
+  { kind: "sheep", x: 468, y: 205 },
+  { kind: "goose", x: 426, y: 242 },
+  { kind: "moose", x: 425, y: 227 },
+  { kind: "cow", x: 375, y: 205 },
+  { kind: "chicken", x: 375, y: 218 },
+  { kind: "sheep", x: 325, y: 241 },
+  { kind: "duck", x: 318, y: 253 },
+  { kind: "goose", x: 275, y: 205 },
+  { kind: "moose", x: 275, y: 217 },
+  { kind: "cow", x: 227, y: 242 },
+  { kind: "chicken", x: 225, y: 255 },
+];
 function placeWorld() {
   const st = G.startTile, en = G.endTile;
   G.props = [];
@@ -3400,6 +3436,32 @@ function placeWorld() {
     x: p.x, y: p.y, face: p.face, homeFace: p.face, beaten: false,
     px: p.x * TILE + TILE / 2, py: (p.y + 1) * TILE, state: "watch", distPx: 0,
   }));
+  // farm animals (D-042): fixed spots; greeted state rides in the
+  // save, the animals themselves are fixed world furniture like the
+  // thieves. grazeDir faces AWAY from the nearest path tile and
+  // homeDir toward it — the tell for an un-greeted animal is that it
+  // stands with its back to the road, grazing (see drawAnimal).
+  G.animals = ANIMAL_SPOTS.map((s, i) => {
+    const a = {
+      id: s.kind + i, kind: s.kind, x: s.x, y: s.y,
+      px: s.x * TILE + TILE / 2, py: (s.y + 1) * TILE,
+      grazeDir: "up", homeDir: "down", phase: (i * 0.7) % 4,
+    };
+    let best = null, bd = 1e9;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const t = tileAt(s.x + dx, s.y + dy);
+      if (t === "-" || t === "=") {
+        const d = Math.abs(dx) + Math.abs(dy);
+        if (d < bd) { bd = d; best = [dx, dy]; }
+      }
+    }
+    if (best) {
+      const [dx, dy] = best;
+      a.grazeDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "left" : "right") : (dy > 0 ? "up" : "down");
+      a.homeDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+    }
+    return a;
+  });
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
   G.wanderers = keys.map((k, i) => ({
@@ -3777,11 +3839,15 @@ function areaKeyAt(tx, ty) {
 
 // ---------------- save / load ----------------
 function saveGame(silent) {
+  // D-042: a survival run is one-shot and never writes the journey
+  // save — an animal lead must never land in hss-save-v1.
+  if (G.run) return;
   const data = {
     zoom3: true, // positions saved in 48px-tile world units
     lead: G.lead, px: G.px, py: G.py, berries: G.berries, bag: G.bag,
     lv: G.lv, xp: G.xp, hp: G.hp, rescues: G.rescues, bosses: G.bosses,
     thieves: G.thieves.map(t => t.beaten), // D-038: beaten thieves stay beaten
+    greeted: G.greeted, // D-042: greeted animals persist; old saves migrate with none greeted
     arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
     restX: G.restX, restY: G.restY, forageDay: G.forageDay,
     wild: G.wildOrder, fullGather: G.fullGatherDone ? 1 : 0,
@@ -3808,6 +3874,11 @@ function loadGame() {
     d.px *= f; d.py *= f; d.restX = (d.restX || 0) * f; d.restY = (d.restY || 0) * f;
   }
   G.lead = d.lead; G.px = d.px; G.py = d.py; G.berries = d.berries; G.bag = d.bag || {};
+  // D-042: a run never saves, so a save should never carry an animal
+  // lead — but if one ever does, fall back to Frank rather than
+  // loading a cow into the journey.
+  if (!LEAD_KEYS.includes(G.lead)) G.lead = "frank";
+  G.greeted = d.greeted || {}; // old saves migrate with nothing greeted
   G.lv = d.lv; G.xp = d.xp; G.hp = d.hp; G.rescues = d.rescues || {};
   G.bosses = d.bosses || { stag: false, barber: false };
   G.arrived = !!d.arrived; G.day = d.day || 1; G.clockMin = d.clockMin || 480;
@@ -3872,6 +3943,7 @@ function loadGame() {
 }
 function newGame(lead) {
   G.lead = lead;
+  G.run = null; G.runWon = false; // D-042: a fresh journey is not a run (greetings are NOT reset — they are meta-progress)
   const hx = G.houseTile.x + 2, hy = G.houseTile.y + G.houseTile.h;
   G.px = hx * TILE + 24; G.py = hy * TILE + 42;
   G.restX = G.px; G.restY = G.py;
@@ -4265,6 +4337,13 @@ function playerTile() { return { x: Math.floor(G.px / TILE), y: Math.floor(G.py 
 function tryInteract() {
   const pt = playerTile();
   const near = (x, y, d) => Math.abs(x - pt.x) + Math.abs(y - pt.y) <= d;
+  // farm animals (D-042) are checked first: they stand in the open
+  // field, and the talk key greets them. In a survival run this is
+  // the ONLY interaction — no berries, no rescues, no shops.
+  for (const a of G.animals) {
+    if (Math.abs(a.x - pt.x) <= 1 && Math.abs(a.y - pt.y) <= 1) return greetAnimal(a);
+  }
+  if (G.run) return;
   // endgame bushes
   if (G.endgame) {
     for (const b of G.endgame.bushes) if (near(b.x, b.y, 1)) { tendBush(b); return; }
@@ -4498,10 +4577,14 @@ function updatePlay(dt) {
       updateThief(t, dt);
     }
   }
-  // arrival
-  if (!G.arrived && Math.hypot(pt.x - G.endTile.x, pt.y - G.endTile.y) <= 6) doArrival();
-  // wild plants: step onto one to dig it up (no interruption)
-  for (const n of G.wild) {
+  // arrival — in a run, reaching the barn IS the win (D-042)
+  if (Math.hypot(pt.x - G.endTile.x, pt.y - G.endTile.y) <= 6) {
+    if (G.run) { if (!G.runWon) runWin(); }
+    else if (!G.arrived) doArrival();
+  }
+  // wild plants: step onto one to dig it up (no interruption) —
+  // not in a run: a run collects no berries
+  if (!G.run) for (const n of G.wild) {
     if (!G.wildFound[n.id] && n.x === pt.x && n.y === pt.y) { collectWild(n); break; }
   }
   // random encounters
@@ -4640,6 +4723,112 @@ function drawThiefSheet(g, t) {
   const moving = t.state === "chase" || t.state === "return";
   drawWalkChar(g, "thief", t.px, t.py, THIEF_WALK_W, t.face, moving, t.distPx || 0);
   return true;
+}
+// ---------------- farm animals (D-042) ----------------
+// Greeting counts per kind, and the kinds whose unlock is earned:
+// a MAJORITY of the kind greeted (Daniel, Nov 30) — 3 of 4, 2 of 3.
+// The save tracks every individual greeting; only the threshold is
+// a majority, so a kind is a hunt, not a sweep.
+function animalCounts() {
+  const total = {}, greeted = {};
+  for (const a of G.animals) {
+    total[a.kind] = (total[a.kind] || 0) + 1;
+    if (G.greeted[a.id]) greeted[a.kind] = (greeted[a.kind] || 0) + 1;
+  }
+  return { total, greeted };
+}
+function unlockedKinds() {
+  const { total, greeted } = animalCounts();
+  return ANIMAL_TYPES.filter(k => (greeted[k] || 0) >= Math.floor((total[k] || 0) / 2) + 1);
+}
+// Talking to an animal greets it. The animal answers with just its
+// sound (TEXT.animals — one short line per kind). A greeting that
+// completes a kind's majority unlocks playing as that kind; the
+// toast fires when the greeting's dialogue closes. The greeting
+// saves at once (outside a run — a run never writes the save).
+function greetAnimal(a) {
+  const before = unlockedKinds();
+  G.greeted[a.id] = true;
+  const newly = unlockedKinds().filter(k => !before.includes(k));
+  startDialogue([TEXT.animals[a.kind].sound], () => {
+    for (const k of newly) toast(fmt(TEXT.run.unlocked, { kind: TEXT.animals[k].name.toLowerCase() }));
+    saveGame(true);
+  });
+  return true;
+}
+// The survival run (Daniel, Nov 30): the unlocked animal is the
+// player. Start at the house, walk west, reach the barn alive —
+// that is the win, and the animal lives on the farm. No berry
+// economy, no rescues in the run. Battles are NOT disabled here:
+// the animal fights, and its own moves are the D-043 build — so
+// the encounter, thief, and boss paths are left exactly as they
+// are, and the combat hook stays open. A run is one-shot and never
+// writes the journey save (see saveGame).
+function startRun(kind) {
+  G.run = { animal: kind };
+  G.lead = kind;
+  const hx = G.houseTile.x + 2, hy = G.houseTile.y + G.houseTile.h;
+  G.px = hx * TILE + 24; G.py = hy * TILE + 42;
+  G.restX = G.px; G.restY = G.py;
+  G.berries = 0; G.bag = {};
+  G.lv = 1; G.xp = 0; G.hp = alvinMaxHp();
+  G.rescues = {}; G.bosses = { stag: false, barber: false };
+  G.arrived = false; G.day = 1; G.clockMin = 8 * 60; G.playtime = 0;
+  G.endgame = null; G.forageDay = {};
+  G.wildFound = {}; G.wildOrder = []; G.fullGatherDone = false;
+  G.faceDir = "down"; G.walkDist = 0; G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
+  for (const s of G.sites) s.done = false;
+  for (const s of G.stands) s.visited = false;
+  for (const t of G.thieves) {
+    t.beaten = false; t.px = t.x * TILE + TILE / 2; t.py = (t.y + 1) * TILE;
+    t.state = "watch"; t.face = t.homeFace; t.distPx = 0;
+  }
+  G.trail = []; G.ax = G.px - 54; G.ay = G.py;
+  G.visited = null; ensureVisited(); G._visCell = -1;
+  revealAround(Math.floor(G.px / TILE), Math.floor(G.py / TILE), 1);
+  G.mode = "play";
+  startDialogue(TEXT.run.intro.map(l => fmt(l, { kind: TEXT.animals[kind].name.toLowerCase() })), null);
+}
+// The run's end state: reaching the barn means the animal gets to
+// live on the farm. That IS the win; the run ends back at the title.
+function runWin() {
+  G.runWon = true;
+  startDialogue(TEXT.run.win.map(l => fmt(l, { kind: TEXT.animals[G.run.animal].name.toLowerCase() })), () => {
+    G.run = null; G.runWon = false; G.mode = "title";
+  });
+}
+// The tell (Daniel, Nov 30): an animal you have NOT greeted grazes
+// — back to the path, head down in a slow nibbling dip (a squash
+// around the feet, down and back up over ~1.6s of every 4s, phase-
+// offset per animal so the field never dips in unison). Once greeted
+// it stands alert, facing the road, and turns to watch you when you
+// pass within 4 tiles. No markers, no UI, no map entry — the
+// posture is the whole indicator, visible if you are looking.
+function drawAnimal(g, a) {
+  const greeted = !!G.greeted[a.id];
+  let dir = a.homeDir, squash = 1;
+  if (!greeted) {
+    dir = a.grazeDir;
+    const u = (G.time / 1000 + a.phase) % 4;
+    const dip = u < 1.6 ? Math.sin(Math.PI * u / 1.6) : 0;
+    squash = 1 - 0.14 * dip;
+  } else {
+    const dx = G.px - a.px, dy = G.py - a.py;
+    if (dx * dx + dy * dy < (4 * TILE) * (4 * TILE)) {
+      dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+    }
+  }
+  if (!walkImg(a.kind)) return; // sheet still loading — the animal pops in with it
+  if (squash !== 1) {
+    g.save();
+    g.translate(a.px, a.py + 3);
+    g.scale(1, squash);
+    g.translate(-a.px, -(a.py + 3));
+    drawWalkChar(g, a.kind, a.px, a.py + 3, 45, dir, false, 0);
+    g.restore();
+  } else {
+    drawWalkChar(g, a.kind, a.px, a.py + 3, 45, dir, false, 0);
+  }
 }
 // One procedural robber, drawn in the caller's units with his feet
 // at (cx, feetY) and total height H: the overworld calls it at
@@ -5121,6 +5310,7 @@ function drawWorld() {
   }
   for (const s of G.sites) {
     if (s.done) continue;
+    if (G.run) continue; // a run has no rescues — the bushes are journey markers
     ents.push({ y: (s.y + 1) * TILE, fn: () => {
       ctx.save(); ctx.translate(s.x * TILE, s.y * TILE); ctx.scale(3, 3);
       drawRescueBush(ctx, 0, 0, G.time); ctx.restore();
@@ -5134,6 +5324,11 @@ function drawWorld() {
       // the procedural robber stays as the fallback if it never loads.
       if (!drawThiefSheet(ctx, t)) drawThief(ctx, t.px, t.py, 52, t.face);
     } });
+  }
+  // farm animals (D-042): ambient, non-solid, y-sorted with the rest
+  for (const a of G.animals) {
+    if (!vis(a.px - TILE / 2, a.py - TILE, TILE * 2)) continue;
+    ents.push({ y: a.py, fn: () => drawAnimal(ctx, a) });
   }
   if (G.endgame) {
     for (const b of G.endgame.bushes) {
@@ -5375,6 +5570,7 @@ function drawText(text, x, y, size, color, align, heavy) {
   }
 }
 function objectiveText() {
+  if (G.run) return TEXT.run.objective; // the run's whole goal, one line
   if (!G.arrived) {
     return rescuedCount() < 12 ? fmt(TEXT.world.objectiveJourney, { n: rescuedCount(), t: totalGather() }) : TEXT.world.objectiveBarn;
   }
@@ -5388,16 +5584,21 @@ function objectiveText() {
 }
 function drawHUD() {
   drawPanel(6, 6, 168, 40);
-  ctx.fillStyle = "#4a3a8e"; ctx.beginPath(); ctx.arc(17, 17, 5, 0, 7); ctx.fill();
-  ctx.fillStyle = "#6a55c9"; ctx.beginPath(); ctx.arc(15, 15, 2, 0, 7); ctx.fill();
-  drawText(G.berries + "", 58, 11, 12, "#ffd97a", "right"); // right-aligned: a 5-digit count used to touch "Alvin Lv" (D-007)
+  // D-042: a run has no berry economy and no wagon count — the berry
+  // chip and the wagon line stay hidden; Alvin's level and HP stay,
+  // because the animal still fights (its own moves are D-043).
+  if (!G.run) {
+    ctx.fillStyle = "#4a3a8e"; ctx.beginPath(); ctx.arc(17, 17, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#6a55c9"; ctx.beginPath(); ctx.arc(15, 15, 2, 0, 7); ctx.fill();
+    drawText(G.berries + "", 58, 11, 12, "#ffd97a", "right"); // right-aligned: a 5-digit count used to touch "Alvin Lv" (D-007)
+  }
   drawText("Alvin Lv " + G.lv, 62, 11, 11);
   // hp bar
   ctx.fillStyle = "#3a2a22"; ctx.fillRect(62, 27, 104, 7);
   const frac = clamp(G.hp / alvinMaxHp(), 0, 1);
   ctx.fillStyle = frac > 0.5 ? "#58c850" : (frac > 0.25 ? "#f8b800" : "#f84030");
   ctx.fillRect(62, 27, 104 * frac, 7);
-  drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
+  if (!G.run) drawText("wagon " + rescuedCount() + "/12", 27, 26, 10, "#cdbf9f");
   // objective — its own row under the top bar (D-007): on a phone
   // the chip used to sit on the top row, where it covered the berry
   // count and Alvin's level and ran under the clock, hiding the
@@ -5730,16 +5931,32 @@ function drawTitle() {
 // 52 for everyone made the children as tall as the adults here —
 // Lily and Zoey took up the full portrait height. Falls back to 52
 // while a sheet is still loading.
-function selectPortraitH(key) {
+// D-042: the select screen lists the family leads, plus — once any
+// kind is unlocked — a SURVIVAL RUN tile; the run screen lists the
+// unlocked animals plus a back tile. One list, one grid (4 + 3),
+// the same arrows + confirm on every input. No perks: the unlock
+// itself (playing as the animal) is the reward for now.
+function selectList() {
+  const mode = G.selectMode || "journey";
+  if (mode === "run") {
+    return unlockedKinds().map(k => ({ type: "animal", key: k }))
+      .concat([{ type: "mode", key: "journey" }]);
+  }
+  const list = LEAD_KEYS.map(k => ({ type: "lead", key: k }));
+  if (unlockedKinds().length) list.push({ type: "mode", key: "run" });
+  return list;
+}
+function selectPortraitH(key, list) {
   const im = walkImg(key);
   if (!im) return 52;
   const meta = walkMeta(key, im);
   const at45 = 45 * (meta.b - meta.t) / (meta.r - meta.l);
   let tallest = 0;
-  for (const k of LEAD_KEYS) {
-    const im2 = walkImg(k);
+  for (const e of list) {
+    if (e.type === "mode") continue;
+    const im2 = walkImg(e.key);
     if (!im2) return 52;
-    const m2 = walkMeta(k, im2);
+    const m2 = walkMeta(e.key, im2);
     tallest = Math.max(tallest, 45 * (m2.b - m2.t) / (m2.r - m2.l));
   }
   return tallest > 0 ? at45 * 52 / tallest : 52;
@@ -5755,16 +5972,22 @@ function drawSelect() {
   // the box narrows to the visible safe zone when the stage is zoomed
   const bw = Math.min(420, (v.x1 - v.x0) - 16), bx = 240 - bw / 2;
   drawBox(bx, 14, bw, 292);
-  drawText(TEXT.select.heading, 240, 24, 16, ACCENT, "center");
-  // two rows (4 + 3) so every portrait stays inside the safe zone
-  LEAD_KEYS.forEach((k, i) => {
-    const row = i < 4 ? 0 : 1, colI = row === 0 ? i : i - 4, cols = row === 0 ? 4 : 3;
+  const list = selectList();
+  const n = list.length;
+  drawText((G.selectMode || "journey") === "run" ? TEXT.select.runHeading : TEXT.select.heading, 240, 24, 16, ACCENT, "center");
+  // two rows (4 + 3) so every portrait stays inside the safe zone;
+  // the row width is the row's own count, so a short row centres
+  list.forEach((e, i) => {
+    const row = i < 4 ? 0 : 1, colI = row === 0 ? i : i - 4, cols = row === 0 ? Math.min(4, n) : Math.max(0, n - 4);
     const x = 240 + (colI - (cols - 1) / 2) * 82, y = row === 0 ? 46 : 118;
+    const label = e.type === "lead" ? TEXT.leads[e.key].name
+      : e.type === "animal" ? TEXT.animals[e.key].name
+      : e.key === "run" ? TEXT.select.runTile : TEXT.select.journeyTile;
     // every portrait cell wears a thin seasonal inner rule (Pass 16,
     // the pass-15 SEASON_BOX rule) — the selected lead's 2px red box
     // draws over it. The cell geometry is the D-007 selection box.
     ctx.font = "bold 10px 'Courier New', monospace";
-    const nw = Math.max(54, ctx.measureText(TEXT.leads[k].name).width + 12);
+    const nw = Math.max(54, ctx.measureText(label).width + 12);
     ctx.strokeStyle = boxSeason().rule; ctx.globalAlpha = 0.7; ctx.lineWidth = 1;
     ctx.strokeRect(x - nw / 2, y - 5, nw, 74); ctx.globalAlpha = 1;
     if (i === G.selIdx) {
@@ -5772,30 +5995,57 @@ function drawSelect() {
       // past the sides and the bottom edge struck through it (D-007)
       ctx.strokeStyle = SELTXT; ctx.lineWidth = 2; ctx.strokeRect(x - nw / 2, y - 5, nw, 74);
     }
-    // the portrait IS the in-game character: the walk sheet's
-    // down-facing stand frame (cast PNG only while it loads), at
-    // true relative size and sharing the y+52 baseline
-    const ph = selectPortraitH(k);
-    if (!drawWalkPortrait(ctx, k, x, y + 52 - ph, ph)) {
-      const im = IMG.cast[k];
-      if (im && im.complete && im.naturalWidth > 0) {
-        const pw = ph * im.naturalWidth / im.naturalHeight;
-        ctx.drawImage(im, x - pw / 2, y + 52 - ph, pw, ph);
-      } else {
-        ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
+    if (e.type === "mode") {
+      // a mode tile has no portrait — a big arrow in the cell, the
+      // label below it like every other entry
+      drawText(e.key === "run" ? "→" : "←", x, y + 14, 24, i === G.selIdx ? SELTXT : INK, "center");
+    } else {
+      // the portrait IS the in-game character: the walk sheet's
+      // down-facing stand frame (cast PNG only while it loads), at
+      // true relative size and sharing the y+52 baseline
+      const ph = selectPortraitH(e.key, list);
+      if (!drawWalkPortrait(ctx, e.key, x, y + 52 - ph, ph)) {
+        if (e.type === "lead") {
+          const im = IMG.cast[e.key];
+          if (im && im.complete && im.naturalWidth > 0) {
+            const pw = ph * im.naturalWidth / im.naturalHeight;
+            ctx.drawImage(im, x - pw / 2, y + 52 - ph, pw, ph);
+          } else {
+            ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
+          }
+        } else {
+          // an animal has no cast portrait — a blank cell while its sheet loads
+          ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
+        }
       }
     }
-    drawText(TEXT.leads[k].name, x + 1, y + 56, 10, i === G.selIdx ? SELTXT : INK, "center");
+    drawText(label, x + 1, y + 56, 10, i === G.selIdx ? SELTXT : INK, "center");
   });
-  const lead = TEXT.leads[LEAD_KEYS[G.selIdx]];
-  drawText(lead.name.toUpperCase(), 240, 192, 14, ACCENT, "center");
+  // description block for the selected entry
+  const sel = list[G.selIdx];
+  let title, lines;
+  if (sel.type === "lead") {
+    const lead = TEXT.leads[sel.key];
+    title = lead.name.toUpperCase();
+    lines = [TEXT.select.sigLabel + " " + lead.sigDesc, TEXT.select.perkLabel + " " + lead.perkDesc];
+  } else if (sel.type === "animal") {
+    title = TEXT.animals[sel.key].name.toUpperCase();
+    lines = [TEXT.select.runLabel + " " + TEXT.run.blurb, TEXT.animals[sel.key].runDesc];
+  } else if (sel.key === "run") {
+    title = TEXT.select.runTile;
+    lines = [TEXT.select.runDesc, unlockedKinds().map(k => TEXT.animals[k].name).join(" · ")];
+  } else {
+    title = TEXT.select.heading;
+    lines = [TEXT.select.journeyDesc, ""];
+  }
+  drawText(title, 240, 192, 14, ACCENT, "center");
   ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   // the wrap is derived from the box, not fixed: at 52 chars the
   // lines overhung both box edges on a phone (D-007)
   const selChars = Math.min(52, Math.floor((bw - 24) / 6.6));
-  wrapText(TEXT.select.sigLabel + " " + lead.sigDesc, selChars).forEach((ln, i) => ctx.fillText(ln, 240, 212 + i * 14));
-  wrapText(TEXT.select.perkLabel + " " + lead.perkDesc, selChars).forEach((ln, i) => ctx.fillText(ln, 240, 242 + i * 14));
-  drawText(TEXT.select.hint, 240, 272, 10, DIMTXT, "center");
+  wrapText(lines[0], selChars).forEach((ln, i) => ctx.fillText(ln, 240, 212 + i * 14));
+  if (lines[1]) wrapText(lines[1], selChars).forEach((ln, i) => ctx.fillText(ln, 240, 242 + i * 14));
+  drawText((G.selectMode || "journey") === "run" ? TEXT.select.runHint : TEXT.select.hint, 240, 272, 10, DIMTXT, "center");
   drawText(TEXT.misc.chooseLead, 240, 286, 10, DIMTXT, "center");
 }
 function drawControlsBody(bx, by, bw) { // body of the controls box, at its origin; bw = box width
@@ -6739,6 +6989,7 @@ function endIntro() {
   G.intro = null;
   G.mode = "select";
   G.selIdx = 0;
+  G.selectMode = "journey"; // D-042: the select screen always opens on the family
 }
 function updateIntro(dt) {
   const I = G.intro;
@@ -7534,12 +7785,23 @@ function updateTitle(dt) {
   }
 }
 function updateSelect(dt) {
-  if (Input.left()) G.selIdx = (G.selIdx + LEAD_KEYS.length - 1) % LEAD_KEYS.length;
-  if (Input.right()) G.selIdx = (G.selIdx + 1) % LEAD_KEYS.length;
-  if (Input.down() && G.selIdx < 4) G.selIdx = Math.min(LEAD_KEYS.length - 1, G.selIdx + 4); // two-row grid
+  const list = selectList();
+  const n = list.length;
+  if (G.selIdx >= n) G.selIdx = n - 1;
+  if (Input.left()) G.selIdx = (G.selIdx + n - 1) % n;
+  if (Input.right()) G.selIdx = (G.selIdx + 1) % n;
+  if (Input.down() && G.selIdx < 4 && G.selIdx + 4 < n) G.selIdx = Math.min(n - 1, G.selIdx + 4); // two-row grid
   if (Input.up() && G.selIdx >= 4) G.selIdx -= 4;
-  if (Input.back()) { G.mode = "title"; return; }
-  if (Input.confirm() && G.worldReady) newGame(LEAD_KEYS[G.selIdx]);
+  if (Input.back()) {
+    if ((G.selectMode || "journey") === "run") { G.selectMode = "journey"; G.selIdx = 0; return; }
+    G.mode = "title"; return;
+  }
+  if (Input.confirm() && G.worldReady) {
+    const e = list[G.selIdx];
+    if (e.type === "lead") newGame(e.key);
+    else if (e.type === "animal") startRun(e.key);
+    else { G.selectMode = e.key === "run" ? "run" : "journey"; G.selIdx = 0; }
+  }
 }
 
 // ---------------- main loop ----------------

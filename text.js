@@ -63,6 +63,45 @@ select: {
   hint: "Alvin comes along either way. He insists.",
   sigLabel: "In a trial:",
   perkLabel: "On the road:",
+  runHeading: "SURVIVAL RUN",
+  runHint: "Pick an animal. Reach the barn alive.",
+  runLabel: "Survival Run:",
+  runTile: "SURVIVAL RUN",
+  journeyTile: "JOURNEY",
+  runDesc: "Animals you have greeted, ready for their run. Pick one to start.",
+  journeyDesc: "Back to the family and the road west.",
+},
+
+// ---------- farm animals (D-042) ----------
+// One short line per kind: an animal answers with just its sound.
+// runDesc is flavour only — no perks, no mechanics: the unlock
+// itself (playing as the animal) is the reward for now.
+animals: {
+  cow: { name: "Cow", sound: "Moo.", runDesc: "A big, steady walker, built for the long road west." },
+  chicken: { name: "Chicken", sound: "Cluck.", runDesc: "A small hen, light on her feet, bound for the barn." },
+  sheep: { name: "Sheep", sound: "Baa.", runDesc: "A woolly walker, unhurried, bound for the barn." },
+  duck: { name: "Duck", sound: "Quack!", runDesc: "A waddling walker, steady on the road west." },
+  goose: { name: "Goose", sound: "Honk.", runDesc: "A long-necked walker, watchful, bound for the barn." },
+  moose: { name: "Moose", sound: "Bellow.", runDesc: "A tall, antlered walker, bound for the barn." },
+},
+// The survival run (D-042): play as an unlocked animal, start at
+// the house, reach the barn alive — that is the win, and the animal
+// lives on the farm. No berry economy, no rescues in the run. The
+// animal fights (its own moves are the D-043 build); bramble berries
+// heal it in the run (D-043's healing half). {kind} is the animal's
+// name, lowercased by the caller.
+run: {
+  blurb: "Start at the house. Reach the barn alive — the farm is home.",
+  objective: "Reach the barn alive — the farm is home.",
+  unlocked: "You can now play as a {kind} — Survival Run!",
+  intro: [
+    "You are a {kind}. The house is behind you, and the barn is a long walk west.",
+    "Reach the barn alive, and the farm is yours.",
+  ],
+  win: [
+    "You made it to the barn. The door stands open, and the farm is home.",
+    "You are a {kind} on the farm now. This is where you live.",
+  ],
 },
 
 // ---------- the family ----------
