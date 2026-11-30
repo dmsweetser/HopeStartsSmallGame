@@ -4939,15 +4939,32 @@ function drawBattle() {
   } else {
     ctx.fillStyle = "#7a4a8e"; ctx.fillRect(290 + shakeX, 50, 80, 80);
   }
-  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, 134, 52, 8, 0, 0, 7); ctx.fill();
+  // the foe's shadow sits on the ground — or, when the fight
+  // runs at the river's edge and row 0 is water, on the far
+  // bank just above it, never as a hole in the river
+  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(330, bg.waterRow0 ? 138 : 146, 52, 8, 0, 0, 7); ctx.fill();
   // lead + Alvin — the same walk-sheet frames the overworld plays
   // (drawWalkChar falls back to the cast portrait until a sheet loads)
   ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(128, 265, 66, 7, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = "rgba(30,60,25,0.35)"; ctx.beginPath(); ctx.ellipse(152, 268, 40, 6, 0, 0, 7); ctx.fill(); // Alvin's shadow (Pass 14)
   drawWalkChar(ctx, G.lead, 76, 250, 58, "down", false, 0);
   ctx.save();
   ctx.translate(0, -Math.abs(Math.sin(G.time / 130)) * 1.5);
   drawWalkChar(ctx, "alvin", 152, 263, 68, "down", false, 0);
   ctx.restore();
+  // the hour tint washes over backdrop and fighters alike
+  // (Pass 12, as in the world) — the plates stay above it
+  const dark = darkness();
+  if (dark > 0.02) {
+    const stops = skyTintStops(skySeason(), skyPhase(), dark);
+    const tg = ctx.createLinearGradient(0, 0, 0, 320);
+    tg.addColorStop(0, stops[0]); tg.addColorStop(1, stops[1]);
+    ctx.fillStyle = tg; ctx.fillRect(0, 0, 480, 320);
+  }
+  // soft vignette, so the eye stays on the fighters
+  const vg = ctx.createRadialGradient(240, 150, 120, 240, 160, 340);
+  vg.addColorStop(0, "rgba(8,12,8,0)"); vg.addColorStop(1, "rgba(8,12,8,0.20)");
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, 480, 320);
   // foe info plate (top-left): name, Lv, HP bar
   drawBox(10, 10, 208, 48);
   drawText(B.def.name, 22, 17, 12, B.boss ? SELTXT : INK);
