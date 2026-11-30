@@ -2453,6 +2453,127 @@ function drawRescueBush(g, px, py, t, season) {
   const sx = px + [2, 13, 7, 12][s], sy = py + [3, 2, 0, 5][s];
   g.fillRect(sx, sy, 2, 2);
 }
+// ---------------- novel plants + ambient wildlife (D-046) ----------------
+// A novel plant, drawn in the same 16px box as a wild bush (called
+// at scale 3): smaller and neater than a bramble, with a soft glow
+// ring so it reads as a findable, and fruit/flowers in the kind's
+// own colours — red raspberry canes, dark blackberries, strawberry
+// with white blossoms, yellow forsythia, pink rose, goldenrod
+// spikes, white daisies, dandelion poms, maple and peach saplings,
+// onion shoots, a grapevine with purple clusters.
+function drawNovelPlant(g, n, t, season) {
+  const def = NOVEL_PLANTS[n.kind];
+  const seasonName = season || seasonKey();
+  const sb = SEASON_BUSH[seasonName] || SEASON_BUSH.summer;
+  const pulse = 0.32 + 0.18 * Math.sin(t / 350);
+  g.strokeStyle = "rgba(255,240,170," + pulse.toFixed(3) + ")";
+  g.lineWidth = 1.5;
+  g.beginPath(); g.arc(8, 9, 7.5, 0, 7); g.stroke();
+  if (def.variant === "berry") {
+    g.fillStyle = sb.leafDark; g.beginPath(); g.arc(8, 11, 5, 0, 7); g.fill();
+    g.fillStyle = sb.leaf; g.beginPath(); g.arc(5, 9, 3.5, 0, 7); g.arc(11, 9, 3.5, 0, 7); g.fill();
+    g.fillStyle = sb.leafLight; g.beginPath(); g.arc(8, 7, 2, 0, 7); g.fill();
+    bushBerry(g, 5, 7, def.berry, def.berryHi);
+    bushBerry(g, 10, 6, def.berry, def.berryHi);
+    bushBerry(g, 8, 10, def.berry, def.berryHi);
+    if (def.bloom) { bushBlossom(g, 4, 10, "#f6f0fa", "#e8a0c0"); bushBlossom(g, 12, 9, "#f6f0fa", "#e8a0c0"); }
+  } else if (def.variant === "flower") {
+    g.strokeStyle = sb.leaf; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(5, 15); g.lineTo(5, 7); g.moveTo(11, 15); g.lineTo(11, 8); g.stroke();
+    g.fillStyle = sb.leaf; g.fillRect(3, 11, 3, 2); g.fillRect(10, 12, 3, 2);
+    bushBlossom(g, 5, 5, def.bloom, def.bloomCore);
+    bushBlossom(g, 11, 6, def.bloom, def.bloomCore);
+    bushBlossom(g, 8, 9, def.bloom, def.bloomCore);
+  } else if (def.variant === "tree") {
+    g.fillStyle = "#6f4a26"; g.fillRect(7, 9, 2, 6);
+    g.fillStyle = def.leafDark; g.beginPath(); g.arc(8, 6, 5, 0, 7); g.fill();
+    g.fillStyle = def.leaf; g.beginPath(); g.arc(6, 5, 3, 0, 7); g.arc(10, 5, 3, 0, 7); g.fill();
+  } else if (def.variant === "shoots") {
+    g.strokeStyle = sb.leaf; g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(3, 15); g.quadraticCurveTo(2, 9, 4, 6);
+    g.moveTo(6, 15); g.lineTo(6, 7);
+    g.moveTo(8, 15); g.quadraticCurveTo(8, 8, 10, 5);
+    g.moveTo(11, 15); g.lineTo(11, 8);
+    g.moveTo(13, 15); g.quadraticCurveTo(14, 10, 13, 7);
+    g.stroke();
+  } else { // vine
+    g.strokeStyle = sb.leafDark; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(2, 13); g.quadraticCurveTo(8, 10, 14, 13); g.stroke();
+    g.fillStyle = sb.leaf; g.fillRect(4, 10, 2, 2); g.fillRect(11, 10, 2, 2);
+    bushCluster(g, 5, 8, def.berry, def.berryHi);
+    bushCluster(g, 10, 9, def.berry, def.berryHi);
+  }
+}
+// A small brown bird, ~14px in world units. Perched it stands on
+// the ground with a folded wing; flushed it flies with both wings
+// beating, rising on an arc to its new perch.
+function drawBird(g, b) {
+  let px, py;
+  const flying = b.state === "fly";
+  if (flying) {
+    const u = Math.min(1, b.flyT / 2.5);
+    px = (b.fx + (b.tx - b.fx) * u) * TILE + TILE / 2;
+    py = (b.fy + (b.ty - b.fy) * u + 1) * TILE - Math.sin(Math.PI * u) * 26;
+  } else {
+    px = b.x * TILE + TILE / 2; py = (b.y + 1) * TILE;
+  }
+  if (!flying) { // shadow on the ground while perched
+    g.fillStyle = "rgba(30,60,25,0.3)";
+    g.beginPath(); g.ellipse(px, py - 1, 7, 2, 0, 0, 7); g.fill();
+  }
+  if (flying) {
+    const flap = Math.sin(b.flyT * 40) * 4;
+    g.fillStyle = "#5a4632";
+    g.beginPath(); g.ellipse(px - 4, py - 8 - flap, 5, 2.5, -0.5, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(px + 4, py - 8 + flap, 5, 2.5, 0.5, 0, 7); g.fill();
+  } else {
+    g.fillStyle = "#5a4632"; // folded wing along the body
+    g.beginPath(); g.ellipse(px - 1, py - 6, 4, 2, 0, 0, 7); g.fill();
+  }
+  g.fillStyle = "#4a3826";
+  g.beginPath(); g.ellipse(px, py - 6, 6, 4, 0, 0, 7); g.fill(); // body
+  g.beginPath(); g.arc(px + 5, py - 9, 3, 0, 7); g.fill(); // head
+  g.fillStyle = "#e8a83c"; // beak
+  g.beginPath(); g.moveTo(px + 8, py - 9); g.lineTo(px + 11, py - 8); g.lineTo(px + 8, py - 7); g.closePath(); g.fill();
+  if (!flying) { // tail, pointing back along the ground
+    g.fillStyle = "#4a3826";
+    g.beginPath(); g.moveTo(px - 5, py - 7); g.lineTo(px - 10, py - 4); g.lineTo(px - 5, py - 4); g.closePath(); g.fill();
+  }
+}
+// A butterfly drifting over a meadow: its position wanders on slow
+// sines and its wings open and close — a pure function of G.time.
+function drawButterfly(g, b) {
+  const t = G.time / 1000 + b.seed * 20;
+  const px = b.x * TILE + TILE / 2 + Math.sin(t * 0.7) * 18;
+  const py = (b.y + 1) * TILE - 10 + Math.cos(t * 0.9) * 8;
+  const flap = Math.sin(G.time / 90 + b.seed * 30);
+  const w = 2 + Math.abs(flap) * 2.5;
+  g.fillStyle = b.hue;
+  g.beginPath(); g.ellipse(px - w, py, w, 3, -0.5, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(px + w, py, w, 3, 0.5, 0, 7); g.fill();
+  g.fillStyle = "#282828"; g.fillRect(px - 0.5, py - 3, 1, 6); // body
+}
+// A fish in the water: it jumps on its own ~5s cycle (an arc out of
+// the water, then a spreading ring) — a pure function of G.time.
+function drawFish(g, f) {
+  const cyc = (G.time / 1000 + f.seed * 5) % 5;
+  const px = f.x * TILE + TILE / 2, py = (f.y + 1) * TILE - 6;
+  if (cyc < 1.2) {
+    const u = cyc / 1.2;
+    g.strokeStyle = "rgba(240,248,255," + (0.8 * (1 - u)).toFixed(3) + ")";
+    g.lineWidth = 1.5;
+    g.beginPath(); g.ellipse(px, py, u * 14 + 3, (u * 14 + 3) * 0.35, 0, 0, 7); g.stroke();
+  }
+  if (cyc < 0.8) {
+    const u = cyc / 0.8;
+    const fy = py - Math.sin(Math.PI * u) * 12;
+    const fx = px + (u - 0.5) * 16;
+    g.fillStyle = "#e0ecfa"; // bright silver-blue: a 5px body is lost on blue water
+    g.beginPath(); g.ellipse(fx, fy, 7, 2.5, -0.4, 0, 7); g.fill();
+    g.beginPath(); g.moveTo(fx - 7, fy); g.lineTo(fx - 11, fy - 2.5); g.lineTo(fx - 11, fy + 2.5); g.closePath(); g.fill();
+  }
+}
 // Seasonal market-stand dressing (Pass 7 cosmetics). The game calls
 // the seasons "summer", "fall", "winter", "spring" (seasonKey()).
 // The stand is drawn directly every frame (not atlas-cached), so the
@@ -3202,6 +3323,7 @@ const G = {
   time: 0, titleSel: 0, selIdx: 0, controlsFrom: "title", pauseSel: 0,
   dialogue: null, choice: null, battle: null, battleFx: 0, shop: null,
   paused: false, registerOpen: false, mapOpen: false, bagOpen: false, bagSel: 0, bagMsg: null, intro: null,
+  journalOpen: false, journalSec: 0,
   visited: null, _visCell: -1, _visitedVer: 0,
   hasSave: !!localStorage.getItem(SAVE_KEY),
   toast: null, areaKey: "", areaToastT: 0,
@@ -3217,6 +3339,8 @@ const G = {
   sites: [], forage: [], stands: [], thieves: [], animals: [], props: [], houseTile: null, barnTile: null,
   wanderers: [], worldHouses: [], commercial: [], clearTiles: new Set(),
   wild: [], wildFound: {}, wildOrder: [], fullGatherDone: false,
+  novel: [], novelFound: {}, novelOrder: [], // D-046: findable plants from the novel (one-time finds, like wild)
+  wildlife: null, // D-046: ambient birds / butterflies / fish (never saved — pure time + live bird state)
   faceDir: "down", walkDist: 0, alvinDir: "down", alvinDist: 0, alvinMoving: false,
 };
 function alvinMaxHp() { return Math.round(22 + (G.lv - 1) * 8 / 3); } // L1 = 22 (unchanged); +8/3 per level (was +4)
@@ -3339,6 +3463,31 @@ const THIEF_POSTS = [
 // Nov 30) — 4 of 7, 4 of 6 — so the unlock is a hunt, not a sweep.
 // D-044 doubled the D-042 twenty (same kinds, same rules, same
 // sheets); the new spots came from pick_spots_d044.py.
+// ---------- novel plants (D-046) ----------
+// Twelve more findable plants, every one named in the novel itself:
+// raspberry / blackberry / strawberry / grapevine from Frank's small
+// garden plot; forsythia (Oma's bush, its own chapter), rose and
+// goldenrod from Oma's garden and the new house; daisy and dandelion
+// from the weeding patch; maple and peach from the yard; onion from
+// the perennials Frank and Constance planned. They are extra finds
+// for the journal — the 96-plant completion count does not change.
+// variant: berry (low canes), flower (stems + blooms), tree
+// (sapling), shoots (onion), vine (grapevine).
+const NOVEL_PLANTS = {
+  raspberry: { variant: "berry", berry: "#c94a3a", berryHi: "#e88a6a" },
+  blackberry: { variant: "berry", berry: "#3a2a4a", berryHi: "#6a5a8a" },
+  strawberry: { variant: "berry", berry: "#d83838", berryHi: "#f08a7a", bloom: true },
+  forsythia: { variant: "flower", bloom: "#f2c832", bloomCore: "#c89a1a" },
+  rose: { variant: "flower", bloom: "#d86a8a", bloomCore: "#a83a5a" },
+  goldenrod: { variant: "flower", bloom: "#e8b820", bloomCore: "#b88a10" },
+  daisy: { variant: "flower", bloom: "#f2f2e8", bloomCore: "#f2c832" },
+  dandelion: { variant: "flower", bloom: "#f2d020", bloomCore: "#c8a010" },
+  maple: { variant: "tree", leaf: "#478f3a", leafDark: "#2f6126" },
+  peach: { variant: "tree", leaf: "#e8a8b8", leafDark: "#c87898" },
+  onion: { variant: "shoots" },
+  grapevine: { variant: "vine", berry: "#6a4a9e", berryHi: "#9a7ac8" },
+};
+const NOVEL_KINDS = Object.keys(NOVEL_PLANTS);
 const ANIMAL_TYPES = ["cow", "chicken", "sheep", "duck", "goose", "moose"];
 const ANIMAL_SPOTS = [
   { kind: "duck", x: 679, y: 200 },
@@ -3508,6 +3657,126 @@ function placeWorld() {
     tx: 60 + i * 52, ty: 168 + (i % 3) * 22, wait: i * 40, frame: 0, face: 1, isDog: k === "alvin",
     dir: "down", dist: 0,
   }));
+  placeNovelPlants(); // D-046: findable plants from the novel, along the route
+  placeWildlife(); // D-046: ambient birds, butterflies, fish — never saved
+}
+// ---------------- novel plants + ambient wildlife (D-046) ----------------
+// Novel plants: 3 fixed spots per kind, deterministic (seeded rng),
+// on walkable grass/meadow/wood within 6 of a path tile — along the
+// route, so they are actually found while walking. Clear of sites,
+// stands, thief posts, boss crossings, the barn field, the house,
+// wild/forage nodes, and the animals.
+function placeNovelPlants() {
+  const rng = mulberry32(20261130);
+  G.novel = [];
+  const barn = G.barnTile, st = G.startTile;
+  const inFieldZone = (x, y) => x >= barn.x - 19 && x <= barn.x + 22 && y >= barn.y + 3 && y <= barn.y + 31;
+  const nearPath = (x, y, r) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const t = tileAt(x + dx, y + dy); if (t === "-" || t === "=") return true;
+    }
+    return false;
+  };
+  for (const kind of NOVEL_KINDS) {
+    let placed = 0, guard = 0;
+    while (placed < 3 && guard++ < 4000) {
+      const x = 8 + ((rng() * (G.cols - 16)) | 0), y = 8 + ((rng() * (G.rows - 16)) | 0);
+      if (".MW".indexOf(tileAt(x, y)) < 0) continue;
+      if (structSolidAt(x, y) || inFieldZone(x, y)) continue;
+      if (Math.abs(x - st.x) + Math.abs(y - st.y) < 3) continue;
+      if (!nearPath(x, y, 6)) continue;
+      let ok = true;
+      for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 6) { ok = false; break; }
+      if (ok) for (const s of G.stands) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 6) { ok = false; break; }
+      if (ok) for (const t of G.thieves) if (Math.abs(t.x - x) + Math.abs(t.y - y) < 4) { ok = false; break; }
+      if (ok && Math.abs(x - 245) < 6 && Math.abs(y - 195) < 6) ok = false; // stag crossing
+      if (ok && Math.abs(x - 215) < 6 && Math.abs(y - 252) < 6) ok = false; // barber crossing
+      if (ok) for (const n of G.wild) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 6) { ok = false; break; }
+      if (ok) for (const n of G.forage) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 4) { ok = false; break; }
+      if (ok) for (const n of G.novel) if (Math.abs(n.x - x) + Math.abs(n.y - y) < 6) { ok = false; break; }
+      if (ok) for (const a of G.animals) if (Math.abs(a.x - x) + Math.abs(a.y - y) < 2) { ok = false; break; }
+      if (ok) { G.novel.push({ id: G.novel.length, kind: kind, x: x, y: y }); placed++; }
+    }
+  }
+}
+// Ambient wildlife: birds that flush as you approach, butterflies
+// drifting over meadows, fish jumping in the water near the route.
+// No interaction, no battles, no blocking, no systems — the birds
+// carry the only live state (perch/fly), and it is never saved;
+// butterflies and fish are pure functions of G.time.
+function placeWildlife() {
+  const rng = mulberry32(20261201);
+  const barn = G.barnTile;
+  const inFieldZone = (x, y) => x >= barn.x - 19 && x <= barn.x + 22 && y >= barn.y + 3 && y <= barn.y + 31;
+  const nearPath = (x, y, r) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const t = tileAt(x + dx, y + dy); if (t === "-" || t === "=") return true;
+    }
+    return false;
+  };
+  const clearOf = (x, y, d) => {
+    for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < d) return false;
+    for (const s of G.stands) if (Math.abs(s.x - x) + Math.abs(s.y - y) < d) return false;
+    for (const t of G.thieves) if (Math.abs(t.x - x) + Math.abs(t.y - y) < d) return false;
+    return true;
+  };
+  const birds = [];
+  let guard = 0;
+  while (birds.length < 14 && guard++ < 6000) {
+    const x = 8 + ((rng() * (G.cols - 16)) | 0), y = 8 + ((rng() * (G.rows - 16)) | 0);
+    if (".M".indexOf(tileAt(x, y)) < 0) continue;
+    if (structSolidAt(x, y) || inFieldZone(x, y)) continue;
+    if (!nearPath(x, y, 2)) continue;
+    if (!clearOf(x, y, 4)) continue;
+    if (birds.some(b => Math.abs(b.x - x) + Math.abs(b.y - y) < 12)) continue;
+    birds.push({ x: x, y: y, seed: rng(), state: "perch", flyT: 0, fx: x, fy: y, tx: x, ty: y });
+  }
+  const butterflies = [];
+  guard = 0;
+  const hues = ["#f2ead8", "#f2c832", "#e89a4a"];
+  while (butterflies.length < 16 && guard++ < 6000) {
+    const x = 8 + ((rng() * (G.cols - 16)) | 0), y = 8 + ((rng() * (G.rows - 16)) | 0);
+    if (tileAt(x, y) !== "M") continue;
+    if (!nearPath(x, y, 4)) continue;
+    if (!clearOf(x, y, 3)) continue;
+    if (butterflies.some(b => Math.abs(b.x - x) + Math.abs(b.y - y) < 8)) continue;
+    butterflies.push({ x: x, y: y, seed: rng(), hue: hues[butterflies.length % 3] });
+  }
+  const fish = [];
+  guard = 0;
+  while (fish.length < 10 && guard++ < 6000) {
+    const x = 8 + ((rng() * (G.cols - 16)) | 0), y = 8 + ((rng() * (G.rows - 16)) | 0);
+    if (tileAt(x, y) !== "~") continue;
+    if (!nearPath(x, y, 6)) continue;
+    if (fish.some(f => Math.abs(f.x - x) + Math.abs(f.y - y) < 4)) continue;
+    fish.push({ x: x, y: y, seed: rng() });
+  }
+  G.wildlife = { birds: birds, butterflies: butterflies, fish: fish };
+}
+// A bird flushes when the player comes within 2 tiles: it flies off
+// to a new perch a few tiles away from the player and settles there.
+// The flight is 2.5s; the landing spot must be walkable grass or the
+// bird simply lands back where it started.
+function updateWildlife(dt) {
+  const w = G.wildlife;
+  if (!w) return;
+  const pt = playerTile();
+  for (const b of w.birds) {
+    if (b.state === "perch") {
+      if (Math.hypot(pt.x - b.x, pt.y - b.y) <= 2) {
+        b.state = "fly"; b.flyT = 0; b.fx = b.x; b.fy = b.y;
+        const dx = b.x - pt.x, dy = b.y - pt.y;
+        const ax = Math.abs(dx) > Math.abs(dy) ? Math.sign(dx || 1) : 0;
+        const ay = ax === 0 ? Math.sign(dy || 1) : 0;
+        let tx = b.x + ax * 4, ty = b.y + ay * 4;
+        if (".MW".indexOf(tileAt(tx, ty)) < 0 || structSolidAt(tx, ty)) { tx = b.x; ty = b.y; }
+        b.tx = tx; b.ty = ty;
+      }
+    } else {
+      b.flyT += dt;
+      if (b.flyT >= 2.5) { b.x = b.tx; b.y = b.ty; b.state = "perch"; }
+    }
+  }
 }
 // Houses at the characters' scale: a 3x2 block of residential (or
 // meadow) tiles, dry-footed, with a road or path just south of it.
@@ -3843,6 +4112,10 @@ function computeClearings() {
   for (const n of G.wild) {
     if (!reachedAt(n.x, n.y)) carveTo(n.x, n.y);
   }
+  // novel plants (D-046): you step onto the tile itself, like wild plants
+  for (const n of G.novel) {
+    if (!reachedAt(n.x, n.y)) carveTo(n.x, n.y);
+  }
   // stands: any tile in the interact box (x-1..x+2, y-1..y+1)
   for (const s of G.stands) {
     let ok = false;
@@ -3890,6 +4163,7 @@ function saveGame(silent) {
     arrived: G.arrived, day: G.day, clockMin: G.clockMin, playtime: G.playtime,
     restX: G.restX, restY: G.restY, forageDay: G.forageDay,
     wild: G.wildOrder, fullGather: G.fullGatherDone ? 1 : 0,
+    novel: G.novelOrder, // D-046: found novel-plant node ids; kinds derive from them
     visited: visitedToB64(),
     standsVisited: G.stands.map(s => s.visited),
     endgame: G.endgame ? {
@@ -3927,6 +4201,11 @@ function loadGame() {
   G.wildFound = {};
   for (const id of G.wildOrder) G.wildFound[id] = true;
   G.fullGatherDone = !!d.fullGather;
+  // D-046: novel-plant finds ride in the save as node ids; old saves
+  // carry none and migrate with nothing found.
+  G.novelOrder = d.novel || [];
+  G.novelFound = {};
+  for (const id of G.novelOrder) G.novelFound[id] = true;
   // Explored-fog cells for the valley map. Old saves carry none:
   // migrate by lighting the ground around home and around wherever
   // the player was standing when the save was made.
@@ -3992,6 +4271,7 @@ function newGame(lead) {
   G.arrived = false; G.day = 1; G.clockMin = 8 * 60; G.playtime = 0;
   G.endgame = null; G.forageDay = {};
   G.wildFound = {}; G.wildOrder = []; G.fullGatherDone = false;
+  G.novelFound = {}; G.novelOrder = []; // D-046: a new journey finds the book's plants fresh
   G.faceDir = "down"; G.walkDist = 0; G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
@@ -4370,6 +4650,24 @@ function collectWild(n) {
     toast(fmt(TEXT.wild.collected, { n: total }), 2800);
   }
 }
+// Novel plants (D-046): one-time finds, like wild plants, but they
+// count for the journal, not the 96. The first find of a kind shows
+// its journal note as a single dialogue line; later finds of the
+// same kind are just a toast.
+function novelKindsFound() {
+  const kinds = {};
+  for (const id of G.novelOrder) { const n = G.novel[id]; if (n) kinds[n.kind] = true; }
+  return kinds;
+}
+function collectNovel(n) {
+  G.novelFound[n.id] = true;
+  G.novelOrder.push(n.id);
+  saveGame(true);
+  const def = TEXT.journal.novel[n.kind];
+  const first = G.novelOrder.filter(id => G.novel[id] && G.novel[id].kind === n.kind).length === 1;
+  if (first) startDialogue([def.note], null);
+  else toast(fmt(TEXT.journal.novelAgain, { name: def.name }));
+}
 
 // ---------------- interactions ----------------
 function playerTile() { return { x: Math.floor(G.px / TILE), y: Math.floor(G.py / TILE) }; }
@@ -4626,6 +4924,11 @@ function updatePlay(dt) {
   if (!G.run) for (const n of G.wild) {
     if (!G.wildFound[n.id] && n.x === pt.x && n.y === pt.y) { collectWild(n); break; }
   }
+  // novel plants from the book (D-046): step onto one to find it — not in a run
+  if (!G.run) for (const n of G.novel) {
+    if (!G.novelFound[n.id] && n.x === pt.x && n.y === pt.y) { collectNovel(n); break; }
+  }
+  updateWildlife(dt); // ambient birds flush as you approach; butterflies and fish are pure time
   // random encounters
   if (G.moving && !G.arrived && G.encCooldown <= 0) {
     const terr = tileAt(pt.x, pt.y);
@@ -4815,6 +5118,7 @@ function startRun(kind) {
   G.arrived = false; G.day = 1; G.clockMin = 8 * 60; G.playtime = 0;
   G.endgame = null; G.forageDay = {};
   G.wildFound = {}; G.wildOrder = []; G.fullGatherDone = false;
+  G.novelFound = {}; G.novelOrder = []; // D-046: a run is a fresh journey state, like the wild gather
   G.faceDir = "down"; G.walkDist = 0; G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
   for (const s of G.sites) s.done = false;
   for (const s of G.stands) s.visited = false;
@@ -5319,6 +5623,12 @@ function drawWorld() {
     if (!vis(n.x * TILE, n.y * TILE, TILE * 2)) continue;
     ctx.save(); ctx.translate(n.x * TILE, n.y * TILE); ctx.scale(3, 3); drawWildBush(ctx, 0, 0, G.time); ctx.restore();
   }
+  // novel plants from the book (D-046): one-time finds, like wild bushes
+  for (const n of G.novel) {
+    if (G.novelFound[n.id]) continue;
+    if (!vis(n.x * TILE, n.y * TILE, TILE * 2)) continue;
+    ctx.save(); ctx.translate(n.x * TILE, n.y * TILE); ctx.scale(3, 3); drawNovelPlant(ctx, n, G.time); ctx.restore();
+  }
   // entities sorted by bottom edge, all in world units
   const ents = [];
   for (const p of G.props) {
@@ -5368,6 +5678,32 @@ function drawWorld() {
   for (const a of G.animals) {
     if (!vis(a.px - TILE / 2, a.py - TILE, TILE * 2)) continue;
     ents.push({ y: a.py, fn: () => drawAnimal(ctx, a) });
+  }
+  // ambient wildlife (D-046): never solid, never interactive — birds
+  // flush as you approach, butterflies drift, fish jump
+  if (G.wildlife) {
+    for (const b of G.wildlife.birds) {
+      let bx = b.x * TILE + TILE / 2, by = (b.y + 1) * TILE;
+      if (b.state === "fly") {
+        const u = Math.min(1, b.flyT / 2.5);
+        bx = (b.fx + (b.tx - b.fx) * u) * TILE + TILE / 2;
+        by = (b.fy + (b.ty - b.fy) * u + 1) * TILE - Math.sin(Math.PI * u) * 26;
+      }
+      if (!vis(bx - TILE, by - TILE, TILE * 2)) continue;
+      ents.push({ y: by, fn: () => drawBird(ctx, b) });
+    }
+    for (const b of G.wildlife.butterflies) {
+      const t = G.time / 1000 + b.seed * 20;
+      const bx = b.x * TILE + TILE / 2 + Math.sin(t * 0.7) * 18;
+      const by = (b.y + 1) * TILE - 10 + Math.cos(t * 0.9) * 8;
+      if (!vis(bx - TILE, by - TILE, TILE * 2)) continue;
+      ents.push({ y: by, fn: () => drawButterfly(ctx, b) });
+    }
+    for (const f of G.wildlife.fish) {
+      const bx = f.x * TILE + TILE / 2, by = (f.y + 1) * TILE - 6;
+      if (!vis(bx - TILE, by - TILE, TILE * 2)) continue;
+      ents.push({ y: by, fn: () => drawFish(ctx, f) });
+    }
   }
   if (G.endgame) {
     for (const b of G.endgame.bushes) {
@@ -7670,10 +8006,10 @@ function drawIntro() {
 // ---------------- overlays: pause / register / controls ----------------
 function drawPause() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const [bx, by, bw, bh] = clampBox((VW - 180) / 2, (VH - 210) / 2, 180, 210);
+  const [bx, by, bw, bh] = clampBox((VW - 180) / 2, (VH - 236) / 2, 180, 236);
   drawBox(bx, by, bw, bh);
   drawText(TEXT.pause.heading, VW / 2, by + 10, 14, ACCENT, "center");
-  const opts = [TEXT.pause.resume, TEXT.pause.bag, TEXT.pause.map, TEXT.pause.register, TEXT.pause.controls, TEXT.pause.saveQuit];
+  const opts = [TEXT.pause.resume, TEXT.pause.bag, TEXT.pause.map, TEXT.pause.register, TEXT.pause.journal, TEXT.pause.controls, TEXT.pause.saveQuit];
   opts.forEach((o, i) => {
     const y = by + 40 + i * 26;
     if (i === G.pauseSel) drawText(">", bx + 18, y, 12, SELTXT);
@@ -7776,6 +8112,55 @@ function drawRegister() {
   if (totalGather() >= 96) drawText(TEXT.register.full, VW / 2, by + 246, 10, registerSeason().rescued, "center");
   drawText(TEXT.register.hint, VW / 2, by + 260, 10, DIMTXT, "center");
 }
+// ---------------- the field journal (D-046) ----------------
+// One screen, four sections, left/right to switch. Every entry is
+// one line — name, then its note once found ("not yet found" until
+// then; the note is the reward for finding it). Rows are capped at
+// 51 chars at 10px so they fit the box at phone width. Everything
+// derives from live state: rescues for the Twelve, greetings for
+// animals, visits for places, the novel finds for the book's plants.
+function journalRows(sec) {
+  if (sec === 0) {
+    const rows = TEXT.plants.map(p => ({ name: p.name, note: TEXT.journal.plants[p.name], found: !!G.rescues[p.name] }));
+    rows.push({ name: "Wild Blueberries", note: fmt(TEXT.journal.wildLine, { n: wildFoundCount() }), found: true });
+    return rows;
+  }
+  if (sec === 1) {
+    const greetedKinds = {};
+    for (const a of G.animals) if (G.greeted[a.id]) greetedKinds[a.kind] = true;
+    return ANIMAL_TYPES.map(k => ({ name: TEXT.animals[k].name, note: TEXT.journal.animals[k], found: !!greetedKinds[k] }));
+  }
+  if (sec === 2) {
+    const rows = [{ name: "Home", note: TEXT.journal.places.house, found: true }];
+    for (const s of G.stands) rows.push({ name: s.name, note: TEXT.journal.places.stand, found: !!s.visited });
+    rows.push({ name: "The Barn", note: TEXT.journal.places.barn, found: !!G.arrived });
+    rows.push({ name: TEXT.journal.placeNames.stag, note: TEXT.journal.places.stag, found: !!G.bosses.stag });
+    rows.push({ name: TEXT.journal.placeNames.barber, note: TEXT.journal.places.barber, found: !!G.bosses.barber });
+    return rows;
+  }
+  const kinds = novelKindsFound();
+  return NOVEL_KINDS.map(k => ({ name: TEXT.journal.novel[k].name, note: TEXT.journal.novel[k].note, found: !!kinds[k] }));
+}
+function drawJournal() {
+  ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
+  const [bx, by, bw, bh] = clampBox((VW - 376) / 2, (VH - 250) / 2, 376, 250);
+  drawBox(bx, by, bw, bh);
+  drawText(TEXT.journal.heading, VW / 2, by + 10, 14, ACCENT, "center");
+  const secs = TEXT.journal.sections;
+  const tabW = (bw - 36) / secs.length;
+  secs.forEach((s, i) => {
+    const x = bx + 18 + i * tabW;
+    drawText(s, x + tabW / 2, by + 32, 10, i === G.journalSec ? SELTXT : DIMTXT, "center");
+    if (i === G.journalSec) { ctx.fillStyle = boxSeason().rule; ctx.fillRect(x + 4, by + 44, tabW - 8, 2); }
+  });
+  ctx.fillStyle = boxSeason().rule; ctx.fillRect(bx + 18, by + 48, bw - 36, 2);
+  const rows = journalRows(G.journalSec);
+  rows.forEach((r, i) => {
+    const y = by + 58 + i * 13;
+    drawText(r.name + " — " + (r.found ? r.note : TEXT.journal.notYet), bx + 18, y, 10, r.found ? INK : DIMTXT);
+  });
+  drawText(TEXT.journal.hint, VW / 2, by + bh - 16, 10, DIMTXT, "center");
+}
 function drawControlsOverlay() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
   const [bx, by, bw, bh] = clampBox((VW - 360) / 2, (VH - 272) / 2, 360, 272);
@@ -7865,6 +8250,11 @@ function update(dt) {
       handleControlsInput(() => { G.controlsOpen = false; G.paused = true; });
     } else if (G.registerOpen) {
       if (Input.back() || Input.registerKey()) G.registerOpen = false;
+    } else if (G.journalOpen) {
+      const secs = TEXT.journal.sections.length;
+      if (Input.left()) G.journalSec = (G.journalSec + secs - 1) % secs;
+      if (Input.right()) G.journalSec = (G.journalSec + 1) % secs;
+      if (Input.back() || Input.pauseKey()) { G.journalOpen = false; G.paused = true; G.pauseSel = 4; }
     } else if (G.mapOpen) {
       if (Input.back() || Input.pauseKey()) { G.mapOpen = false; G.paused = true; }
     } else if (G.bagOpen) {
@@ -7875,7 +8265,7 @@ function update(dt) {
       if (Input.confirm() && rows.length) useBagItem(rows[G.bagSel]);
       if (Input.back() || Input.pauseKey()) { G.bagOpen = false; G.paused = true; G.pauseSel = 1; }
     } else if (G.paused) {
-      const opts = 6;
+      const opts = 7;
       if (Input.up()) G.pauseSel = (G.pauseSel + opts - 1) % opts;
       if (Input.down()) G.pauseSel = (G.pauseSel + 1) % opts;
       if (Input.confirm()) {
@@ -7883,8 +8273,9 @@ function update(dt) {
         else if (G.pauseSel === 1) { G.paused = false; G.bagOpen = true; G.bagSel = 0; G.bagMsg = null; }
         else if (G.pauseSel === 2) { G.paused = false; G.mapOpen = true; }
         else if (G.pauseSel === 3) { G.paused = false; G.registerOpen = true; }
-        else if (G.pauseSel === 4) { G.paused = false; G.controlsOpen = true; G.ctrlSel = 0; }
-        else if (G.pauseSel === 5) { saveGame(true); G.paused = false; G.mode = "title"; }
+        else if (G.pauseSel === 4) { G.paused = false; G.journalOpen = true; G.journalSec = 0; }
+        else if (G.pauseSel === 5) { G.paused = false; G.controlsOpen = true; G.ctrlSel = 0; }
+        else if (G.pauseSel === 6) { saveGame(true); G.paused = false; G.mode = "title"; }
       }
       if (Input.pauseKey()) G.paused = false;
     } else {
@@ -7964,6 +8355,7 @@ function draw() {
       if (G.paused) drawPause();
       if (G.bagOpen) drawBag();
       if (G.registerOpen) drawRegister();
+      if (G.journalOpen) drawJournal();
       if (G.mapOpen) drawMap();
       if (G.controlsOpen) drawControlsOverlay();
       if (G.battle) drawBattleFlash();

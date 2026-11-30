@@ -86,7 +86,7 @@ async function greetAt(page, ax, ay) {
     // C, continued: run entry still works (goose run)
     await tap(page, 'Escape', 200);
     await sleep(200);
-    for (let i = 0; i < 5; i++) await tap(page, 'ArrowDown', 120); // Save & Quit
+    for (let i = 0; i < 6; i++) await tap(page, 'ArrowDown', 120); // Save & Quit (7-option menu since D-046 journal)
     await tap(page, 'z', 300);
     await sleep(300);
     for (let i = 0; i < 6 && (await st(page)).titleSel !== 0; i++) await tap(page, 'ArrowUp', 120);

@@ -30,9 +30,73 @@ pause: {
   bag: "Bag",
   map: "Map",
   register: "The Register",
+  journal: "Field Journal",
   controls: "Controls",
   saveQuit: "Save & Quit",
   saved: "Saved.",
+},
+// ---------- the field journal (D-046) ----------
+// Fills in as the player finds things. One line per entry, in the
+// novel's voice; an entry not yet found shows "not yet found" and
+// no note — the note is the reward for finding it. The Twelve and
+// the wild count come from the rescue/gather state; animals from
+// greetings; places from visits; the novel plants from their own
+// finds. All of it derives from the save — no new field except the
+// novel-plant finds themselves.
+journal: {
+  heading: "FIELD JOURNAL",
+  sections: ["The Twelve", "Animals", "Places", "From the Novel"],
+  hint: "Left / Right: section · X: back",
+  notYet: "not yet found",
+  wildLine: "{n}/84 gathered",
+  plants: {
+    HOPE: "First of the twelve, from a windowsill.",
+    LAMPLIGHT: "Her leaves were chewed, but the buds held.",
+    VESPER: "She likes the day's last light best.",
+    GIDEON: "Old variety, stubborn as his namesake.",
+    RUTH: "She followed the harvest home.",
+    ESTHER: "Saved for such a time as this.",
+    NAOMI: "A bitter road, turned sweet.",
+    SELAH: "She survived the winter. She can walk.",
+    AMOS: "Plain, burdened, not a bit fancy.",
+    EDEN: "Her fruit, spoken for — every last one.",
+    PSALM: "Kept by a goose with opinions.",
+    BERRYHILL: "Named for home, before she saw it.",
+  },
+  animals: {
+    cow: "Big, steady, built for the long road west.",
+    chicken: "A small hen, light on her feet.",
+    sheep: "Woolly, unhurried, bound for the barn.",
+    duck: "A waddling walker, steady on the road.",
+    goose: "Long-necked, watchful, bound for the barn.",
+    moose: "Tall, antlered, bound for the barn.",
+  },
+  places: {
+    house: "Home. The porch, the wagon, the road.",
+    stand: "Berries for goods, fair's fair.",
+    barn: "Red and patient, at the valley's end.",
+    stag: "The old king keeps the toll.",
+    barber: "All hedges get a haircut.",
+  },
+  placeNames: {
+    stag: "The Stag's Crossing",
+    barber: "The Barber's Lane",
+  },
+  novel: {
+    raspberry: { name: "Raspberry", note: "Thriving, from Frank's small plot." },
+    blackberry: { name: "Blackberry", note: "Thorn-less, by the field's corner." },
+    strawberry: { name: "Strawberry", note: "Zoey's plants, declared hers." },
+    forsythia: { name: "Forsythia", note: "Oma's bush, yellow as early spring." },
+    rose: { name: "Rose", note: "Oma's rose — Constance pruned it once." },
+    goldenrod: { name: "Goldenrod", note: "Gold among the irises at the new house." },
+    daisy: { name: "Daisy", note: "Scraggly daisies, spread through the patch." },
+    dandelion: { name: "Dandelion", note: "Deep-rooted — a weed, but a sunny one." },
+    maple: { name: "Maple", note: "A beautiful maple, ringed with toys." },
+    peach: { name: "Peach", note: "A peach tree, rescued from its own fruit." },
+    onion: { name: "Onion", note: "A patch of onions, made to spread." },
+    grapevine: { name: "Grapevine", note: "A small vine — grapes were ruled out." },
+  },
+  novelAgain: "Another {name} — noted in the journal.",
 },
 // ---------- the bag (used outside battle, from the pause menu) ----------
 bag: {

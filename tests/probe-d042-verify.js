@@ -192,7 +192,7 @@ async function greetAt(page, ax, ay) {
     await sleep(200);
     s = await st(page);
     check('C: paused', s.paused === true);
-    for (let i = 0; i < 5; i++) await tap(page, 'ArrowDown', 120); // Save & Quit
+    for (let i = 0; i < 6; i++) await tap(page, 'ArrowDown', 120); // Save & Quit (7-option menu since D-046 journal)
     await tap(page, 'z', 300);
     await sleep(300);
     s = await st(page);
