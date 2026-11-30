@@ -4068,6 +4068,12 @@ function drawWorld() {
 function drawPanel(x, y, w, h) {
   ctx.fillStyle = "rgba(16,26,12,0.82)"; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = "#cdbf9f"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  // the same seasonal inner rule the white boxes wear (Pass 15),
+  // kept quiet on the dark green — the chips belong to the same family
+  ctx.save(); ctx.globalAlpha = 0.7;
+  ctx.strokeStyle = boxSeason().rule; ctx.lineWidth = 1;
+  ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+  ctx.restore();
 }
 // Clamp a screen-space box so it can never leave the visible area:
 // the size caps at VW-12 / VH-12 and the origin keeps a 6px margin
@@ -4091,12 +4097,67 @@ function rrPath(x, y, w, h, r) {
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
-function drawBox(x, y, w, h) {
+// Pass 15 — the UI boxes dress for the season: a thin coloured
+// inner rule, a paper tint (warmer in fall/winter, cooler in
+// spring/summer), and a small mark beside the ▼ prompt. Summer
+// keeps the old paper (#f8f8f0) exactly. The rule sits between the
+// grey border (+4.5) and the text column (text starts at +12, the
+// battle plates at +7), so it can never touch a glyph; the mark
+// sits in the gap the D-007 ▼ reserve leaves between the text tail
+// and the arrow itself.
+const SEASON_BOX = {
+  summer: { paper: "#f8f8f0", rule: "#3d7a35", mark: "berry", markColor: "#4a3f9e" },
+  fall:   { paper: "#f7efdc", rule: "#c98a2a", mark: "leaf",  markColor: "#c98a2a" },
+  winter: { paper: "#f6f0e4", rule: "#4a7a9e", mark: "flake", markColor: "#7aa8c8" },
+  spring: { paper: "#f4f8ef", rule: "#d97a9e", mark: "petal", markColor: "#e89ab0" },
+};
+function boxSeason() { return SEASON_BOX[seasonKey()] || SEASON_BOX.summer; }
+function drawBox(x, y, w, h, sprig) {
+  const bs = boxSeason();
   rrPath(x + 1, y + 1, w - 2, h - 2, 7);
-  ctx.fillStyle = "#f8f8f0"; ctx.fill();
+  ctx.fillStyle = bs.paper; ctx.fill();
   ctx.strokeStyle = "#282828"; ctx.lineWidth = 2; ctx.stroke();
   rrPath(x + 4.5, y + 4.5, w - 9, h - 9, 4);
   ctx.strokeStyle = "#a8a8a0"; ctx.lineWidth = 1; ctx.stroke();
+  // the seasonal inner rule — inside the grey border, outside the
+  // text column, so it frames the words without ever touching them
+  rrPath(x + 6.5, y + 6.5, w - 13, h - 13, 3);
+  ctx.strokeStyle = bs.rule; ctx.lineWidth = 1; ctx.stroke();
+  if (sprig) drawBoxSprig(x, y, w, h);
+}
+// A tiny blueberry sprig in a dialogue box's bottom-left corner,
+// inside the rule frame and below the last text line (the text
+// column starts at +12 and the third line ends a line above it),
+// so it ornaments the box without ever covering a word.
+function drawBoxSprig(bx, by, w, h) {
+  drawBerryCluster(ctx, bx + 11, by + h - 11, 0.35);
+}
+// The seasonal mark beside the ▼ prompt, drawn at the prompt's own
+// spot: (x, y) is where the ▼ is drawn, the mark sits just left of
+// it, in the gap the D-007 reserve leaves. It blinks with the ▼.
+function drawMoreMark(x, y) {
+  const bs = boxSeason();
+  const cx = x - 6, cy = y + 5;
+  if (bs.mark === "leaf") {
+    ctx.fillStyle = bs.markColor;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 3, 2, -0.6, 0, 7); ctx.fill();
+    ctx.fillRect(cx + 2, cy + 1, 2, 1); // stem
+  } else if (bs.mark === "flake") {
+    ctx.strokeStyle = bs.markColor; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, cy); ctx.lineTo(cx + 3, cy);
+    ctx.moveTo(cx, cy - 3); ctx.lineTo(cx, cy + 3);
+    ctx.moveTo(cx - 2, cy - 2); ctx.lineTo(cx + 2, cy + 2);
+    ctx.moveTo(cx - 2, cy + 2); ctx.lineTo(cx + 2, cy - 2);
+    ctx.stroke();
+  } else if (bs.mark === "petal") {
+    ctx.fillStyle = bs.markColor;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 2.5, 1.8, 0.5, 0, 7); ctx.fill();
+  } else { // berry
+    ctx.fillStyle = "#4a3f9e"; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#a99be0"; ctx.beginPath(); ctx.arc(cx - 0.8, cy - 0.8, 0.8, 0, 7); ctx.fill();
+    ctx.fillStyle = "#d8d4f0"; ctx.fillRect(cx - 0.5, cy - 3.5, 1, 1); // crown
+  }
 }
 function drawHpBar(x, y, w, frac) {
   frac = clamp(frac, 0, 1);
@@ -4215,7 +4276,7 @@ function drawDialogue() {
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
   if (d.chars >= pages[d.page].length) { // blinking down-arrow: more waits
-    if (((G.time / 400) | 0) % 2 === 0) drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT);
+    if (((G.time / 400) | 0) % 2 === 0) { drawMoreMark(bx + w - 22, by + h - 18); drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT); }
   }
 }
 function drawChoice() {
@@ -4979,14 +5040,14 @@ function drawBattle() {
   drawHpBar(294, 210, 164, G.hp / alvinMaxHp());
   drawText(Math.max(0, G.hp) + " / " + alvinMaxHp(), 458, 225, 10, DIMTXT, "right");
   // message / command box
-  drawBox(10, 246, 460, 66);
+  drawBox(10, 246, 460, 66, true); // dialogue box: sprig in the corner (Pass 15)
   ctx.font = "bold 12px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   if (B.phase === "msg") {
     const cur = B.msgQueue[0] || "";
     const shown = cur.substring(0, Math.min(cur.length, (B.chars || 0) | 0));
     wrapText(shown, 54).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, 22, 256 + i * 16));
     if ((B.chars || 0) >= cur.length && cur.length > 0) {
-      if (((G.time / 400) | 0) % 2 === 0) drawText("▼", 448, 294, 11, SELTXT);
+      if (((G.time / 400) | 0) % 2 === 0) { drawMoreMark(448, 294); drawText("▼", 448, 294, 11, SELTXT); }
     }
   } else if (B.phase === "menu") {
     ctx.fillText(TEXT.battle.alvinTurn, 22, 256);
@@ -5800,7 +5861,7 @@ function drawIntroDialogue() {
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = INK;
   wrapped.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, bx + 12, by + 10 + i * 16));
   if (I.chars >= pages[I.page].length && ((G.time / 400) | 0) % 2 === 0) {
-    drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT);
+    drawMoreMark(bx + w - 22, by + h - 18); drawText("▼", bx + w - 22, by + h - 18, 11, SELTXT);
   }
 }
 function drawIntro() {

@@ -989,3 +989,80 @@ touched. The untracked `tests/probe-*.js` / `tests/t0*.log` /
 `tests/e2e-runner.log` files in the tree are the playtest
 agent's, not this pass's — the parent selectively commits only
 the battle hunks for Pass 14.
+
+## Pass 15 — Dialogue and UI boxes — Nov 29, 2026
+
+**What changed** (`game.js`, UI-box paint only — a DRAW-TIME
+pass; no text colour, font size, box size, box position, wrap
+width, or gameplay value changed, no PNG touched, and every D-007
+geometry fix still measures exactly as it did):
+
+- `SEASON_BOX` table + `boxSeason()` (before `drawBox`, same
+  convention as the other season tables): per-season paper tint
+  and inner-rule colour — summer keeps the old paper `#f8f8f0`
+  exactly with a green rule `#3d7a35`; fall warm cream `#f7efdc`
+  with a gold rule `#c98a2a`; winter warm pale `#f6f0e4` with a
+  blue rule `#4a7a9e`; spring cool pale `#f4f8ef` with a pink rule
+  `#d97a9e`. The journey is summer, so the new dressing shows in
+  the endgame, on a loaded save's title screen, and in renders.
+- `drawBox` now fills with the seasonal paper and strokes a thin
+  1px inner rule at inset 6.5px, between the grey border (+4.5)
+  and the text column (text starts at +12, the battle plates at
+  +7) — it frames the words without ever touching them. Every
+  box gets it: dialogue, choice, select, controls, shop, pause,
+  register, and both battle plates + the message box.
+- `drawBoxSprig` + optional 5th `drawBox` arg: a tiny blueberry
+  sprig (the title band's own `drawBerryCluster`, s=0.35) in the
+  bottom-left corner of the three dialogue boxes only — play
+  dialogue, intro dialogue, battle message box — inside the rule
+  frame and below the last text line, so it ornaments the box
+  without ever covering a word.
+- `drawMoreMark`: the seasonal mark beside the ▼ prompt, drawn in
+  the same blink as the arrow, in the gap the D-007 reserve
+  leaves between the text tail and the arrow — a berry in summer,
+  a gold leaf in fall, a pale-blue snowflake in winter, a pink
+  petal in spring. Same spot and size at all three ▼ sites (play
+  dialogue, intro dialogue, battle message).
+- `drawPanel` (HUD-only: berry panel, objective chip, clock,
+  toast panels) strokes the same seasonal rule at inset 2.5px,
+  at 0.7 alpha so it stays quiet on the dark green — the chips
+  belong to the same family as the white boxes.
+
+**Verification:** `node --check` passes. Rendered the REAL UI
+in the real game via the playtest rig's `__HSS` hook (server
+`:8907`, killed when done) — `/tmp/ui-*.png` (80 shots:
+dialogue, choice, shop with the 13-row Berryhill stock, pause,
+register, controls overlay, battle message + menu, HUD with the
+89-char toast, intro dialogue — in all four seasons at 360x780
+and 1280x800; harness `/tmp/shot_ui.js`). I viewed all of them
+plus pixel-zoomed crops of the tight spots: the four seasons
+are clearly distinct on every surface (fall warm gold, winter
+pale blue, spring pink, summer green); the 89-char toast still
+wraps to two lines in the taller panel; the 13-row shop still
+holds every row and its description inside the box; the
+register's variety/status columns stay separated; the ▼ stays
+clear of the line tails with the seasonal mark in the reserve
+gap; the Alvin plate's "22 / 22" sits clear above the rule
+(zoomed crop — no strike-through); the sprig reads as three
+berries with leaves in the dialogue box's bottom-left corner.
+Zero page errors and zero failed requests in both runs (the
+sandbox GoatCounter noise did not even appear this time).
+
+**Pre-existing finding (NOT a regression — verified against
+HEAD):** the in-play controls overlay at 360px still clips the
+"Gamepad" and "Touch" lines at the box's right edge ("D-pad or
+stick, A / B, St…"). I rendered the same overlay from HEAD's
+game.js (`/tmp/ui-HEAD-controls.png`) — it clips identically.
+`drawControlsBody`'s 0.6em-per-char measure underestimates the
+real advance at 11px, so the step-down never triggers far
+enough. Paint-only scope for this pass left it untouched; it
+wants a geometry fix in a later pass.
+
+**Files touched:** `game.js` only (SEASON_BOX + boxSeason +
+drawBoxSprig + drawMoreMark, the `drawBox` body, the
+`drawPanel` rule, the sprig flag + mark at the three dialogue
+boxes). Render harnesses live in `/tmp` (not committed).
+Nothing else touched. The untracked `tests/probe-*.js` /
+`tests/t0*.log` / `tests/e2e-runner.log` files in the tree are
+the playtest agent's, not this pass's — the parent selectively
+commits only the Pass 15 hunks.
