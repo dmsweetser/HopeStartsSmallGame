@@ -560,8 +560,9 @@ function drawCastChar(g, key, cx, feetY, widthPx, opts) {
 }
 
 // ---------------- walk-cycle sheets ----------------
-// assets/sprites/walk/<key>.png: a uniform 3x4 grid. Rows:
-// 0=down, 1=left, 2=right, 3=up. Cols: 0=stand, 1=step A, 2=step B.
+// assets/sprites/walk/<key>.png: a uniform 5x4 grid. Rows:
+// 0=down, 1=left, 2=right, 3=up. Cols: 0=stand, 1=step A,
+// 2=passing, 3=step B, 4=passing (other side).
 // Frames do the walking — no bob, tilt, or squash on top of them.
 // Characters without a sheet fall back to their static cast portrait
 // (a plain glide) until a sheet is dropped in.
@@ -572,7 +573,7 @@ function walkImg(key) {
 const WALK_META = {};
 function walkMeta(key, im) {
   if (WALK_META[key]) return WALK_META[key];
-  const cw = im.naturalWidth / 3, ch = im.naturalHeight / 4;
+  const cw = im.naturalWidth / 5, ch = im.naturalHeight / 4;
   const meta = { cw: cw, ch: ch, l: 0, t: 0, r: cw, b: ch };
   try { // union of every cell's content box, so all frames share one trim
     const c = document.createElement("canvas");
@@ -582,7 +583,7 @@ function walkMeta(key, im) {
     const data = g.getImageData(0, 0, c.width, c.height).data;
     let l = cw, t = ch, r = 0, b = 0, any = false;
     const cells = {};
-    for (let row = 0; row < 4; row++) for (let col = 0; col < 3; col++) {
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 5; col++) {
       const x0 = Math.round(col * cw), y0 = Math.round(row * ch);
       const x1 = Math.round((col + 1) * cw), y1 = Math.round((row + 1) * ch);
       let cl = cw, ct = ch, cr = 0, cb = 0, cany = false;
@@ -600,7 +601,7 @@ function walkMeta(key, im) {
       // rows, but the side rows sit lower in their cells — Oma's side
       // frames start 30% down the cell — so accessories anchor to the
       // frame being drawn, never to the union top
-      if (cany) cells[row * 3 + col] = { l: cl, t: ct, r: cr, b: cb };
+      if (cany) cells[row * 5 + col] = { l: cl, t: ct, r: cr, b: cb };
     }
     if (any) { meta.l = l; meta.t = t; meta.r = r; meta.b = b; meta.cells = cells; }
   } catch (e) { /* unreadable sheet: draw full cells */ }
@@ -621,8 +622,8 @@ function walkRowBox(key, row) {
   const meta = walkMeta(key, im);
   if (meta.cells) {
     let l = Infinity, t = Infinity, r = 0, b = 0, any = false;
-    for (let col = 0; col < 3; col++) {
-      const cell = meta.cells[row * 3 + col];
+    for (let col = 0; col < 5; col++) {
+      const cell = meta.cells[row * 5 + col];
       if (!cell) continue;
       any = true;
       if (cell.l < l) l = cell.l;
@@ -641,22 +642,27 @@ function walkCellBox(key, row, col) {
   const im = walkImg(key);
   if (!im) return null;
   const meta = walkMeta(key, im);
-  if (meta.cells && meta.cells[row * 3 + col]) return meta.cells[row * 3 + col];
+  if (meta.cells && meta.cells[row * 5 + col]) return meta.cells[row * 5 + col];
   return { l: meta.l, t: meta.t, r: meta.r, b: meta.b };
 }
-// Step length: the distance the body travels per walk-frame change.
-// Was TILE*0.35 (16.8px): the art's feet sit ~25-31px apart in a step
-// frame, so the body advanced only ~2/3 of a stride per step and both
-// feet slid with it — and at 264px/s that meant 15.7 steps/s, a blur.
-// TILE*0.55 (26.4px) matches the stride the art implies, so the planted
-// foot stays planted, and the cadence drops to 10 steps/s.
+// Step length: the distance the body travels per walk STEP (one
+// left or right footfall). Was TILE*0.35 (16.8px): the art's feet
+// sit ~25-31px apart in a step frame, so the body advanced only
+// ~2/3 of a stride per step and both feet slid with it — and at
+// 264px/s that meant 15.7 steps/s, a blur. TILE*0.55 (26.4px)
+// matches the stride the art implies, so the planted foot stays
+// planted, and the cadence drops to ~7.3 steps/s at 192px/s.
+// A stride cycle (left step + right step) is 2 steps = 52.8px and
+// carries FOUR frames (D-016): step A, passing, step B, passing —
+// so each frame covers STEP_LEN/2 (13.2px) of travel.
 const STEP_LEN = TILE * 0.55;
-const WALK_SEQ = [1, 2]; // step A, step B only — the stand frame (col 0)
-// is idle-only. (Was [1,0,2,0]: the stand pose is an upright narrow
-// figure while the steps are wide running lunges, so alternating
-// through it bobbed the sprite's mass ~11px vertically twice a cycle
-// — the strong walk jitter. The two step frames sit at the same
-// height (centroids within ~1px), so alternating them is level.)
+const WALK_SEQ = [1, 2, 3, 4]; // step A, passing, step B, passing —
+// the stand frame (col 0) is idle-only. (Was [1,0,2,0]: the stand
+// pose is an upright narrow figure while the steps are wide running
+// lunges, so alternating through it bobbed the sprite's mass ~11px
+// vertically twice a cycle — the strong walk jitter. The step
+// frames sit at the same height (centroids within ~1px), so
+// alternating them is level.)
 // The sheets' two step frames are near-identical (the generator drew
 // the same leg forward in both), so alternating them never stepped —
 // the legs stayed frozen in a lunge while the body glided. The B step
@@ -665,6 +671,15 @@ const WALK_SEQ = [1, 2]; // step A, step B only — the stand frame (col 0)
 // The hip cut (58% of the trimmed height) sits at the shirt hem /
 // belly, so the seam hides under the torso. (Verified visually for
 // Frank + Alvin: the mirror reads as a genuine alternate step.)
+// The two passing frames (cols 2 and 4) are baked into the sheet
+// (D-016, build_5col.py): step torso + stand legs below the hip —
+// the stand legs stand together, which is the mid-stride position,
+// so the cycle reads lunge -> together -> lunge-other -> together.
+// Regenerating the sheets was rejected: the generator already proved
+// it draws the same leg forward in every step frame (D-006), so new
+// art could not be trusted to give four distinct poses; the
+// synthesized pass uses art Daniel already approved, with zero
+// style drift.
 const WALK_HIP = 0.58;
 // Smooth walk motion (D-003-safe): a gentle vertical bob + a whisper
 // of lean, both pure functions of distance walked — never of time —
@@ -908,9 +923,10 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx, season) {
   if (!im) { drawCastChar(g, key, cx, feetY, widthPx, {}); return; } // static portrait glide
   const meta = walkMeta(key, im);
   const row = DIR_ROW[dir] || 0;
-  const col = moving ? WALK_SEQ[Math.floor(distPx / STEP_LEN) % WALK_SEQ.length] : 0;
-  // The B step is drawn from the A-step art with mirrored legs (see WALK_HIP).
-  const artCol = (moving && col === 2) ? 1 : col;
+  const col = moving ? WALK_SEQ[Math.floor(distPx / (STEP_LEN / 2)) % WALK_SEQ.length] : 0;
+  // The B step (col 3) is drawn from the A-step art with mirrored legs (see WALK_HIP);
+  // the passing frames (cols 2 and 4) are baked into the sheet (D-016).
+  const artCol = (moving && col === 3) ? 1 : col;
   // D-011: each row draws from its OWN box (walkRowBox), at one fixed
   // height for every direction — the sheet-wide union trim made the
   // side rows draw ~26% shorter than the down row.
@@ -935,19 +951,22 @@ function drawWalkChar(g, key, cx, feetY, widthPx, dir, moving, distPx, season) {
   const bob = WALK_BOB * (0.5 - 0.5 * Math.cos(2 * Math.PI * distPx / STEP_LEN));
   const lean = WALK_LEAN * Math.sin(Math.PI * distPx / STEP_LEN);
   g.save(); g.translate(cx, feetY - bob); g.rotate(lean);
-  // D-012: both steps split at the hip — torso as drawn, legs sheared
+  // D-012: both lunge steps split at the hip — torso as drawn, legs sheared
   // around the hip line (step A one way, step B the other, mirrored),
   // so the stride reads at game scale. The shear is zero on the hip
-  // line itself, so the torso seam never opens.
+  // line itself, so the torso seam never opens. The shear follows the
+  // STEP (not the frame): it holds steady across a step's two frames,
+  // exactly as the D-012 probe measured it, so the planted foot still
+  // stays planted; the passing frames ride the same shear.
   const hipH = sh * WALK_HIP, hipDh = dh * WALK_HIP;
-  const swing = (col === 2) ? WALK_SWING : -WALK_SWING;
+  const swing = (Math.floor(distPx / STEP_LEN) % 2 === 0) ? -WALK_SWING : WALK_SWING;
   g.drawImage(im, sx, sy, sw, hipH, -dw / 2, -dh, dw, hipDh); // torso, as drawn
   g.save();
   g.transform(1, 0, swing, 1, -swing * (-dh + hipDh), 0);
-  if (col === 2) g.drawImage(im, sx, sy + hipH, sw, sh - hipH, dw / 2, -dh + hipDh, -dw, dh - hipDh); // legs, mirrored
+  if (col === 3) g.drawImage(im, sx, sy + hipH, sw, sh - hipH, dw / 2, -dh + hipDh, -dw, dh - hipDh); // legs, mirrored
   else g.drawImage(im, sx, sy + hipH, sw, sh - hipH, -dw / 2, -dh + hipDh, dw, dh - hipDh); // legs, as drawn
   g.restore();
-  drawWalkShade(g, key, row, artCol, -dw / 2, -dh, dw, dh, hipDh, swing, col === 2);
+  drawWalkShade(g, key, row, artCol, -dw / 2, -dh, dw, dh, hipDh, swing, col === 3);
   // the seasonal touch rides the same bob + lean, so it stays on the body
   // (local head top = the global headTop shifted by the bob)
   drawWalkSeason(g, key, dir, 0, headTop - feetY + bob, dw, frameH, sn);
@@ -2275,45 +2294,50 @@ function drawBramble(g, px, py, t, season) {
   const sway = Math.sin(t / 700); // ±1px lean, ~4.4s period
   g.save();
   g.translate(sway, 0);
-  // low crossing arches, bases on the ground, nothing above y+7 —
-  // the tangle stays flat where the wild bush rises into a canopy
+  // tall crossing arches (D-014b), bases on the ground, tips at y+1..3 —
+  // a proper thicket now, ~13 art units tall (was ~9: nothing above
+  // y+7). The 16-unit art box caps it there; any taller would spill
+  // onto the tile above. Still a thorny brown tangle, never a canopy:
+  // the wild bush keeps its round leafy crown + blue berries + glow
+  // ring, so the two still read apart at game scale.
   g.strokeStyle = sb.cane; g.lineWidth = 1;
   g.beginPath();
-  g.moveTo(px + 1, py + 14); g.quadraticCurveTo(px + 5, py + 6, px + 9, py + 13);
-  g.moveTo(px + 4, py + 15); g.quadraticCurveTo(px + 8, py + 7, px + 14, py + 12);
-  g.moveTo(px + 2, py + 12); g.quadraticCurveTo(px + 8, py + 8, px + 15, py + 14);
+  g.moveTo(px + 1, py + 15); g.quadraticCurveTo(px + 4, py - 10, px + 10, py + 14);
+  g.moveTo(px + 5, py + 15); g.quadraticCurveTo(px + 9, py - 10, px + 15, py + 13);
+  g.moveTo(px + 0, py + 13); g.quadraticCurveTo(px + 8, py - 8, px + 14, py + 15);
   g.stroke();
-  // thorns: short dark ticks jutting off the canes
+  // thorns: short dark ticks jutting off the tall canes
   g.strokeStyle = "#4a2c18";
   g.beginPath();
-  g.moveTo(px + 4, py + 10); g.lineTo(px + 3, py + 8);
-  g.moveTo(px + 7, py + 9); g.lineTo(px + 8, py + 7);
-  g.moveTo(px + 10, py + 10); g.lineTo(px + 11, py + 8);
-  g.moveTo(px + 12, py + 12); g.lineTo(px + 13, py + 10);
-  g.moveTo(px + 6, py + 12); g.lineTo(px + 5, py + 10);
+  g.moveTo(px + 3, py + 6); g.lineTo(px + 2, py + 4);
+  g.moveTo(px + 6, py + 5); g.lineTo(px + 7, py + 3);
+  g.moveTo(px + 9, py + 6); g.lineTo(px + 10, py + 4);
+  g.moveTo(px + 12, py + 8); g.lineTo(px + 13, py + 6);
+  g.moveTo(px + 5, py + 10); g.lineTo(px + 4, py + 8);
+  g.moveTo(px + 11, py + 11); g.lineTo(px + 12, py + 9);
   g.stroke();
   if (!sb.snow) { // a few dark leaflets clinging to the canes — never a canopy
     g.fillStyle = sb.leafDark;
-    g.fillRect(px + 4, py + 9, 2, 2);
-    g.fillRect(px + 11, py + 8, 2, 2);
-    g.fillRect(px + 8, py + 11, 2, 2);
+    g.fillRect(px + 4, py + 7, 2, 2);
+    g.fillRect(px + 11, py + 6, 2, 2);
+    g.fillRect(px + 8, py + 10, 2, 2);
   }
-  if (sb.snow) { // winter: dormant canes, frost caps, one pale-rose frozen berry
-    bushSnow(g, px + 4, py + 6, 3);
-    bushSnow(g, px + 9, py + 5, 3);
-    bushBerry(g, px + 6, py + 9, "#d8a0a8", "#eef2f6");
+  if (sb.snow) { // winter: dormant canes, frost on the tips, one pale-rose frozen berry
+    bushSnow(g, px + 4, py + 1, 3);
+    bushSnow(g, px + 9, py + 1, 3);
+    bushBerry(g, px + 6, py + 8, "#d8a0a8", "#eef2f6");
   } else if (seasonName === "spring") { // blossoms on the canes, no fruit yet
-    bushBlossom(g, px + 4, py + 8, sb.bloom, sb.bloomCore);
-    bushBlossom(g, px + 10, py + 7, sb.bloom, sb.bloomCore);
-    bushBlossom(g, px + 7, py + 11, sb.bloom, sb.bloomCore);
-  } else if (seasonName === "fall") { // one red berry + a dry seed head
-    bushBerry(g, px + 5, py + 9, "#c94a3a", "#e88a6a");
+    bushBlossom(g, px + 4, py + 5, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 10, py + 4, sb.bloom, sb.bloomCore);
+    bushBlossom(g, px + 7, py + 9, sb.bloom, sb.bloomCore);
+  } else if (seasonName === "fall") { // one red berry + a dry seed head on a tall stalk
+    bushBerry(g, px + 5, py + 7, "#c94a3a", "#e88a6a");
     g.strokeStyle = "#a8894e"; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(px + 13, py + 9); g.lineTo(px + 14, py + 4); g.stroke();
-    g.fillStyle = "#d9c27a"; g.fillRect(px + 13, py + 3, 2, 2);
+    g.beginPath(); g.moveTo(px + 13, py + 9); g.lineTo(px + 14, py + 2); g.stroke();
+    g.fillStyle = "#d9c27a"; g.fillRect(px + 13, py + 1, 2, 2);
   } else { // summer: two small unripe red berries, never blue
-    bushBerry(g, px + 5, py + 9, "#c94a3a", "#e88a6a");
-    bushBerry(g, px + 11, py + 8, "#c94a3a", "#e88a6a");
+    bushBerry(g, px + 5, py + 7, "#c94a3a", "#e88a6a");
+    bushBerry(g, px + 11, py + 6, "#c94a3a", "#e88a6a");
   }
   g.restore();
 }
@@ -4053,9 +4077,19 @@ function updateAlvin(dt) {
     if (Math.hypot(p.x - G.px, p.y - G.py) >= 48) { target = p; break; }
   }
   if (!target) target = G.trail[G.trail.length - 1] || { x: G.px - 48, y: G.py };
-  // step aside when the player rests
-  if (!G.moving && Math.hypot(G.ax - G.px, G.ay - G.py) < 33) {
-    target = { x: G.px - G.face * 39, y: G.py + 21 };
+  // step aside when the player rests (D-017): while idle Alvin's ONLY
+  // target is the rest spot beside the player, and once he is on it he
+  // STAYS — the old code flipped the target between the player and the
+  // rest spot on the 33px boundary (inside it: rest spot; outside it:
+  // the trail's last point, i.e. the player), so he orbited at ~33px
+  // forever, alvinMoving true on every frame and alvinDist growing
+  // while the player stood still. The rest spot is sticky: it only
+  // moves when the player moves or turns, so Alvin walks over once
+  // and settles.
+  if (!G.moving) {
+    const rest = { x: G.px - G.face * 39, y: G.py + 21 };
+    if (Math.hypot(G.ax - rest.x, G.ay - rest.y) < 2) { G.alvinMoving = false; return; }
+    target = rest;
   }
   const d = Math.hypot(target.x - G.ax, target.y - G.ay);
   const sp = d > 210 ? 720 : 405;
