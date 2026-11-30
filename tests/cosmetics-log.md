@@ -892,3 +892,100 @@ untracked `tests/probe-*.js` / `tests/t0*.log` /
 `tests/e2e-runner.log` files in the tree are the playtest
 agent's, not this pass's — the parent selectively commits only
 the weather hunks for Pass 13.
+
+## Pass 14 — Battle backgrounds by terrain and season — Nov 29, 2026
+
+**What changed** (`game.js`, battle backdrop draw code only — a
+DRAW-TIME pass; no mechanic, damage, CALM rule, move, flash,
+plate, or menu code changed, no PNG touched, and no terrain art
+was re-authored):
+
+- `drawBattleBg(B)` (new, before `drawBattle`) + `SEASON_BATTLE_SKY`
+  table + `battleLandmark(pt)`. The old flat fills (sky
+  `#a8d8f0`, mid `#cfe8b8`, ground `#69b34c`) and their 40
+  speckles are gone. Summer day keeps the old sky colours
+  exactly (`#a8d8f0` → `#cfe8b8`); fall is cooler blue with a
+  warm horizon, winter pale blue-grey, spring blue-pink.
+- The ground is a 10-wide by 4-tall patch of the real world
+  centred on the player tile, drawn with the same seasonal
+  atlas tiles the overworld bakes (`tileCanvas32`, tree tiles
+  bottom-anchored at 72 tall exactly as in `drawWorld`, water
+  on the same `wframe`) — a fight in the woods shows woods, a
+  fight on the road shows the road, a fight on farmland shows
+  furrows and fall pumpkins. The player tile sits on the row
+  the lead stands on.
+- Water bias: if the nearest water within 8 tiles isn't already
+  in the patch's visible heart (rows 0–1, columns 2–7), the
+  patch pulls toward it so a fight at the river's edge has the
+  river in it instead of hiding it at an edge or behind the
+  message box; water in the patch gets animated sparkle
+  glints. The Barber sharpens the water's edge further: if his
+  patch shows no water at all, row 0 becomes the river itself,
+  painted from the nearest real water tile (expanding scan to
+  radius 40) with its real shore art — the flat blue bar from
+  the first version was replaced, it read as a painted stripe.
+- The sky band carries Pass 12's sky in stage size: drifting
+  day clouds, the low sun glowing at dawn (east) and dusk
+  (west) with its disc, steady seeded stars, and the moon whose
+  phase follows the day count — gated to Pass 12's hours
+  (night, dusk after 20:00, dawn before 06:00), so dusk shows
+  the setting sun, not a moon.
+- A distant treeline of overlapping canopies sits whole above
+  the ground line along the horizon; the Stag darkens and
+  deepens it plus a dark gradient at the top of the sky. The
+  nearest stand or house within 12 tiles stands faintly behind
+  the fighters (seasonal awning colours from `SEASON_STAND`,
+  a roofline sitting on the horizon so the treeline grounds its
+  base), placed left or right clear of the foe.
+- `drawBattle` now calls `drawBattleBg`, the foe's shadow
+  moved from y=134 onto the ground at y=146 (or y=138 on the
+  far bank when row 0 is water, never a hole in the river),
+  Alvin gained his ground shadow, and after the fighters the
+  Pass 12 hour tint (`skyTintStops`) washes over backdrop and
+  fighters alike exactly as it does the world, plus a soft
+  vignette — the plates and message box are drawn after the
+  tint, like the HUD, so they stay crisp.
+
+**Verification:** `node --check` passes. Rendered REAL battles
+in the real game via the playtest rig's `__HSS` hook (server
+`:8907`, `startBattle` at real world tiles, foe and walk
+sprites loaded) — `/tmp/battle-*.png` (13 shots: grass in all
+four seasons at day/dusk/night, woods, road, water's edge,
+fall farmland, residential, both bosses day + Stag winter
+night, mid-flash) and `/tmp/battle2-*.png` (7 re-checks after
+the fixes) and `/tmp/battle3-*.png` (menu phase day + winter
+night, fight submenu in the woods). Harnesses
+`/tmp/shot_battle.js`, `/tmp/shot_battle2.js`,
+`/tmp/shot_battle3.js`. I viewed all of them: the four seasons
+are clearly distinct (fall gold stubble and pumpkins, winter
+frosted ground, spring pink sky and blossoms, summer lush);
+woods/road/farm/water each read as the terrain the fight
+started on; the dusk sun sits west with a warm tint, the night
+moon and stars show with the tint over the fighters; the
+Stag's treeline is dark and deep, the Barber's river runs
+along the horizon with reeds and sparkle; the stand awning and
+house roofline stand faintly behind the fighters clear of the
+foe; the FIGHT/LEAD/BAG/CALM/RUN menu and the fight submenu
+are fully readable at day and at winter night; the flash
+transition still runs (caught mid-flash, solid black phase).
+Zero page errors in every run (the only failed requests are
+the sandbox GoatCounter block and the known favicon
+close-timing abort). Corrections during verification: (1) the
+first treeline was a flat-bottomed hedge, then spaced dots —
+now overlapping canopies sitting whole above the ground line;
+(2) the first house silhouette floated grey in the sky — now
+smaller, on the horizon, grounded by the treeline; (3) the
+moon showed at 19:00 dusk — now gated to Pass 12's hours with
+a setting sun instead; (4) the Barber's flat blue bar became a
+real water-tile river row, and his shadow moved off the water
+onto the far bank; (5) the water bias grew from rows-only to
+nearest-water-in-8-tiles so the goose fight shows its river.
+
+**Files touched:** `game.js` only (battle backdrop region:
+`SEASON_BATTLE_SKY` + `battleLandmark` + `drawBattleBg`,
+`drawBattle` backdrop/shadow/tint/vignette lines). Render
+harnesses live in `/tmp` (not committed). Nothing else
+touched. The untracked `tests/probe-*.js` / `tests/t0*.log` /
+`tests/e2e-runner.log` files in the tree are the playtest
+agent's, not this pass's — the parent selectively commits only
+the battle hunks for Pass 14.

@@ -4718,14 +4718,217 @@ function drawBattleFlash() {
   ctx.fillStyle = col;
   ctx.fillRect(0, 0, VW, VH);
 }
+// ---------------- battle backdrops (Pass 14) ----------------
+// A trial happens where it starts: the backdrop is the terrain
+// under the player's feet, sampled straight out of the world —
+// the same seasonal atlas tiles the overworld bakes
+// (tileCanvas32), a 10-wide by 4-tall patch centred on the
+// player tile, so a fight in the woods looks like the woods, a
+// fight on the road looks like the road, and a fight at the
+// river's edge has the river in it. The sky above it is the
+// season's day sky (summer keeps the old backdrop's colours
+// exactly), and the Pass 12 hour tint (skyTintStops) washes over
+// backdrop and fighters alike at dusk and night, exactly as it
+// does the world — the plates and message box are drawn after
+// the tint, like the HUD. The old flat fills and their 40
+// speckles are gone with the old backdrop.
+const SEASON_BATTLE_SKY = {
+  summer: { sky: "#a8d8f0", horizon: "#cfe8b8" },
+  fall: { sky: "#a8c4e8", horizon: "#eed9a8" },
+  winter: { sky: "#b4c4dc", horizon: "#e4e8f0" },
+  spring: { sky: "#a8d4e8", horizon: "#f0d8e0" },
+};
+// the nearest stand or house, if one is close enough to see
+// from the fight (12 tiles) — its silhouette stands faintly
+// behind the fighters at the horizon
+function battleLandmark(pt) {
+  let best = null, bestD = 13;
+  for (const s of G.stands) {
+    const d = Math.abs(s.x + 1 - pt.x) + Math.abs(s.y - pt.y);
+    if (d < bestD) { bestD = d; best = { kind: "stand", dx: (s.x + 1) - pt.x, d: d }; }
+  }
+  for (const p of G.props) {
+    if (p.kind !== "worldhouse" && p.kind !== "house" && p.kind !== "barn") continue;
+    const d = Math.abs(p.x + p.w / 2 - pt.x) + Math.abs(p.y + p.h / 2 - pt.y);
+    if (d < bestD) { bestD = d; best = { kind: p.kind, dx: (p.x + p.w / 2) - pt.x, d: d }; }
+  }
+  return best;
+}
+function drawBattleBg(B) {
+  const pt = playerTile();
+  const season = seasonKey();
+  const sk = skySeason();
+  const phase = skyPhase();
+  const dark = darkness();
+  const wframe = ((G.time / 450) | 0) % 2;
+  const bs = SEASON_BATTLE_SKY[season] || SEASON_BATTLE_SKY.summer;
+  // sky: the season's day gradient (summer = the old backdrop)
+  const grad = ctx.createLinearGradient(0, 0, 0, 150);
+  grad.addColorStop(0, bs.sky); grad.addColorStop(1, bs.horizon);
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, 480, 150);
+  // day clouds drift across the sky band; the low sun glows at
+  // dawn and dusk and the stars and moon come out at night — the
+  // same seeded sky as Pass 12, sized for the stage instead of
+  // the full screen (the moon keeps Pass 12's hours: night, or
+  // dusk after 20:00, or dawn before 06:00)
+  const h = G.clockMin / 60;
+  if (phase === "day") {
+    ctx.fillStyle = sk.cloud;
+    for (let i = 0; i < 3; i++) {
+      const cx = ((i * 311 + G.time * 0.006) % 720) - 120, cy = 18 + i * 26;
+      ctx.globalAlpha = 0.3;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 34, 9, 0, 0, 7);
+      ctx.ellipse(cx + 20, cy + 4, 20, 8, 0, 0, 7);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (phase === "dawn" || phase === "dusk") {
+    const glow = phase === "dawn" ? Math.sin(Math.PI * clamp((h - 5) / 3, 0, 1))
+      : Math.sin(Math.PI * clamp((h - 17) / 4, 0, 1));
+    if (glow > 0.02) {
+      const sx = phase === "dawn" ? 440 : 40, sy = 108;
+      const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 60);
+      sg.addColorStop(0, "rgba(" + (phase === "dawn" ? sk.dawn[2] : sk.dusk[2]) + "," + (0.30 * glow).toFixed(3) + ")");
+      sg.addColorStop(1, "rgba(" + (phase === "dawn" ? sk.dawn[2] : sk.dusk[2]) + ",0)");
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 60, 0, 7); ctx.fill();
+      ctx.fillStyle = sk.sun; ctx.globalAlpha = 0.85 * glow;
+      ctx.beginPath(); ctx.arc(sx, sy - 4, 10, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (dark > 0.10) {
+    const starA = dark / 0.42;
+    ctx.fillStyle = sk.star;
+    for (let i = 0; i < 26; i++) {
+      const sx = (hash2(i, 101) % 1000) / 1000 * 480, sy = (hash2(i, 103) % 1000) / 1000 * 118;
+      ctx.globalAlpha = (0.25 + 0.55 * starA * (0.6 + 0.4 * ((hash2(i, 107) % 100) / 100))).toFixed(3);
+      const big = (hash2(i, 109) % 100) < 20;
+      ctx.fillRect(sx, sy, big ? 2 : 1, big ? 2 : 1);
+    }
+    ctx.globalAlpha = 1;
+    // the moon: its phase follows the day count, like Pass 12
+    if (phase === "night" || (phase === "dusk" && h > 20) || (phase === "dawn" && h < 6)) {
+      const day = G.endgame ? G.endgame.day : G.day;
+      const ph = (((day - 1) % 29) + 29) % 29 / 29;
+      const L = (1 - Math.cos(2 * Math.PI * ph)) / 2; // 0 new -> 1 full
+      const mr = 13 * (sk.moonR || 1);
+      const halo = ctx.createRadialGradient(412, 40, mr, 412, 40, mr * 2.6);
+      halo.addColorStop(0, hexA(sk.moon, 0.12 * (0.25 + 0.75 * L))); halo.addColorStop(1, hexA(sk.moon, 0));
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(412, 40, mr * 2.6, 0, 7); ctx.fill();
+      ctx.globalAlpha = (0.25 + 0.75 * L).toFixed(3);
+      ctx.fillStyle = sk.moon; ctx.beginPath(); ctx.arc(412, 40, mr, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+  // the nearest landmark, faint behind the fighters
+  const lm = battleLandmark(pt);
+  if (lm) {
+    // west landmarks sit left, east landmarks right — clear of
+    // the foe, who owns the middle-right of the stage
+    const cx = lm.dx < 0 ? 70 : 430;
+    ctx.globalAlpha = 0.25;
+    if (lm.kind === "stand") {
+      const st = SEASON_STAND[season] || SEASON_STAND.summer;
+      ctx.fillStyle = "#6e4a2a"; ctx.fillRect(cx - 34, 108, 4, 42); ctx.fillRect(cx + 30, 108, 4, 42);
+      ctx.fillStyle = st.awning; ctx.fillRect(cx - 38, 96, 76, 12);
+      ctx.fillStyle = st.stripe;
+      for (let s = 0; s < 4; s++) ctx.fillRect(cx - 38 + s * 19 + 8, 96, 9, 12);
+    } else {
+      // a distant roofline, sitting on the horizon so the
+      // treeline grounds its base instead of floating in the sky
+      ctx.fillStyle = "#5a3a28";
+      ctx.beginPath(); ctx.moveTo(cx - 30, 122); ctx.lineTo(cx, 100); ctx.lineTo(cx + 30, 122); ctx.closePath(); ctx.fill();
+      ctx.fillRect(cx - 24, 122, 48, 28);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // distant treeline along the horizon — the world is wooded
+  // around Berryhill, so a fight always has trees behind it.
+  // The canopies overlap into one continuous row sitting whole
+  // above the ground line (spaced-out dots read as bubbles, and
+  // a flat-bottomed row reads as a hedge); the Stag darkens and
+  // deepens them: his fight is deep in the trees.
+  const stag = B.foe === "stag";
+  ctx.fillStyle = stag ? "#1e3a1a" : "#3a6e3a";
+  for (let i = 0; i < 28; i++) {
+    const cx = i * 17 + (hash2(i, 113) % 10) - 5;
+    const r = (stag ? 12 : 9) + (hash2(i, 127) % (stag ? 6 : 5));
+    ctx.beginPath(); ctx.arc(cx, (stag ? 128 : 130) + (hash2(i, 139) % 5) - 2, r, 0, 7); ctx.fill();
+  }
+  if (stag) {
+    const dg = ctx.createLinearGradient(0, 0, 0, 90);
+    dg.addColorStop(0, "rgba(10,20,10,0.30)"); dg.addColorStop(1, "rgba(10,20,10,0)");
+    ctx.fillStyle = dg; ctx.fillRect(0, 0, 480, 90);
+  }
+  // the ground: a patch of the real world around the player
+  let tx0 = pt.x - 5;
+  let ty0 = pt.y - 2;
+  // a fight at the river's edge should show the river: if the
+  // nearest water within 8 tiles isn't already in the patch's
+  // visible heart (rows 0-1, columns 2-7), pull the patch so
+  // the water lands there instead of hiding at an edge or
+  // behind the message box
+  {
+    let nw = null;
+    for (let r = 1; r <= 8 && !nw; r++) {
+      for (let dy = -r; dy <= r && !nw; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        if (tileAt(pt.x + dx, pt.y + dy) === "~") { nw = { x: pt.x + dx, y: pt.y + dy }; break; }
+      }
+    }
+    if (nw) {
+      const rx = nw.x - tx0, ry = nw.y - ty0;
+      if (ry < 0 || ry > 1 || rx < 2 || rx > 7) { tx0 = nw.x - 5; ty0 = nw.y - 1; }
+    }
+  }
+  // the Barber's river: if the patch shows no water at all, his
+  // fight still runs at the water's edge — row 0 becomes the
+  // river itself, painted from the nearest real water tile
+  let riverTile = null;
+  {
+    let hasWater = false;
+    for (let ry = 0; ry < 4 && !hasWater; ry++) for (let rx = 0; rx < 10; rx++) {
+      if (tileAt(tx0 + rx, ty0 + ry) === "~") { hasWater = true; break; }
+    }
+    if (B.foe === "barber" && !hasWater) {
+      for (let r = 1; r <= 40 && !riverTile; r++) {
+        for (let dy = -r; dy <= r && !riverTile; dy++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (tileAt(pt.x + dx, pt.y + dy) === "~") { riverTile = { x: pt.x + dx, y: pt.y + dy }; break; }
+        }
+      }
+    }
+  }
+  const waterRects = [];
+  for (let ry = 0; ry < 4; ry++) for (let rx = 0; rx < 10; rx++) {
+    const tx = tx0 + rx, ty = ty0 + ry;
+    let ch = tileAt(tx, ty);
+    if (riverTile && ry === 0) ch = "~"; // the river runs along the horizon
+    if (ch === "~") waterRects.push([rx * 48, 144 + ry * 48]);
+    const wx = riverTile && ry === 0 ? riverTile.x + rx : tx;
+    const wy = riverTile && ry === 0 ? riverTile.y : ty;
+    const timg = tileCanvas32(ch, wx, wy, wframe);
+    const th = timg.height * TILE / timg.width; // 48, or 72 for tree tiles
+    ctx.drawImage(timg, rx * 48, 144 + ry * 48 - (th - TILE), TILE, th);
+  }
+  // the river's sparkle where water shows in the patch
+  if (waterRects.length) {
+    ctx.fillStyle = "#ffffff";
+    for (let i = 0; i < waterRects.length * 2; i++) {
+      const r = waterRects[i % waterRects.length];
+      const sx = r[0] + (hash2(i, 131) % 44) + 2, sy = r[1] + (hash2(i, 137) % 40) + 4;
+      ctx.globalAlpha = (0.25 + 0.35 * Math.abs(Math.sin(G.time / 500 + i))).toFixed(3);
+      ctx.fillRect(sx, sy, 3, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+  return { waterRow0: !!riverTile };
+}
 function drawBattle() {
   const B = G.battle; if (!B) return;
-  // backdrop: meadow under a wide sky
-  ctx.fillStyle = "#a8d8f0"; ctx.fillRect(0, 0, 480, 150);
-  ctx.fillStyle = "#cfe8b8"; ctx.fillRect(0, 130, 480, 60);
-  ctx.fillStyle = "#69b34c"; ctx.fillRect(0, 180, 480, 140);
-  ctx.fillStyle = "#589c3e";
-  for (let i = 0; i < 40; i++) ctx.fillRect((hash2(i, 7) % 480), 190 + (hash2(i, 9) % 120), 3, 2);
+  const bg = drawBattleBg(B); // the terrain the fight started on (Pass 14)
   const shakeX = B.shake > 0 ? ((Math.random() * 4) | 0) - 2 : 0;
   // foe
   const fim = IMG.foes[B.foe];
