@@ -404,7 +404,9 @@ async function newGameViaUI(page, leadIdx = 0) {
   await tap(page, 'z', 250);
   s = await st(page);
   if (s.mode !== 'intro') throw new Error('intro did not start: ' + s.mode);
-  await tap(page, 'Escape', 300); // B/Esc skips the cutscene
+  // B/Esc now skips one cutscene step at a time, so press until the
+  // cutscene is gone (7 steps at most)
+  for (let i = 0; i < 8 && (await st(page)).mode === 'intro'; i++) await tap(page, 'Escape', 300);
   s = await st(page);
   if (s.mode !== 'select') throw new Error('not on select after skip: ' + s.mode);
   // navigate to lead: grid is 4 + 2 (down adds 4 from row 0)

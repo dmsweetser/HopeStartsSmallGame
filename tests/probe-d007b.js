@@ -17,7 +17,8 @@ async function main() {
     await sleep(600);
     // ---- select: Jeremiah (worst sig/perk overflow) ----
     await L.tap(page, 'z', 300); // NEW GAME -> intro
-    await L.tap(page, 'Escape', 300); // skip -> select
+    // B/Esc now skips one cutscene step at a time: press until select
+    for (let i = 0; i < 8 && (await L.st(page)).mode === 'intro'; i++) await L.tap(page, 'Escape', 300);
     for (let i = 0; i < 10 && (await L.st(page)).selIdx !== 2; i++) await L.tap(page, 'ArrowRight', 120);
     await sleep(250);
     await shot(page, 'select-jeremiah.png');
@@ -52,7 +53,8 @@ async function main() {
     await shot(page, 'intro-ride3-typed2.png');
 
     // ---- into play ----
-    await L.tap(page, 'Escape', 300); // skip -> select
+    // B/Esc now skips one cutscene step at a time: press until select
+    for (let i = 0; i < 8 && (await L.st(page)).mode === 'intro'; i++) await L.tap(page, 'Escape', 300);
     for (let i = 0; i < 10 && (await L.st(page)).selIdx !== 0; i++) await L.tap(page, 'ArrowLeft', 120);
     await L.tap(page, 'z', 300);
     await L.clearDialogue(page);

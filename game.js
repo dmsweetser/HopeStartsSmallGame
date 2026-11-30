@@ -2819,11 +2819,63 @@ function wagonWheel(g, x, y, ang) {
 // distance walked (a pure function of dist, so they can never jump),
 // a seasonal canvas lining under a strip of soil the bushes sit in,
 // and a gentle per-bush sway in phase with the wagon's wobble.
-// season defaults to the live season; dist defaults to 0 (parked).
-function drawWagon(g, px, py, count, season, dist) {
+// season defaults to the live season; dist defaults to 0 (parked);
+// dir defaults to the side view — "up"/"down" draws the wagon from
+// behind instead (the tailgate, the axle with a wheel at each end,
+// the bushes peeking over the top; the hitch shows only on the
+// "down" view, where Alvin is below the wagon). Same 16x14 box,
+// same bed colours, same seasonal canvas, same bushes and berry.
+function drawWagon(g, px, py, count, season, dist, dir) {
   const sn = season || seasonKey();
   const sw = SEASON_WAGON[sn] || SEASON_WAGON.summer;
   const d = dist || 0;
+  if (dir === "up" || dir === "down") {
+    // the rescued bushes, peeking over the tailgate, swaying gently
+    // with the wagon's wobble (a pure function of the distance walked)
+    const n = Math.min(count, 6);
+    g.fillStyle = "#3e7d33";
+    for (let i = 0; i < n; i++) {
+      const sway = 0.4 * Math.sin(d / 13.2 + i * 0.9);
+      g.beginPath(); g.arc(px - 5 + i * 4 + sway, py + 1 - (i % 2), 2.6, 0, 7); g.fill();
+    }
+    if (count > 0) { g.fillStyle = "#4a3a8e"; g.fillRect(px - 1, py, 2, 2); }
+    // soil the bushes sit in, just behind the tailgate's top rail
+    g.fillStyle = "#5a3a22"; g.fillRect(px - 7, py + 2, 14, 1);
+    // canvas lining folded over the tailgate top, seasonal pattern
+    g.fillStyle = sw.canvas; g.fillRect(px - 8, py + 3, 16, 2);
+    if (sn === "summer") { // open weave: cross-hatch
+      g.fillStyle = sw.weave;
+      for (let i = -3; i <= 3; i++) g.fillRect(px + i * 2, py + 3, 1, 2);
+    } else if (sn === "fall") { // leaves strewn on the canvas
+      g.fillStyle = sw.accent;
+      g.fillRect(px - 6, py + 3, 2, 1); g.fillRect(px - 1, py + 4, 2, 1); g.fillRect(px + 4, py + 3, 2, 1);
+    } else if (sn === "winter") { // snow dusting the canvas
+      g.fillStyle = sw.accent;
+      g.fillRect(px - 7, py + 3, 4, 1); g.fillRect(px - 1, py + 3, 3, 1); g.fillRect(px + 4, py + 3, 3, 1);
+    } else { // spring: tiny flowers on the canvas
+      g.fillStyle = sw.accent;
+      g.fillRect(px - 6, py + 4, 1, 1); g.fillRect(px - 1, py + 3, 1, 1); g.fillRect(px + 4, py + 4, 1, 1);
+      g.fillStyle = "#f2d060"; g.fillRect(px - 3, py + 3, 1, 1); g.fillRect(px + 2, py + 4, 1, 1);
+    }
+    // the tailgate: wood planks with grain, same colours as the side bed
+    g.fillStyle = "#8a5a33"; g.fillRect(px - 8, py + 5, 16, 6);
+    g.fillStyle = "#6f4525"; g.fillRect(px - 8, py + 8, 16, 1);
+    g.fillRect(px - 3, py + 6, 1, 4); g.fillRect(px + 2, py + 6, 1, 4); // plank seams
+    g.fillStyle = "#7a4a28";
+    g.fillRect(px - 7, py + 6, 3, 1); g.fillRect(px + 1, py + 7, 3, 1); g.fillRect(px + 4, py + 5, 3, 1); // grain
+    // the axle across the back, and a wheel at each end, turning with
+    // the distance walked — the wheel's world radius is 2.5 local *
+    // the 3x draw scale = 7.5, same as the side view
+    const ang = d / 7.5;
+    g.fillStyle = "#4a3220"; g.fillRect(px - 8, py + 10, 16, 2);
+    wagonWheel(g, px - 6, py + 11, ang);
+    wagonWheel(g, px + 6, py + 11, ang);
+    // the hitch: only on the "down" view, where Alvin walks below the
+    // wagon and the bar points down toward him; walking up it is on
+    // the far side, hidden behind the bed
+    if (dir === "down") { g.fillStyle = "#6f4525"; g.fillRect(px - 1, py + 11, 2, 3); }
+    return;
+  }
   // bed: wood planks with grain (same rects as before)
   g.fillStyle = "#8a5a33"; g.fillRect(px - 8, py + 3, 16, 6);
   g.fillStyle = "#6f4525"; g.fillRect(px - 8, py + 8, 16, 1);
@@ -4722,7 +4774,15 @@ function drawWorld() {
     } });
   }
   // wagon + Alvin (the cast-sheet Alvin, same art as the menu)
-  ents.push({ y: G.ay + 3, fn: () => {
+  // The wagon trails BEHIND Alvin in his direction of travel: to his
+  // side when he walks left/right (the side view, as before), directly
+  // behind him when he walks up/down — the rear view, so the pair
+  // reads as travelling up or down instead of sideways. The wagon's
+  // centre sits 33px behind Alvin's centre either way; when he walks
+  // up it hangs below him, so the pair sorts at the wagon's bottom.
+  const wDir = G.alvinDir;
+  const wUp = wDir === "up";
+  ents.push({ y: wUp ? G.ay + 54 : G.ay + 3, fn: () => {
     const af = G.alvinFace || 1;
     // Wagon wobble: a gentle rock + tiny sway, pure functions of
     // Alvin's own distance walked (same step length as his bob), so
@@ -4731,9 +4791,13 @@ function drawWorld() {
     const wStep = STEP_LEN;
     const wob = 0.04 * Math.sin(Math.PI * G.alvinDist / wStep);
     const wobY = 0.5 - 0.5 * Math.cos(2 * Math.PI * G.alvinDist / wStep); // one dip per step, like the bob
-    ctx.save(); ctx.translate(G.ax - af * 33, G.ay - 36 + wobY); ctx.scale(3, 3);
+    let wx, wy;
+    if (wUp) { wx = G.ax; wy = G.ay + 12 + wobY; }
+    else if (wDir === "down") { wx = G.ax; wy = G.ay - 54 + wobY; }
+    else { wx = G.ax - af * 33; wy = G.ay - 36 + wobY; }
+    ctx.save(); ctx.translate(wx, wy); ctx.scale(3, 3);
     ctx.translate(0, 7); ctx.rotate(wob); ctx.translate(0, -7); // pivot at the wheelbase
-    drawWagon(ctx, 0, 0, rescuedCount(), seasonKey(), G.alvinDist); ctx.restore();
+    drawWagon(ctx, 0, 0, rescuedCount(), seasonKey(), G.alvinDist, wDir); ctx.restore();
     drawWalkChar(ctx, "alvin", G.ax, G.ay + 3, 51, G.alvinDir, G.alvinMoving, G.alvinDist);
   } });
   // player (walk-sheet frames when the lead has one; feet on the tile point)
@@ -6212,17 +6276,18 @@ function doWine() {
 // A step list of {scene, lines, minT}: dialogue advances on confirm
 // like normal dialogue; when a step's lines run out, the scene
 // plays on silently until minT, then the next step begins. B / Esc
-// skips the whole thing at any moment. All animation is a pure
-// function of the step clock, so nothing here can get stuck.
+// skips to the NEXT step (on the last step, out of the cutscene).
+// All animation is a pure function of the step clock, so nothing
+// here can get stuck.
 let INTRO_STEPS = null;
 function startIntro() {
   const T = TEXT.intro;
   INTRO_STEPS = [
     { scene: "drive", lines: T.ride, minT: 6 },
     { scene: "idea", lines: T.talk, minT: 6 },
-    { scene: "why", lines: T.why, minT: 9 },
-    { scene: "seeds", lines: T.seeds, minT: 10 },
-    { scene: "sprouts", lines: T.sprouts, minT: 6 },
+    { scene: "why", lines: T.why, minT: 7 },
+    { scene: "seeds", lines: T.seeds, minT: 8 },
+    { scene: "sprouts", lines: T.sprouts, minT: 5 },
     { scene: "scatter", lines: T.scatter, minT: 8 },
     { scene: "map", lines: T.map, minT: 4.5 },
   ];
@@ -6237,7 +6302,11 @@ function endIntro() {
 function updateIntro(dt) {
   const I = G.intro;
   if (!I || !INTRO_STEPS) { endIntro(); return; }
-  if (Input.back()) { endIntro(); return; } // B / Esc skips, any time
+  if (Input.back()) { // B / Esc skips to the NEXT step, not out of the cutscene
+    I.step++; I.t = 0; I.line = 0; I.chars = 0; I.page = 0; I.tail = 0;
+    if (I.step >= INTRO_STEPS.length) { endIntro(); return; }
+    return;
+  }
   I.t += dt;
   const st = INTRO_STEPS[I.step];
   if (I.line < st.lines.length) {
@@ -6433,7 +6502,7 @@ function drawIntroWhy(I) {
   ctx.fillStyle = "rgba(248,248,240,0.94)";
   ctx.beginPath(); ctx.ellipse(bx, by, 108, 62, 0, 0, 7); ctx.fill();
   const line = I.line;
-  if (line <= 2) { // grapes: a trellis, and the bleach dip
+  if (line === 0) { // grapes: a trellis, and the bleach dip
     ctx.strokeStyle = "#5d3a1e"; ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(bx - 62, by + 34); ctx.lineTo(bx - 62, by - 26);
@@ -6456,7 +6525,7 @@ function drawIntroWhy(I) {
     ctx.fillRect(bx + 32, by - 10, 2, 4);
     ctx.fillStyle = "#6f4a26";
     ctx.fillRect(bx + 20, by + 24, 26, 7); ctx.fillRect(bx + 40, by + 19, 6, 6); // the shoe
-  } else if (line === 3) { // blackberries: the adjustable metal lattices
+  } else if (line === 1) { // blackberries: the adjustable metal lattices
     ctx.strokeStyle = "#8f959c"; ctx.lineWidth = 2;
     ctx.strokeRect(bx - 58, by - 30, 116, 62);
     ctx.beginPath();
@@ -6469,7 +6538,7 @@ function drawIntroWhy(I) {
     for (const [ox, oy] of [[-40, -12], [-12, 8], [18, -18], [40, 14], [2, 22]]) {
       ctx.beginPath(); ctx.arc(bx + ox, by + oy, 3.6, 0, 7); ctx.fill();
     }
-  } else if (line === 4) { // raspberries: suspiciously similar to a weed
+  } else if (line === 2) { // raspberries: suspiciously similar to a weed
     ctx.strokeStyle = "#3e7d33"; ctx.lineWidth = 2;
     const rng = mulberry32(77);
     ctx.beginPath();
@@ -6512,7 +6581,7 @@ function drawIntroWhy(I) {
     ctx.strokeStyle = "#8a3b2a"; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(bx + 33, by - 2, 5, 0, 7); ctx.stroke();
     ctx.beginPath(); ctx.arc(bx + 33, by + 7, 5, 0, 7); ctx.stroke();
-    if (line >= 8) { // a cut cane, lying where it fell
+    if (line >= 5) { // a cut cane, lying where it fell
       ctx.strokeStyle = "#7a4a26"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(bx + 8, by + 34); ctx.lineTo(bx + 34, by + 28); ctx.stroke();
     }
@@ -6816,7 +6885,9 @@ function drawIntro() {
   if (st.cardText && st.card === "timed" && I.t < 2.2) drawIntroCard(st.cardText);
   drawIntroDialogue();
   ctx.globalAlpha = 0.75;
-  drawText(TEXT.intro.skip, stageView().x1 - 8, 8, 10, "#f2ead8", "right");
+  // the last step has nothing after it, so B there leaves the cutscene
+  const skipLabel = I.step >= INTRO_STEPS.length - 1 ? TEXT.intro.skipLast : TEXT.intro.skip;
+  drawText(skipLabel, stageView().x1 - 8, 8, 10, "#f2ead8", "right");
   ctx.globalAlpha = 1;
 }
 
