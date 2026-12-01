@@ -19,7 +19,7 @@ function hookSource() {
   // TEXT is a top-level const in text.js (a lexical global, not a window
   // property), so the served copy also pins it to window.TEXT for the
   // tests that read prices/labels from it. Production files untouched.
-  const expose = '\n;window.__HSS = { G, Input, Music, startBattle, startRun, startIntro, endIntro, loadGame, saveGame, newGame, isSolidTile, tileAt, playerTile, xpNext, alvinMaxHp, alvinAtk, animalMaxHp, animalAtk, fighterName, fighterMaxHp, moveName, knownMoves, shopRows, shopPrice, openShop, doSleep, doWine, seasonKey, fieldTilesList, boxSolid, tryInteract, collectWild, rescuedCount, wildFoundCount, totalGather, areaKeyAt, hasItem, startDialogue, advanceDialogue, journalRows, novelKindsFound, bagRows, slotSummaries, setSlot, STAGE, VW, RES, TEXT };\nwindow.TEXT = TEXT;\n';
+  const expose = '\n;window.__HSS = { G, Input, Music, startBattle, startRun, startIntro, endIntro, loadGame, saveGame, newGame, isSolidTile, tileAt, playerTile, xpNext, alvinMaxHp, alvinAtk, animalMaxHp, animalAtk, fighterName, fighterMaxHp, moveName, knownMoves, shopRows, shopPrice, openShop, doSleep, doWine, seasonKey, fieldTilesList, boxSolid, tryInteract, collectWild, rescuedCount, wildFoundCount, totalGather, areaKeyAt, hasItem, startDialogue, advanceDialogue, journalRows, journalLayout, novelKindsFound, bagRows, bagLayout, slotSummaries, setSlot, STAGE, VW, VH, RES, TEXT };\nwindow.TEXT = TEXT;\n';
   _hook = src.replace(/\}\)\(\);\s*$/, expose + '})();');
   if (!_hook.includes('__HSS')) throw new Error('hook injection failed');
   return _hook;

@@ -8717,14 +8717,42 @@ function useBagItem(key) {
   else if (key === "pie") { G.hp = alvinMaxHp(); G.bagMsg = TEXT.battle.pieUsed; }
   else if (key === "honey") { const h = Math.round(alvinMaxHp() / 2); G.hp = Math.min(alvinMaxHp(), G.hp + h); G.bagMsg = fmt(TEXT.battle.eatHoney, { n: h }); }
 }
+// D-055: the bag box sizes to its contents. The old layout anchored
+// the message line at by + bh - 42 in a fixed 300-tall box while the
+// description sat in flow below the rows (by + 58 + rows*16 + 8),
+// so with 9+ rows the two collided. Now everything stacks in flow
+// with reserved slots — rows, description (2 lines), the note slot
+// (2 lines, kept even when the selected row shows no note, so the
+// message and hint never jump as the cursor moves), the message slot
+// (2 lines, kept even with no message), the hint — and the box
+// height follows: 164 + rows*16 (372 at the 13-row maximum). On a
+// short screen where that would not fit, it falls back to the old
+// fixed 300 box with the message anchored at the bottom, exactly as
+// before — no viewport gets worse than today (the 9+-row overlap
+// survives there; only a scrolling list would fix a 372-unit box
+// in 304 units of height, and that is a behaviour change, not a
+// layout one).
+function bagLayout() {
+  const rows = bagRows();
+  const bhNew = 164 + rows.length * 16;
+  const legacy = bhNew > VH - 12;
+  const bh = legacy ? 300 : bhNew;
+  const [bx, by, bw] = clampBox((VW - 360) / 2, (VH - bh) / 2, 360, bh);
+  const descY = by + 58 + rows.length * 16 + 8;
+  return { rows, legacy, bx, by, bw, bh,
+    descY, noteY: descY + 26,
+    msgY: legacy ? by + bh - 42 : descY + 56,
+    hintY: legacy ? by + bh - 16 : descY + 82 };
+}
 function drawBag() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const [bx, by, bw, bh] = clampBox((VW - 360) / 2, (VH - 300) / 2, 360, 300);
+  const L = bagLayout();
+  const { bx, by, bw, bh } = L;
   drawBox(bx, by, bw, bh);
   drawText(TEXT.bag.heading, VW / 2, by + 10, 14, ACCENT, "center");
   drawText("Alvin " + Math.max(0, G.hp) + " / " + alvinMaxHp() + " HP", VW / 2, by + 30, 11, DIMTXT, "center");
   ctx.fillStyle = boxSeason().rule; ctx.fillRect(bx + 18, by + 44, bw - 36, 2);
-  const rows = bagRows();
+  const rows = L.rows;
   if (!rows.length) {
     drawText(TEXT.bag.empty, VW / 2, by + 70, 11, INK, "center");
   } else {
@@ -8746,21 +8774,20 @@ function drawBag() {
     });
     const selKey = rows[G.bagSel];
     if (selKey) {
-      const descY = by + 58 + rows.length * 16 + 8;
-      wrapText(selKey === "feed" ? TEXT.bag.feedDesc : TEXT.items[selKey].desc, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, descY + i * 12, 10, DIMTXT));
+      wrapText(selKey === "feed" ? TEXT.bag.feedDesc : TEXT.items[selKey].desc, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, L.descY + i * 12, 10, DIMTXT));
       if (selKey !== "feed" && !BAG_HEAL[selKey]) {
         const note = BAG_BATTLE_ONLY[selKey] ? TEXT.bag.battleOnly : TEXT.bag.notUsable;
         // D-048 R47: the note used to be drawn unwrapped and clipped
         // at the box's right edge at phone width — wrap it like the
         // description above it
-        wrapText(note, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, descY + 26 + i * 12, 10, SELTXT));
+        wrapText(note, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, L.noteY + i * 12, 10, SELTXT));
       }
     }
   }
   if (G.bagMsg) {
-    wrapText(G.bagMsg, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, VW / 2, by + bh - 42 + i * 12, 11, ACCENT, "center"));
+    wrapText(G.bagMsg, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, VW / 2, L.msgY + i * 12, 11, ACCENT, "center"));
   }
-  drawText(TEXT.bag.hint, VW / 2, by + bh - 16, 10, DIMTXT, "center");
+  drawText(TEXT.bag.hint, VW / 2, L.hintY, 10, DIMTXT, "center");
 }
 // Seasonal register status colours (Pass 18): summer keeps the exact
 // greens/greys; the awaiting grey never goes lighter — winter darkens
@@ -8810,11 +8837,31 @@ function drawRegister() {
 }
 // ---------------- the field journal (D-046) ----------------
 // One screen, four sections, left/right to switch. Every entry is
-// one line — name, then its note once found ("not yet found" until
-// then; the note is the reward for finding it). Rows are capped at
-// 51 chars at 10px so they fit the box at phone width. Everything
-// derives from live state: rescues for the Twelve, greetings for
-// animals, visits for places, the novel finds for the book's plants.
+// two lines — name, then its note once found ("not yet found" until
+// then; the note is the reward for finding it). D-054: the old
+// one-line layout ("name — note") clipped on a phone — the longest
+// rows measured 324 units against a 260-unit budget, and trimming
+// the notes was ruled out, so the layout changed instead. Two lines
+// fix it by measurement: the longest name anywhere is 114 units
+// (against a 260-unit name budget, leaf tick included) and the
+// longest note is 258 units (against a 268-unit note budget — the
+// note line gets the full box width, no tick reserve). The box
+// height follows the row count. On a short screen (landscape) where
+// two-line rows would not fit, the layout falls back to the old
+// one-line rows exactly as before — no viewport gets worse than
+// today; the wider landscape box (376) fits even the longest
+// one-line row (324 units). Everything derives from live state:
+// rescues for the Twelve, greetings for animals, visits for places,
+// the novel finds for the book's plants.
+function journalLayout(sec) {
+  const rows = journalRows(sec);
+  // two-line rows need 58 (header) + 24 per entry + 24 (footer);
+  // the fallback is the D-046 one-line layout, 250 tall, pitch 13.
+  const twoLine = (58 + rows.length * 24 + 24) <= VH - 12;
+  const bh = twoLine ? 58 + rows.length * 24 + 24 : 250;
+  const [bx, by, bw] = clampBox((VW - 376) / 2, (VH - bh) / 2, 376, bh);
+  return { rows, twoLine, bx, by, bw, bh, pitch: twoLine ? 24 : 13, noteDy: twoLine ? 12 : 0 };
+}
 function journalRows(sec) {
   if (sec === 0) {
     const rows = TEXT.plants.map(p => ({ name: p.name, note: TEXT.journal.plants[p.name], found: !!G.rescues[p.name] }));
@@ -8842,7 +8889,8 @@ function journalRows(sec) {
 }
 function drawJournal() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
-  const [bx, by, bw, bh] = clampBox((VW - 376) / 2, (VH - 250) / 2, 376, 250);
+  const L = journalLayout(G.journalSec);
+  const { bx, by, bw, bh } = L;
   drawBox(bx, by, bw, bh);
   drawText(TEXT.journal.heading, VW / 2, by + 10, 14, ACCENT, "center");
   const secs = TEXT.journal.sections;
@@ -8853,10 +8901,16 @@ function drawJournal() {
     if (i === G.journalSec) { ctx.fillStyle = boxSeason().rule; ctx.fillRect(x + 4, by + 44, tabW - 8, 2); }
   });
   ctx.fillStyle = boxSeason().rule; ctx.fillRect(bx + 18, by + 48, bw - 36, 2);
-  const rows = journalRows(G.journalSec);
+  const rows = L.rows;
   rows.forEach((r, i) => {
-    const y = by + 58 + i * 13;
-    drawText(r.name + " — " + (r.found ? r.note : TEXT.journal.notYet), bx + 18, y, 10, r.found ? INK : DIMTXT);
+    const y = by + 58 + i * L.pitch;
+    const col = r.found ? INK : DIMTXT;
+    if (L.twoLine) { // D-054: name over its note — nothing can clip
+      drawText(r.name, bx + 18, y, 10, col);
+      drawText(r.found ? r.note : TEXT.journal.notYet, bx + 18, y + L.noteDy, 10, col);
+    } else { // short-screen fallback: the old one-line layout
+      drawText(r.name + " — " + (r.found ? r.note : TEXT.journal.notYet), bx + 18, y, 10, col);
+    }
     if (r.found) { // D-048 R46: a small leaf tick at the right edge of a found row
       const lx = bx + bw - 26, ly = y + 5;
       ctx.fillStyle = "#3e8e3e";
