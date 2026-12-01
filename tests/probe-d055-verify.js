@@ -3,7 +3,7 @@
 // slot, hint in flow), so the description can never reach the
 // message line. Checked in-page against the real bagLayout()
 // geometry, at the 13-row maximum and at a typical 3-item bag, plus
-// a landscape leg for the short-screen fallback (old fixed box).
+// a landscape leg for the short-screen scroll layout (D-056).
 const lib = require('./lib');
 const { launch, check, info, summary, sleep, shot, st, ev, tap, newGameViaUI } = lib;
 
@@ -35,22 +35,27 @@ async function closeBag(page) {
 
 // the geometry contract, read from the live layout: description
 // (2 lines) ends above the note slot, the note slot ends above the
-// message slot, the hint sits inside the box, the box fits.
-async function checkBagGeometry(page, label, expectLegacy) {
+// message slot, the hint sits inside the box, the box fits. The
+// same contract holds in scroll mode (D-056): the list area is
+// shorter but desc/note/message/hint are still stacked in flow.
+// (D-056: the "hint 16px above the box bottom" check only holds in
+// the content-sized mode — in scroll mode the box is full-height
+// and vis is floored, so up to 15px of slack sits below the hint.)
+async function checkBagGeometry(page, label, expectScroll) {
   const L = await ev(page, () => {
     const H = window.__HSS, l = H.bagLayout();
-    return { legacy: l.legacy, rows: l.rows.length, bx: l.bx, by: l.by, bw: l.bw, bh: l.bh,
+    return { scroll: l.scroll, vis: l.vis, top: l.top, rows: l.rows.length, bx: l.bx, by: l.by, bw: l.bw, bh: l.bh,
       descY: l.descY, noteY: l.noteY, msgY: l.msgY, hintY: l.hintY, VH: H.VH };
   });
-  check(label + ': legacy=' + expectLegacy, L.legacy === expectLegacy, 'legacy=' + L.legacy + ' VH=' + L.VH);
-  if (!expectLegacy) {
-    check(label + ': box fits the screen (bh ' + L.bh + ' <= VH-12 ' + (L.VH - 12) + ')', L.bh <= L.VH - 12, 'bh=' + L.bh + ' VH=' + L.VH);
-    check(label + ': message clears the description (' + L.msgY + ' - ' + (L.descY + 22) + ' = ' + (L.msgY - L.descY - 22) + 'px)', L.msgY - L.descY - 22 >= 30, 'msgY=' + L.msgY + ' descY=' + L.descY);
-    check(label + ': message clears the note slot (' + L.msgY + ' - ' + (L.noteY + 22) + ' = ' + (L.msgY - L.noteY - 22) + 'px)', L.msgY - L.noteY - 22 >= 8, 'msgY=' + L.msgY + ' noteY=' + L.noteY);
-    check(label + ': hint sits inside the box (hint ' + L.hintY + ' + 10 <= bottom ' + (L.by + L.bh) + ')', L.hintY + 10 <= L.by + L.bh, 'hintY=' + L.hintY + ' bottom=' + (L.by + L.bh));
+  check(label + ': scroll=' + expectScroll, L.scroll === expectScroll, 'scroll=' + L.scroll + ' VH=' + L.VH);
+  check(label + ': box fits the screen (bh ' + L.bh + ' <= VH-12 ' + (L.VH - 12) + ')', L.bh <= L.VH - 12, 'bh=' + L.bh + ' VH=' + L.VH);
+  check(label + ': message clears the description (' + L.msgY + ' - ' + (L.descY + 22) + ' = ' + (L.msgY - L.descY - 22) + 'px)', L.msgY - L.descY - 22 >= 30, 'msgY=' + L.msgY + ' descY=' + L.descY);
+  check(label + ': message clears the note slot (' + L.msgY + ' - ' + (L.noteY + 22) + ' = ' + (L.msgY - L.noteY - 22) + 'px)', L.msgY - L.noteY - 22 >= 8, 'msgY=' + L.msgY + ' noteY=' + L.noteY);
+  check(label + ': hint sits inside the box (hint ' + L.hintY + ' + 10 <= bottom ' + (L.by + L.bh) + ')', L.hintY + 10 <= L.by + L.bh, 'hintY=' + L.hintY + ' bottom=' + (L.by + L.bh));
+  if (!expectScroll) {
     check(label + ': hint is 16px above the box bottom', L.hintY === L.by + L.bh - 16, 'hintY=' + L.hintY + ' bottom=' + (L.by + L.bh));
   }
-  info(label + ': ' + L.rows + ' rows, box ' + L.bw + 'x' + L.bh + ', descY=' + L.descY + ' msgY=' + L.msgY + ' hintY=' + L.hintY);
+  info(label + ': ' + L.rows + ' rows, box ' + L.bw + 'x' + L.bh + ', descY=' + L.descY + ' msgY=' + L.msgY + ' hintY=' + L.hintY + (L.scroll ? ' vis=' + L.vis + ' top=' + L.top : ''));
   return L;
 }
 
@@ -110,9 +115,10 @@ async function bagState(page) {
     summary('d055-portrait');
   } finally { await browser.close(); }
 
-  // Landscape leg: short screen — the content-sized box would not
-  // fit, so the old fixed 300 box is used. It must still open and
-  // work; the 9+-row overlap survives there (flagged in the log).
+  // Landscape leg (D-056): short screen — the content-sized box
+  // would not fit, so the list SCROLLS now; the old fixed 300 box
+  // and its 9+-row overlap are gone. Same geometry contract as
+  // portrait, with scroll engaged.
   const lb = await launch({ viewport: { width: 780, height: 360 }, touch: true, clearSave: true });
   try {
     const page2 = lb.page;

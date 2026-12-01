@@ -3550,7 +3550,7 @@ const G = {
   tiles: null, cols: 0, rows: 0, startTile: { x: 0, y: 0 }, endTile: { x: 0, y: 0 },
   time: 0, titleSel: 0, selIdx: 0, controlsFrom: "title", pauseSel: 0,
   dialogue: null, choice: null, battle: null, battleFx: 0, shop: null,
-  paused: false, registerOpen: false, mapOpen: false, bagOpen: false, bagSel: 0, bagMsg: null, intro: null,
+  paused: false, registerOpen: false, mapOpen: false, bagOpen: false, bagSel: 0, bagTop: 0, bagMsg: null, intro: null,
   journalOpen: false, journalSec: 0,
   visited: null, _visCell: -1, _visitedVer: 0,
   hasSave: slotHas(1),
@@ -8725,24 +8725,38 @@ function useBagItem(key) {
 // (2 lines, kept even when the selected row shows no note, so the
 // message and hint never jump as the cursor moves), the message slot
 // (2 lines, kept even with no message), the hint — and the box
-// height follows: 164 + rows*16 (372 at the 13-row maximum). On a
-// short screen where that would not fit, it falls back to the old
-// fixed 300 box with the message anchored at the bottom, exactly as
-// before — no viewport gets worse than today (the 9+-row overlap
-// survives there; only a scrolling list would fix a 372-unit box
-// in 304 units of height, and that is a behaviour change, not a
-// layout one).
+// height follows: 164 + rows*16 (372 at the 13-row maximum).
+// D-056: on a short screen where that box would not fit
+// (164 + rows*16 > VH - 12, e.g. a 13-row bag in landscape at
+// VH~316), the row list SCROLLS instead of falling back to the old
+// fixed box. The box goes full-height (VH - 12) and shows as many
+// rows as fit in the space left after the fixed header (58) and the
+// fixed below-list block (106: gap + description + note slot +
+// message slot + hint) — 8 of 13 rows at VH 316. The window
+// follows the cursor (G.bagTop, kept here so it also repairs
+// programmatic cursor moves); the cursor itself still wraps at the
+// ends exactly as before, and wrapping snaps the window to the top
+// or bottom. Portrait is untouched: the content-sized box, no
+// scrolling, bagTop forced to 0.
 function bagLayout() {
   const rows = bagRows();
   const bhNew = 164 + rows.length * 16;
-  const legacy = bhNew > VH - 12;
-  const bh = legacy ? 300 : bhNew;
+  const scroll = bhNew > VH - 12;
+  const bh = scroll ? VH - 12 : bhNew;
   const [bx, by, bw] = clampBox((VW - 360) / 2, (VH - bh) / 2, 360, bh);
-  const descY = by + 58 + rows.length * 16 + 8;
-  return { rows, legacy, bx, by, bw, bh,
+  const vis = scroll ? Math.max(1, Math.floor((bh - 164) / 16)) : rows.length;
+  if (typeof G.bagTop !== "number" || isNaN(G.bagTop)) G.bagTop = 0; // old saves predate D-056
+  if (scroll) {
+    if (G.bagSel < G.bagTop) G.bagTop = G.bagSel;
+    if (G.bagSel >= G.bagTop + vis) G.bagTop = G.bagSel - vis + 1;
+    if (G.bagTop > Math.max(0, rows.length - vis)) G.bagTop = Math.max(0, rows.length - vis);
+    if (G.bagTop < 0) G.bagTop = 0;
+  } else G.bagTop = 0;
+  const descY = by + 58 + vis * 16 + 8;
+  return { rows, scroll, vis, top: G.bagTop, bx, by, bw, bh,
     descY, noteY: descY + 26,
-    msgY: legacy ? by + bh - 42 : descY + 56,
-    hintY: legacy ? by + bh - 16 : descY + 82 };
+    msgY: descY + 56,
+    hintY: descY + 82 };
 }
 function drawBag() {
   ctx.fillStyle = "rgba(8,14,6,0.6)"; ctx.fillRect(0, 0, VW, VH);
@@ -8757,21 +8771,40 @@ function drawBag() {
     drawText(TEXT.bag.empty, VW / 2, by + 70, 11, INK, "center");
   } else {
     if (G.bagSel >= rows.length) G.bagSel = rows.length - 1;
-    rows.forEach((k, i) => {
-      const y = by + 58 + i * 16;
+    // D-056: in scroll mode only the window [top, top+vis) is drawn;
+    // in the content-sized mode the window is the whole list.
+    const start = L.scroll ? L.top : 0;
+    const end = L.scroll ? Math.min(rows.length, L.top + L.vis) : rows.length;
+    for (let i = start; i < end; i++) {
+      const k = rows[i];
+      const y = by + 58 + (i - start) * 16;
       if (k === "feed") { // D-053: the feed row shows the loose-berry count
         const im = IMG.items.blueberries;
         if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
         if (i === G.bagSel) drawText(">", bx + 34, y, 12, SELTXT);
         drawText(TEXT.bag.feedName + " x" + G.berries, bx + 48, y, 11, INK);
-        return;
+        continue;
       }
       const def = TEXT.items[k];
       const im = IMG.items[k];
       if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
       if (i === G.bagSel) drawText(">", bx + 34, y, 12, SELTXT);
       drawText(def.name + " x" + G.bag[k], bx + 48, y, 11, INK);
-    });
+    }
+    // D-056: scroll indicator — small gold triangles at the right
+    // edge of the list area (the register's sparkle gold), shown
+    // only in scroll mode and only in the direction with more rows.
+    if (L.scroll) {
+      ctx.fillStyle = "#c98a2a";
+      const tx = bx + bw - 16;
+      if (L.top > 0) { // more above
+        ctx.beginPath(); ctx.moveTo(tx, by + 58 + 2); ctx.lineTo(tx + 8, by + 58 + 2); ctx.lineTo(tx + 4, by + 58 - 4); ctx.closePath(); ctx.fill();
+      }
+      if (L.top + L.vis < rows.length) { // more below
+        const dy = by + 58 + L.vis * 16;
+        ctx.beginPath(); ctx.moveTo(tx, dy - 8); ctx.lineTo(tx + 8, dy - 8); ctx.lineTo(tx + 4, dy - 2); ctx.closePath(); ctx.fill();
+      }
+    }
     const selKey = rows[G.bagSel];
     if (selKey) {
       wrapText(selKey === "feed" ? TEXT.bag.feedDesc : TEXT.items[selKey].desc, clamp(Math.floor((bw - 32) / 6.02), 20, 62)).slice(0, 2).forEach((ln, i) => drawText(ln, bx + 18, L.descY + i * 12, 10, DIMTXT));
@@ -9048,7 +9081,7 @@ function update(dt) {
       if (Input.down()) G.pauseSel = (G.pauseSel + 1) % opts;
       if (Input.confirm()) {
         if (G.pauseSel === 0) G.paused = false;
-        else if (G.pauseSel === 1) { G.paused = false; G.bagOpen = true; G.bagSel = 0; G.bagMsg = null; }
+        else if (G.pauseSel === 1) { G.paused = false; G.bagOpen = true; G.bagSel = 0; G.bagTop = 0; G.bagMsg = null; }
         else if (G.pauseSel === 2) { G.paused = false; G.mapOpen = true; }
         else if (G.pauseSel === 3) { G.paused = false; G.registerOpen = true; }
         else if (G.pauseSel === 4) { G.paused = false; G.journalOpen = true; G.journalSec = 0; }
