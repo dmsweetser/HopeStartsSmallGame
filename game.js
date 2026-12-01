@@ -94,8 +94,107 @@ function pickWeighted(rng, pairs) { // [[value, weight], ...]
 const IMG = { foes: {}, items: {}, cast: {}, walk: {} };
 function loadImg(store, key, path) {
   const im = new Image();
+  im.onload = function () {
+    // Fill transparent pixels (e.g. eyes) with white so sprites
+    // never render with see-through holes. We isolate the sprite's
+    // own silhouette, then flood-fill transparent holes (eyes,
+    // nostrils, etc.) with white while keeping the sprite's
+    // transparent margins intact.
+    const c = document.createElement("canvas");
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const g = c.getContext("2d");
+    // 1) Draw sprite to get pixel data
+    g.drawImage(im, 0, 0);
+    const imgData = g.getImageData(0, 0, c.width, c.height);
+    const d = imgData.data;
+    const w = c.width, h = c.height;
+
+    // 2) Find the bounding box of all opaque/semi-opaque pixels
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const a = d[(y * w + x) * 4 + 3];
+        if (a > 0) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    // 3) Flood-fill transparent holes inside the bounding box with white.
+    //    A pixel is a "hole" if it's transparent and would be inside the
+    //    sprite's outline. We use a simple approach: for each transparent
+    //    pixel in the bounding box, check if it's surrounded by opaque
+    //    pixels in all 4 cardinal directions within a small radius.
+    //    More robust: walk from the border inward, mark everything
+    //    reachable as "background", and fill the rest as "holes".
+    const visited = new Uint8Array(w * h);
+
+    function isOpaque(px, py) {
+      if (px < 0 || py < 0 || px >= w || py >= h) return true; // border = wall
+      return d[(py * w + px) * 4 + 3] > 0;
+    }
+
+    // BFS from the bounding-box edges inward; reachable transparent
+    // pixels are "outside" the sprite. Everything else is a hole.
+    const queue = [];
+    for (let x = minX; x <= maxX; x++) {
+      if (!visited[minY * w + x] && !isOpaque(x, minY)) {
+        visited[minY * w + x] = 1; queue.push(x, minY);
+      }
+      if (!visited[maxY * w + x] && !isOpaque(x, maxY)) {
+        visited[maxY * w + x] = 1; queue.push(x, maxY);
+      }
+    }
+    for (let y = minY; y <= maxY; y++) {
+      if (!visited[y * w + minX] && !isOpaque(minX, y)) {
+        visited[y * w + minX] = 1; queue.push(minX, y);
+      }
+      if (!visited[y * w + maxX] && !isOpaque(maxX, y)) {
+        visited[y * w + maxX] = 1; queue.push(maxX, y);
+      }
+    }
+
+    let qi = 0;
+    while (qi < queue.length) {
+      const cx = queue[qi++], cy = queue[qi++];
+      for (const [nx, ny] of [[cx-1,cy],[cx+1,cy],[cx,cy-1],[cx,cy+1]]) {
+        const ni = ny * w + nx;
+        if (ni >= 0 && ni < w * h && !visited[ni] && !isOpaque(nx, ny)) {
+          visited[ni] = 1;
+          queue.push(nx, ny);
+        }
+      }
+    }
+
+    // 4) Fill all unvisited transparent pixels inside the bounding box
+    //    with white (255, 255, 255, 255).
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] === 0 && !visited[y * w + x]) {
+          d[i] = 255; d[i+1] = 255; d[i+2] = 255; d[i+3] = 255;
+        }
+      }
+    }
+
+    g.putImageData(imgData, 0, 0);
+    store[key] = c;
+  };
   im.src = path;
+  // If the image is already cached (complete before onload fires),
+  // process it immediately.
+  if (im.complete && im.naturalWidth > 0) im.onload();
   store[key] = im;
+}
+// Lightweight readiness check that works for both Image and Canvas.
+function imgReady(im) {
+  if (!im) return false;
+  if (im.complete && im.naturalWidth > 0) return true;   // Image
+  if (im.width > 0 && im.height > 0) return true;         // Canvas
+  return false;
 }
 ["beetle", "bird", "deer", "chokeweed", "goose", "frost", "stag", "barber"]
   .forEach(k => loadImg(IMG.foes, k, "assets/sprites/enemies/" + k + ".png"));
@@ -721,7 +820,7 @@ function drawAlvinSprite(g, px, py, frame, flip, sc) {
 // (The code-drawn figures remain only as a pre-load fallback.)
 function castImg(key) {
   const im = IMG.cast[key];
-  return (im && im.complete && im.naturalWidth > 0) ? im : null;
+  return (im && imgReady(im)) ? im : null;
 }
 function drawCastChar(g, key, cx, feetY, widthPx, opts) {
   opts = opts || {};
@@ -738,7 +837,7 @@ function drawCastChar(g, key, cx, feetY, widthPx, opts) {
     }
     return;
   }
-  const w = widthPx, h = w * im.naturalHeight / im.naturalWidth;
+  const w = widthPx, h = w * im.height / im.width;
   g.save();
   g.translate(cx, feetY + bob);
   if (opts.tilt) g.rotate(opts.tilt);
@@ -756,16 +855,16 @@ function drawCastChar(g, key, cx, feetY, widthPx, opts) {
 // (a plain glide) until a sheet is dropped in.
 function walkImg(key) {
   const im = IMG.walk[key];
-  return (im && im.complete && im.naturalWidth > 0) ? im : null;
+  return (im && imgReady(im)) ? im : null;
 }
 const WALK_META = {};
 function walkMeta(key, im) {
   if (WALK_META[key]) return WALK_META[key];
-  const cw = im.naturalWidth / 5, ch = im.naturalHeight / 4;
+  const cw = im.width / 5, ch = im.height / 4;
   const meta = { cw: cw, ch: ch, l: 0, t: 0, r: cw, b: ch };
   try { // union of every cell's content box, so all frames share one trim
     const c = document.createElement("canvas");
-    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    c.width = im.width; c.height = im.height;
     const g = c.getContext("2d");
     g.drawImage(im, 0, 0);
     const data = g.getImageData(0, 0, c.width, c.height).data;
@@ -6805,8 +6904,8 @@ function drawSelect() {
       if (!drawWalkPortrait(ctx, e.key, x, y + 52 - ph, ph)) {
         if (e.type === "lead") {
           const im = IMG.cast[e.key];
-          if (im && im.complete && im.naturalWidth > 0) {
-            const pw = ph * im.naturalWidth / im.naturalHeight;
+          if (im && imgReady(im)) {
+            const pw = ph * im.width / im.height;
             ctx.drawImage(im, x - pw / 2, y + 52 - ph, pw, ph);
           } else {
             ctx.fillStyle = "#d8d4c4"; ctx.fillRect(x - 16, y + 6, 32, 40);
@@ -7565,9 +7664,9 @@ function drawBattle() {
       drawThief(ctx, 330 + shakeX, 128, foeCap, "left");
       foeW = 60;
     }
-  } else if (fim && fim.complete && fim.naturalWidth > 0) {
-    const sc = Math.min(foeCap / fim.naturalWidth, foeCap / fim.naturalHeight);
-    const w = fim.naturalWidth * sc, h = fim.naturalHeight * sc;
+  } else if (fim && imgReady(fim)) {
+    const sc = Math.min(foeCap / fim.width, foeCap / fim.height);
+    const w = fim.width * sc, h = fim.height * sc;
     foeW = w;
     ctx.drawImage(fim, 330 - w / 2 + shakeX, 128 - h, w, h);
   } else {
@@ -7762,7 +7861,7 @@ function drawShop() {
     if (row.type === "leave") { drawText(TEXT.shop.leave, bx + 30, y, 11, INK); return; }
     const def = TEXT.items[row.key];
     const im = IMG.items[row.key];
-    if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 28, y - 2, 16, 16);
+    if (im && imgReady(im)) ctx.drawImage(im, bx + 28, y - 2, 16, 16);
     drawText(def.name + (G.bag[row.key] ? " x" + G.bag[row.key] : ""), bx + 50, y, 11, INK);
     const right = (def.kind !== "food" && hasItem(row.key)) ? TEXT.shop.owned : shopPrice(row.key) + " " + TEXT.shop.berries;
     drawText(right, bx + w - 16, y, 11, DIMTXT, "right");
@@ -8496,8 +8595,8 @@ function drawIntroScatter(I) {
   else if (t < 4.2) gooseX = lerp(580, 404, seg(t, 2.5, 4.2));
   else gooseX = lerp(404, 600, seg(t, 4.2, 6.0));
   const gim = IMG.foes.goose;
-  if (gim && gim.complete && gim.naturalWidth > 0) {
-    const gw = 42, gh = gw * gim.naturalHeight / gim.naturalWidth;
+  if (gim && imgReady(gim)) {
+    const gw = 42, gh = gw * gim.height / gim.width;
     ctx.fillStyle = "rgba(30,45,25,0.28)"; // D-048 R20: the goose's own ground shadow
     ctx.beginPath(); ctx.ellipse(gooseX, 252, 18, 3, 0, 0, 7); ctx.fill();
     ctx.drawImage(gim, gooseX - gw / 2, 250 - gh, gw, gh);
@@ -8780,14 +8879,14 @@ function drawBag() {
       const y = by + 58 + (i - start) * 16;
       if (k === "feed") { // D-053: the feed row shows the loose-berry count
         const im = IMG.items.blueberries;
-        if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
+        if (im && imgReady(im)) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
         if (i === G.bagSel) drawText(">", bx + 34, y, 12, SELTXT);
         drawText(TEXT.bag.feedName + " x" + G.berries, bx + 48, y, 11, INK);
         continue;
       }
       const def = TEXT.items[k];
       const im = IMG.items[k];
-      if (im && im.complete && im.naturalWidth > 0) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
+      if (im && imgReady(im)) ctx.drawImage(im, bx + 18, y - 9, 12, 12);
       if (i === G.bagSel) drawText(">", bx + 34, y, 12, SELTXT);
       drawText(def.name + " x" + G.bag[k], bx + 48, y, 11, INK);
     }

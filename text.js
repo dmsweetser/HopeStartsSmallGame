@@ -424,7 +424,7 @@ plants: [
     find: [
       "A blueberry bush in a cracked pot, right where the yard gives up and the road begins.",
       "FRANK: HOPE. First of the twelve, and she started it all in a windowsill.",
-      "She's root-bound and thirsty, but she's alive. Everything God keeps alive is worth carrying.",
+      "She's root-bound and thirsty, but she's alive. Thank you Father!",
     ],
     tend: [
       { prompt: "The pot is choked with crabgrass.", good: "Clear the weeds",

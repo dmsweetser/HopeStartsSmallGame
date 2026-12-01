@@ -1,535 +1,235 @@
 Hope Starts Small — end-to-end playtest, full arc
-Started: 2026-11-29 23:02:11 UTC — tree at d999096
+Started: 2026-12-01 10:11:09 UTC — tree at 5d75a29
 Sections run strictly sequentially, one browser at a time.
 
 ===== t01-boot =====
-PASS boot: mode is title
-PASS boot: world ready (world.json loaded)
-INFO world counts: {"sites":12,"wild":84,"forage":107,"stands":4,"houses":220,"cols":813,"rows":467}
-PASS world: 12 rescue sites placed
-PASS world: 84 wild plants placed
-PASS world: 4 stands placed
-PASS world: forage nodes placed (>=100)
-PASS boot: zero console/page errors
-PASS boot: zero failed game requests
-INFO external (analytics) request failures, not game assets: REQFAIL http://gc.zgo.at/count.js :: net::ERR_EMPTY_RESPONSE | REQFAIL http://gc.zgo.at/count.js :: net::ERR_EMPTY_RESPONSE
-PASS title: book links visible on title
-SHOT t01-title.png
-PASS title: no save -> hasSave false
-PASS cutscene: NEW GAME starts intro
-PASS cutscene: book links hidden during intro
-SHOT t01-intro-step0.png
-SHOT t01-intro-step1.png
-SHOT t01-intro-step2.png
-SHOT t01-intro-step3.png
-SHOT t01-intro-step4.png
-SHOT t01-intro-step5.png
-SHOT t01-intro-step6.png
-PASS cutscene: all 7 steps rendered
-PASS cutscene: ends at character select
-PASS cutscene: no errors during intro
-PASS select: Esc returns to title
-PASS cutscene: restarts on NEW GAME
-INFO mid-scene state: {"step":1,"line":0,"t":0.13330000000000292}
-PASS cutscene: B (x) skips mid-scene to select
-PASS select: lead frank starts play
-PASS select: frank starts with watering can
-PASS select: frank starts with 8 berries
-PASS select: frank Alvin full HP at L1 (22)
-PASS select: frank autosaved on new game
-PASS select: frank no errors
-SHOT t01-select-frank-started.png
-PASS select: lead constance starts play
-PASS select: constance starts with watering can
-PASS select: constance starts with 8 berries
-PASS select: constance Alvin full HP at L1 (22)
-PASS select: constance autosaved on new game
-PASS select: constance no errors
-PASS select: lead jeremiah starts play
-PASS select: jeremiah starts with watering can
-PASS select: jeremiah starts with 8 berries
-PASS select: jeremiah Alvin full HP at L1 (22)
-PASS select: jeremiah autosaved on new game
-PASS select: jeremiah no errors
-PASS select: lead zoey starts play
-PASS select: zoey starts with watering can
-PASS select: zoey starts with 8 berries
-PASS select: zoey Alvin full HP at L1 (22)
-PASS select: zoey autosaved on new game
-PASS select: zoey no errors
-PASS select: lead lily starts play
-PASS select: lily starts with watering can
-PASS select: lily starts with 8 berries
-PASS select: lily Alvin full HP at L1 (22)
-PASS select: lily autosaved on new game
-PASS select: lily no errors
-PASS select: lead oma starts play
-PASS select: oma starts with watering can
-PASS select: oma starts with 8 berries
-PASS select: oma Alvin full HP at L1 (22)
-PASS select: oma autosaved on new game
-PASS select: oma no errors
-SHOT t01-select.png
-PASS select: right-arrow cycles to last lead (oma)
-PASS select: right-arrow wraps to first lead
-== t01: 56 passed, 0 failed ==
------ t01-boot exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module 'playwright-core'
+Require stack:
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t01-boot.js
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1679:12)
+    at require (node:internal/modules/helpers:196:16)
+    at Object.<anonymous> (/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js:6:22)
+    at Module._compile (node:internal/modules/cjs/loader:1934:14) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js',
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t01-boot.js'
+  ]
+}
+
+Node.js v26.7.0
+----- t01-boot exit=1 -----
 
 ===== t02-overworld =====
-PASS overworld: starts at house doorstep area
-SHOT t02-spawn.png
-PASS overworld: walk down moves player
-PASS overworld: facing follows walk (down)
-PASS overworld: walk right moves player
-PASS overworld: facing follows walk (right)
-PASS overworld: walk up moves player
-PASS overworld: facing follows walk (up)
-PASS overworld: walk left moves player
-PASS overworld: facing follows walk (left)
-SHOT t02-west25.png
-PASS overworld: camera follows (view changes as player moves west)
-INFO walkTo: unpinned at 403,1 (wiggle freed the player; avoiding that tile)
-PASS collision: cannot walk into water
-INFO walkTo: unpinned at 440,1 (wiggle freed the player; avoiding that tile)
-PASS collision: cannot walk into trees
-INFO walkTo: no BFS path from 686,203 to 686,201
-PASS collision: cannot walk through the house
-PASS overworld: clock advances (~2.4 game-min per real second)
-PASS overworld: day rolls over at midnight (pre-endgame)
-PASS forage: picking a bramble adds 3-7 berries
-PASS forage: same bramble is picked clean for the day
-PASS overworld: no errors through movement/collision/forage
-PASS encounter: found a pacing patch
-PASS encounter: walking the grass starts a battle
-PASS encounter: battle has a foe and flash/intro state
-SHOT t02-battle-random.png
-PASS encounter: RUN escapes the battle
-PASS encounter: no errors
-PASS battle: startBattle opens after flash
-SHOT t02-battle-menu.png
-PASS battle: FIGHT/Bark wins and grants XP
-PASS battle: Alvin survives a beetle
-PASS battle: CALM can end a trial without a fight
-PASS battle: failed CALM costs a turn (foe acts, back to menu)
-PASS battle: BAG compost damages foe by 6
-PASS battle: BAG blueberries heal Alvin (+10, pre-foe-hit hp was 5)
-PASS battle: flagging wakes at the rest point at full HP
-PASS battle: flagging spills 10% of berries
-PASS battle: no errors through battle mechanics
-PASS battle: LEAD command works for frank
-PASS battle: no errors for lead frank
-PASS battle: LEAD command works for constance
-PASS battle: no errors for lead constance
-PASS battle: LEAD command works for jeremiah
-PASS battle: no errors for lead jeremiah
-PASS battle: LEAD command works for zoey
-PASS battle: no errors for lead zoey
-PASS battle: LEAD command works for lily
-PASS battle: no errors for lead lily
-PASS battle: LEAD command works for oma
-PASS battle: no errors for lead oma
-PASS levels: L1 knows only Bark + Nudge
-PASS levels: honest wins level Alvin to 5
-PASS levels: Bound learned at L5
-PASS levels: max HP at L5 is 33 (22 + 4*8/3)
-PASS levels: no errors
-== t02: 50 passed, 0 failed ==
------ t02-overworld exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module 'playwright-core'
+Require stack:
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t02-overworld.js
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1679:12)
+    at require (node:internal/modules/helpers:196:16)
+    at Object.<anonymous> (/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js:6:22)
+    at Module._compile (node:internal/modules/cjs/loader:1934:14) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js',
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t02-overworld.js'
+  ]
+}
+
+Node.js v26.7.0
+----- t02-overworld exit=1 -----
 
 ===== t03-rescues =====
-PASS rescues: 12 sites present
-INFO sites: HOPE@684,206(tend) LAMPLIGHT@648,214(battle:beetle) VESPER@597,250(tend) GIDEON@548,225(battle:deer) RUTH@499,252(tend) ESTHER@459,222(tend) NAOMI@408,246(battle:chokeweed) SELAH@354,152(battle:frost) AMOS@318,232(tend) EDEN@282,208(battle:bird) PSALM@250,140(battle:goose) BERRYHILL@213,255(tend)
-PASS rescue 1/12: HOPE (tend)
-PASS rescue HOPE: register count is 1
-INFO trek attempt 1 to 648,215 fought bird 13/13 -> hp 24/25 at 670,212
-PASS rescue 2/12: LAMPLIGHT (battle)
-PASS rescue LAMPLIGHT: register count is 2
-INFO trek attempt 1 to 597,251 fought beetle 17/17 -> hp 21/27 at 617,243
-PASS rescue 3/12: VESPER (tend)
-PASS rescue VESPER: register count is 3
-PASS rescue 4/12: GIDEON (battle)
-PASS rescue GIDEON: register count is 4
-PASS rescue 5/12: RUTH (tend)
-PASS rescue RUTH: register count is 5
-INFO trek attempt 1 to 459,223 fought deer 29/29 -> hp 15/30 at 498,234
-PASS rescue 6/12: ESTHER (tend)
-PASS rescue ESTHER: register count is 6
-INFO pre-trek rest for NAOMI: rested
-INFO trek attempt 1 to 408,247 fought deer 31/31 -> hp 21/33 at 470,247
-PASS rescue 7/12: NAOMI (battle)
-PASS rescue NAOMI: register count is 7
-INFO pre-trek rest for SELAH: rested
-INFO trek attempt 1 to 354,153 fought chokeweed 25/25 -> hp 19/33 at 463,179
-INFO trek attempt 2 to 354,153 fought bird 20/20 -> hp 24/33 at 423,153
-INFO trek attempt 3 to 354,153 fought chokeweed 28/28 -> hp 26/35 at 371,153
-PASS rescue 8/12: SELAH (battle)
-PASS rescue SELAH: register count is 8
-INFO walkTo: unpinned at 319,139 (wiggle freed the player; avoiding that tile)
-INFO pre-trek rest for AMOS: rested
-INFO trek attempt 1 to 318,233 fought chokeweed 30/30 -> hp 20/35 at 290,233
-PASS rescue 9/12: AMOS (tend)
-PASS rescue AMOS: register count is 9
-INFO pre-trek rest for EDEN: rested
-PASS rescue 10/12: EDEN (battle)
-PASS rescue EDEN: register count is 10
-INFO trek attempt 1 to 250,141 fought bird 24/24 -> hp 27/38 at 255,141
-PASS rescue 11/12: PSALM (battle)
-PASS rescue PSALM: register count is 11
-INFO pre-trek rest for BERRYHILL: rested
-INFO trek attempt 1 to 213,256 fought stag 99/99 BOSS -> hp 38/38 at 268,241
-INFO trek attempt 2 to 213,256 fought stag 99/99 BOSS -> hp 38/38 at 268,241
-INFO trek attempt 3 to 213,256 fought stag 99/99 BOSS -> hp 8/38 at 245,256
-INFO trek rest after battle: rested hp 38
-INFO trek attempt 4 to 213,256 fought barber 88/88 BOSS -> hp 11/38 at 215,256
-INFO trek rest after battle: rested hp 38
-INFO trek attempt 5 to 213,256 fought chokeweed 34/34 -> hp 27/38 at 213,256
-PASS rescue 12/12: BERRYHILL (tend)
-PASS rescue BERRYHILL: register count is 12
-INFO after trek: lv 7 xp 127 berries 6 bosses {"stag":true,"barber":true}
-PASS boss: THE STAG triggered on the road and was beaten
-PASS boss: THE BARBER triggered on the road and was beaten
-PASS boss: CALM is refused above 35% HP (boss gate)
-PASS boss: below-gate CALM re-fight won (≤3 attempts, L10 + honey)
-PASS register: R opens the register
-SHOT t03-register-full.png
-PASS register: shows 12/12 rescued
-PASS register: R closes the register
-PASS rescues: no errors across the whole trek
-== t03: 33 passed, 0 failed ==
------ t03-rescues exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t03-rescues.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v26.7.0
+----- t03-rescues exit=1 -----
 
 ===== t04-wild =====
-PASS wild: 84 plants on the map
-INFO walking sample: 17@689,288 26@733,208 48@719,220
-PASS wild: plant 17 collected by stepping on it (walked)
-PASS wild: plant 26 collected by stepping on it (walked)
-PASS wild: plant 48 collected by stepping on it (walked)
-PASS wild-run: all 12 rescues completed
-INFO sweep: 81 wild plants remaining
-PASS wild: full sweep collected every remaining plant
-PASS wild: TOTAL GATHER is 96 (12 + 84)
-PASS wild: FULL GATHER flag set at 96
-PASS wild: register opens after full gather
-SHOT t04-register-full-gather.png
-PASS wild: no errors across the sweep
-== t04: 10 passed, 0 failed ==
------ t04-wild exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t04-wild.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v26.7.0
+----- t04-wild exit=1 -----
 
 ===== t05-economy =====
-PASS economy: 4 stands on the map
-PASS economy: stand 0 (Deerbrook Stand) opens
-PASS economy: stand 0 rows match catalogue rules
-PASS economy: stand 0 sells NO blueberries
-SHOT t05-shop-stand0.png
-PASS economy: stand 0 basket priced at list for Frank
-PASS economy: buy basket @stand0 charges exactly 14
-PASS economy: stand 0 honey priced at list for Frank
-PASS economy: buy honey @stand0 charges exactly 22
-PASS economy: stand 0 watering-can priced at list for Frank
-PASS economy: buy owned watering-can @stand0 is refused without charge
-PASS economy: stand 0 compost priced at list for Frank
-PASS economy: buy compost @stand0 charges exactly 8
-PASS economy: stand 0 lantern priced at list for Frank
-PASS economy: buy lantern @stand0 charges exactly 16
-PASS economy: re-buying owned lantern is refused without charge
-PASS economy: stand 0 rest restores Alvin and closes shop
-PASS economy: stand 0 rest moves the rest point here
-PASS economy: stand 0 refuses a sale at 0 berries
-PASS economy: stand 0 Leave closes the shop
-PASS economy: stand 1 (Midway Stand) opens
-PASS economy: stand 1 rows match catalogue rules
-PASS economy: stand 1 sells NO blueberries
-PASS economy: stand 1 basket priced at list for Frank
-PASS economy: buy basket @stand1 charges exactly 14
-PASS economy: stand 1 honey priced at list for Frank
-PASS economy: buy honey @stand1 charges exactly 22
-PASS economy: stand 1 watering-can priced at list for Frank
-PASS economy: buy owned watering-can @stand1 is refused without charge
-PASS economy: stand 1 shears priced at list for Frank
-PASS economy: buy shears @stand1 charges exactly 18
-PASS economy: re-buying owned shears is refused without charge
-PASS economy: stand 1 trowel priced at list for Frank
-PASS economy: buy trowel @stand1 charges exactly 15
-PASS economy: re-buying owned trowel is refused without charge
-PASS economy: stand 1 compost priced at list for Frank
-PASS economy: buy compost @stand1 charges exactly 8
-PASS economy: stand 1 seedlings priced at list for Frank
-PASS economy: buy seedlings @stand1 charges exactly 25
-PASS economy: re-buying owned seedlings is refused without charge
-PASS economy: stand 1 lantern priced at list for Frank
-PASS economy: buy owned lantern @stand1 is refused without charge
-PASS economy: stand 1 rest restores Alvin and closes shop
-PASS economy: stand 1 rest moves the rest point here
-PASS economy: stand 1 refuses a sale at 0 berries
-PASS economy: stand 1 Leave closes the shop
-PASS economy: stand 2 (Riverside Stand) opens
-PASS economy: stand 2 rows match catalogue rules
-PASS economy: stand 2 sells NO blueberries
-PASS economy: stand 2 basket priced at list for Frank
-PASS economy: buy basket @stand2 charges exactly 14
-PASS economy: stand 2 pie priced at list for Frank
-PASS economy: buy pie @stand2 charges exactly 30
-PASS economy: stand 2 honey priced at list for Frank
-PASS economy: buy honey @stand2 charges exactly 22
-PASS economy: stand 2 watering-can priced at list for Frank
-PASS economy: buy owned watering-can @stand2 is refused without charge
-PASS economy: stand 2 shears priced at list for Frank
-PASS economy: buy owned shears @stand2 is refused without charge
-PASS economy: stand 2 trowel priced at list for Frank
-PASS economy: buy owned trowel @stand2 is refused without charge
-PASS economy: stand 2 frost-blanket priced at list for Frank
-PASS economy: buy frost-blanket @stand2 charges exactly 20
-PASS economy: re-buying owned frost-blanket is refused without charge
-PASS economy: stand 2 compost priced at list for Frank
-PASS economy: buy compost @stand2 charges exactly 8
-PASS economy: stand 2 seedlings priced at list for Frank
-PASS economy: buy owned seedlings @stand2 is refused without charge
-PASS economy: stand 2 lantern priced at list for Frank
-PASS economy: buy owned lantern @stand2 is refused without charge
-PASS economy: stand 2 rest restores Alvin and closes shop
-PASS economy: stand 2 rest moves the rest point here
-PASS economy: stand 2 refuses a sale at 0 berries
-PASS economy: stand 2 Leave closes the shop
-PASS economy: stand 3 (Berryhill Stand) opens
-PASS economy: stand 3 rows match catalogue rules
-PASS economy: stand 3 sells NO blueberries
-PASS economy: stand 3 basket priced at list for Frank
-PASS economy: buy basket @stand3 charges exactly 14
-PASS economy: stand 3 pie priced at list for Frank
-PASS economy: buy pie @stand3 charges exactly 30
-PASS economy: stand 3 honey priced at list for Frank
-PASS economy: buy honey @stand3 charges exactly 22
-PASS economy: stand 3 watering-can priced at list for Frank
-PASS economy: buy owned watering-can @stand3 is refused without charge
-PASS economy: stand 3 shears priced at list for Frank
-PASS economy: buy owned shears @stand3 is refused without charge
-PASS economy: stand 3 trowel priced at list for Frank
-PASS economy: buy owned trowel @stand3 is refused without charge
-PASS economy: stand 3 frost-blanket priced at list for Frank
-PASS economy: buy owned frost-blanket @stand3 is refused without charge
-PASS economy: stand 3 compost priced at list for Frank
-PASS economy: buy compost @stand3 charges exactly 8
-PASS economy: stand 3 seedlings priced at list for Frank
-PASS economy: buy owned seedlings @stand3 is refused without charge
-PASS economy: stand 3 scarecrow priced at list for Frank
-PASS economy: buy scarecrow @stand3 charges exactly 28
-PASS economy: re-buying owned scarecrow is refused without charge
-PASS economy: stand 3 lantern priced at list for Frank
-PASS economy: buy owned lantern @stand3 is refused without charge
-PASS economy: stand 3 rest restores Alvin and closes shop
-PASS economy: stand 3 rest moves the rest point here
-PASS economy: stand 3 refuses a sale at 0 berries
-PASS economy: stand 3 Leave closes the shop
-PASS economy: no errors (Frank)
-PASS economy: Constance pays 20% less on every item
-PASS economy: Constance can shop at stand 0
-PASS economy: Constance charged 18 for honey (list 22)
-PASS economy: no errors (Constance)
-PASS economy: arrival at the barn land registers
-PASS economy: barn interact opens the barn menu
-PASS economy: barn menu offers the shop
-PASS economy: barn shop opens
-PASS economy: barn shop stocks the full catalogue (minus blueberries)
-PASS economy: barn shop sells NO blueberries
-SHOT t05-shop-barn.png
-PASS economy: barn buy honey charges 22
-PASS economy: barn buy honey charges 22
-PASS economy: barn buy scarecrow charges 28
-PASS economy: barn buy seedlings charges 25
-PASS economy: barn buy frost-blanket charges 20
-PASS economy: no errors (barn shop)
-== t05: 120 passed, 0 failed ==
------ t05-economy exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t05-economy.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v26.7.0
+----- t05-economy exit=1 -----
 
 ===== t06-endgame =====
-PASS endgame: arrival dialogue plays
-PASS endgame: arrival registers at the barn land
-PASS endgame: field plants 12 named bushes at arrival
-PASS endgame: field has room for 96 (12x8)
-SHOT t06-arrival-field.png
-PASS endgame: barn menu opens
-PASS endgame: barn rest restores Alvin to full HP
-PASS endgame: honest tend cycle grows a bush to ripe and harvests it
-PASS endgame: harvested bush drops back to stage 2 and needs water
-INFO honest cycle took 11 sleeps; totalHarvested=63 berries=71
-PASS endgame: winter tending is refused, bush unchanged
-PASS endgame: frost blanket toggles on before a frost night
-PASS endgame: frost night bites unblanketed bushes
-PASS endgame: blanketed bush survives the frost night (not bitten)
-PASS endgame: deer nip ripe bushes without a scarecrow
-PASS endgame: scarecrow places from the barn menu
-PASS endgame: scarecrow stops deer nips over 10 nights
-PASS endgame: seedling plants from the barn menu
-PASS endgame: wine option appears at 300 harvested + 2 honey
-PASS endgame: wine batch 1 plays (tart) and sets wineStep 1
-PASS endgame: batch 1 consumes 2 honey
-SHOT t06-tasting.png
-PASS endgame: wine batch 2 sets wineStep 2
-PASS endgame: the Tasting plays — pastor and wife at the table
-PASS endgame: Oma is present at the Tasting
-PASS endgame: closing plays and Long Tending begins
-INFO tasting lines heard: 17
-SHOT t06-long-tending.png
-PASS endgame: Long Tending offers another batch at 150 + 2 honey
-PASS endgame: Long Tending batch consumes 150 harvested
-PASS endgame: wild plant gathered after arrival
-PASS endgame: gathered wild plant takes its place in the field at sleep
-PASS endgame: field holds all 96 bushes after a full gather
-PASS endgame: no errors in the full-field run
-PASS endgame: save round-trip shows CONTINUE on the title
-PASS endgame: CONTINUE restores the endgame (bushes, wineStep, longTending)
-PASS endgame: no errors in the continue run
-PASS endgame: no errors across the whole endgame run
-== t06: 33 passed, 0 failed ==
------ t06-endgame exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module 'playwright-core'
+Require stack:
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t06-endgame.js
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1679:12)
+    at require (node:internal/modules/helpers:196:16)
+    at Object.<anonymous> (/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js:6:22)
+    at Module._compile (node:internal/modules/cjs/loader:1934:14) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js',
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t06-endgame.js'
+  ]
+}
+
+Node.js v26.7.0
+----- t06-endgame exit=1 -----
 
 ===== t07-systems =====
-PASS systems: Escape opens the pause menu
-SHOT t07-pause.png
-PASS systems: pause Resume closes the menu
-PASS systems: pause Map opens the valley map
-PASS systems: map fog is lit around the spawn
-SHOT t07-map.png
-PASS systems: Escape from the map returns to pause
-PASS systems: walking lights more map fog
-PASS systems: pause Register opens the register
-PASS systems: R closes the register
-PASS systems: pause Controls opens the controls screen
-PASS systems: music toggle flips and persists to localStorage
-SHOT t07-controls.png
-PASS systems: leaving controls returns to pause
-PASS systems: Save & Quit returns to the title
-PASS systems: Save & Quit wrote a save
-PASS systems: no errors in the pause run
-PASS systems: music is off before reload
-PASS systems: music stays off after a page reload
-PASS systems: title shows after reload with a save present
-PASS systems: CONTINUE restores berries / level / xp
-PASS systems: no errors in the continue run
-PASS systems: migration — pre-zoom (16px units) loads to a sane state
-PASS systems: migration — pre-zoom (16px units) has no page errors
-PASS systems: migration — zoom2 (32px units) loads to a sane state
-PASS systems: migration — zoom2 (32px units) has no page errors
-PASS systems: migration — position inside a solid tile (unstick) loads to a sane state
-PASS systems: migration — position inside a solid tile (unstick) has no page errors
-PASS systems: migration — no fog bitset (fog migration) loads to a sane state
-PASS systems: migration — no fog bitset (fog migration) has no page errors
-PASS systems: corrupt save JSON still reaches the title
-PASS systems: corrupt save has no page errors
-== t07: 29 passed, 0 failed ==
------ t07-systems exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module 'playwright-core'
+Require stack:
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t07-systems.js
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1679:12)
+    at require (node:internal/modules/helpers:196:16)
+    at Object.<anonymous> (/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js:6:22)
+    at Module._compile (node:internal/modules/cjs/loader:1934:14) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js',
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t07-systems.js'
+  ]
+}
+
+Node.js v26.7.0
+----- t07-systems exit=1 -----
 
 ===== t08-viewports =====
-PASS phone-portrait: canvas sits inside the bezel/screen wrap
-PASS phone-portrait: portrait deck sits beneath the screen
-PASS phone-portrait: all controls are inside the viewport
-SHOT t08-phone-portrait-title.png
-PASS phone-portrait: intro starts on NEW GAME
-SHOT t08-phone-portrait-intro.png
-PASS phone-portrait: intro skips to select
-SHOT t08-phone-portrait-select.png
-PASS phone-portrait: game starts from select
-SHOT t08-phone-portrait-overworld.png
-SHOT t08-phone-portrait-battle.png
-PASS phone-portrait: shop opens at stand 0
-SHOT t08-phone-portrait-shop.png
-PASS phone-portrait: pause opens
-SHOT t08-phone-portrait-pause.png
-PASS phone-portrait: map opens from pause
-SHOT t08-phone-portrait-map.png
-PASS phone-portrait: register opens with R
-SHOT t08-phone-portrait-register.png
-PASS phone-portrait: no errors (phone-portrait)
-PASS phone-landscape: canvas sits inside the bezel/screen wrap
-PASS phone-landscape: landscape deck flanks the screen (stick left, A/B right)
-PASS phone-landscape: all controls are inside the viewport
-SHOT t08-phone-landscape-title.png
-PASS phone-landscape: intro starts on NEW GAME
-SHOT t08-phone-landscape-intro.png
-PASS phone-landscape: intro skips to select
-SHOT t08-phone-landscape-select.png
-PASS phone-landscape: game starts from select
-SHOT t08-phone-landscape-overworld.png
-SHOT t08-phone-landscape-battle.png
-PASS phone-landscape: shop opens at stand 0
-SHOT t08-phone-landscape-shop.png
-PASS phone-landscape: pause opens
-SHOT t08-phone-landscape-pause.png
-PASS phone-landscape: map opens from pause
-SHOT t08-phone-landscape-map.png
-PASS phone-landscape: register opens with R
-SHOT t08-phone-landscape-register.png
-PASS phone-landscape: no errors (phone-landscape)
-PASS small-portrait: canvas sits inside the bezel/screen wrap
-PASS small-portrait: portrait deck sits beneath the screen
-PASS small-portrait: all controls are inside the viewport
-SHOT t08-small-portrait-title.png
-PASS small-portrait: intro starts on NEW GAME
-SHOT t08-small-portrait-intro.png
-PASS small-portrait: intro skips to select
-SHOT t08-small-portrait-select.png
-PASS small-portrait: game starts from select
-SHOT t08-small-portrait-overworld.png
-SHOT t08-small-portrait-battle.png
-PASS small-portrait: shop opens at stand 0
-SHOT t08-small-portrait-shop.png
-PASS small-portrait: pause opens
-SHOT t08-small-portrait-pause.png
-PASS small-portrait: map opens from pause
-SHOT t08-small-portrait-map.png
-PASS small-portrait: register opens with R
-SHOT t08-small-portrait-register.png
-PASS small-portrait: no errors (small-portrait)
-PASS desktop: canvas sits inside the bezel/screen wrap
-PASS desktop: portrait deck sits beneath the screen
-PASS desktop: all controls are inside the viewport
-SHOT t08-desktop-title.png
-PASS desktop: intro starts on NEW GAME
-SHOT t08-desktop-intro.png
-PASS desktop: intro skips to select
-SHOT t08-desktop-select.png
-PASS desktop: game starts from select
-SHOT t08-desktop-overworld.png
-SHOT t08-desktop-battle.png
-PASS desktop: shop opens at stand 0
-SHOT t08-desktop-shop.png
-PASS desktop: pause opens
-SHOT t08-desktop-pause.png
-PASS desktop: map opens from pause
-SHOT t08-desktop-map.png
-PASS desktop: register opens with R
-SHOT t08-desktop-register.png
-PASS desktop: no errors (desktop)
-== t08: 44 passed, 0 failed ==
------ t08-viewports exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module 'playwright-core'
+Require stack:
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js
+- /Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t08-viewports.js
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1679:12)
+    at require (node:internal/modules/helpers:196:16)
+    at Object.<anonymous> (/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js:6:22)
+    at Module._compile (node:internal/modules/cjs/loader:1934:14) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/lib.js',
+    '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t08-viewports.js'
+  ]
+}
+
+Node.js v26.7.0
+----- t08-viewports exit=1 -----
 
 ===== t09-touch =====
-PASS touch: deck sits beneath the screen on a touch phone
-PASS touch: stick + A/B + MENU all visible inside the viewport
-PASS touch: stick-left walks the player west
-PASS touch: stick-left moves on one axis only (4-way snap)
-PASS touch: stick-up walks the player north
-PASS touch: stick-up moves on one axis only (4-way snap)
-PASS touch: diagonal drag snaps to one cardinal (no diagonal drift)
-PASS touch: dialogue is open for the A-button test
-PASS touch: A button advances and closes dialogue
-PASS touch: MENU button opens the pause menu
-PASS touch: B button backs out of dialogue
-SHOT t09-touch-phone.png
-PASS touch: no errors
-== t09: 12 passed, 0 failed ==
------ t09-touch exit=0 -----
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
 
+Error: Cannot find module '/Users/daniel/Files/source/repos/HopeStartsSmallGame/tests/t09-touch.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v26.7.0
+----- t09-touch exit=1 -----
 
 ===== TOTALS (from section summaries) =====
-== t01: 56 passed, 0 failed ==
-== t02: 50 passed, 0 failed ==
-== t03: 33 passed, 0 failed ==
-== t04: 10 passed, 0 failed ==
-== t05: 120 passed, 0 failed ==
-== t06: 33 passed, 0 failed ==
-== t07: 29 passed, 0 failed ==
-== t08: 44 passed, 0 failed ==
-== t09: 12 passed, 0 failed ==
-TOTAL: 387 passed, 0 failed across 9 sections
-Finished: 2026-11-29 23:33:22 UTC
+Finished: 2026-12-01 10:11:10 UTC
