@@ -266,7 +266,7 @@ leads: {
     intro: [
       "FRANK: Twelve bushes out there between here and the barn land, Constance. Twelve.",
       "CONSTANCE: I counted the pots, Frank. I also counted the wagon. It holds twelve. Barely.",
-      "FRANK: Then the Lord sized the wagon right. Alvin! Leash. We walk west.",
+      "FRANK: Thank you, Father, for a right-sized wagon! Alvin! Leash. We walk west.",
     ],
   },
   constance: {
