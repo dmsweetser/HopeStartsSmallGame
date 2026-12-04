@@ -391,7 +391,7 @@ intro: {
   map: [
     "FRANK: Well. They're out there now. Scattered the whole length of the valley, every last one.",
     "CONSTANCE: Then we walk, and we gather them. Every one. It's what the wagon would have wanted.",
-    "FRANK: Lord, You scattered them farther than I ever would have. We'll trust the road You give us back.",
+    "FRANK: Lord, You scattered them far. We'll trust You to help us get them back.",
   ],
 },
 
