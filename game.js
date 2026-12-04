@@ -1575,6 +1575,21 @@ function tileCanvas32(ch, x, y, wframe) {
     const r = hash2(x * 7 + 3, y * 13 + 5) % 24;
     feat = r === 0 ? 1 : (r === 1 ? 2 : (r === 2 ? 3 : 0));
   }
+  // Tile upgrade (Dec 4, 2026): grass and meadow tiles come in
+  // several KINDS (plain / tufted / flower-flecked / tall / mown for
+  // grass; classic / flower / tall / clover for meadow), picked by a
+  // dedicated hash so the kind is stable per tile and independent of
+  // the variant and the scatter feature. Water tiles carry their
+  // region kind + flow axis from the load-time classification.
+  let gkind = 0;
+  if (ch === ".") gkind = hash2(x * 13 + 101, y * 29 + 57) % 5;
+  else if (ch === "M") gkind = hash2(x * 17 + 41, y * 11 + 83) % 4;
+  const wkind = ch === "~" ? waterKindAt(x, y) : 0;
+  const wflow = ch === "~" ? waterFlowAt(x, y) : 0;
+  // Grass and meadow join water in animating on wframe (a gentle
+  // sway — see the sway layer in makeTile32), so their frame rides
+  // in the cache key too; the base art itself is frame-stable.
+  const aframe = (ch === "~" || ch === "." || ch === "M") ? wframe : 0;
   const cleared = (ch === "W" || ch === "O") && isCleared(x, y);
   // Soft terrain edges (tile blending): the 8 neighbours' chars, so
   // each tile can paint a wavy band of the neighbour's colour where
@@ -1639,7 +1654,7 @@ function tileCanvas32(ch, x, y, wframe) {
   // other tiles are season-blind and share one cache entry across
   // seasons.
   const skey = (ch === "." || ch === "M" || ch === "~" || ch === "W" || ch === "O" || ch === "F" || ch === "T" || ch === "=" || ch === "-" || ch === "C") ? seasonKey() : "";
-  const key = ch + "|" + variant + "|" + (ch === "~" ? wframe : 0) + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "") + (iso ? "|I" + iso + "|" + seasonKey() : "") + (bridge ? "|B" + bridge : "") + (bend ? "|C" + bend : "");
+  const key = ch + "|" + variant + "|" + aframe + "|" + mask + "|" + feat + (cleared ? "|F" : "") + "|" + ekey + (skey ? "|" + skey : "") + (iso ? "|I" + iso + "|" + seasonKey() : "") + (bridge ? "|B" + bridge : "") + (bend ? "|C" + bend : "") + ((ch === "." || ch === "M") ? "|K" + gkind : "") + (ch === "~" ? "|W" + wkind + "." + wflow : "");
   if (!TILE32_CACHE[key]) {
     if (iso) {
       // Surrounding terrain underneath, this tile's own art in a
@@ -1650,15 +1665,15 @@ function tileCanvas32(ch, x, y, wframe) {
       // and it has no opposite-side roads for a bridge and no two
       // adjacent road sides for a corner — this terminates.
       const baseImg = tileCanvas32(iso, x, y, wframe);
-      const motifImg = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey);
+      const motifImg = makeTile32(ch, variant, aframe, mask, feat, cleared, nb, skey, "", "", gkind, wkind, wflow);
       TILE32_CACHE[key] = isoTile(baseImg, motifImg, variant);
     } else {
-      TILE32_CACHE[key] = makeTile32(ch, variant, ch === "~" ? wframe : 0, mask, feat, cleared, nb, skey, bridge, bend);
+      TILE32_CACHE[key] = makeTile32(ch, variant, aframe, mask, feat, cleared, nb, skey, bridge, bend, gkind, wkind, wflow);
     }
   }
   return TILE32_CACHE[key];
 }
-function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge, bend) {
+function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge, bend, gkind, wkind, wflow) {
   // Authored at 96px per tile (144 for the tree tiles) and drawn into
   // 48-unit destinations — a 2x supersample. Pass 7: painted in bold
   // shapes (soft patches, tuft clusters, canopy masses) with a lush,
@@ -1683,7 +1698,11 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
   const SR = (ch === "=" || ch === "-") ? (SEASON_ROAD[season] || SEASON_ROAD.summer) : null;
   const S5 = SR ? SR[ch] : null;
   const base = SP ? SP[0] : (S3 ? S3.base : (S5 ? S5.base : P[0])), dark = SP ? SP[1] : (S3 ? S3.dark : (S5 ? S5.dark : P[1])), light = SP ? SP[2] : (S3 ? S3.light : (S5 ? S5.light : P[2]));
-  const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + (wframe || 0) * 17 + mask * 41 + feat * 97);
+  // Tile upgrade: for grass/meadow the seed ignores wframe, so the
+  // base art is identical across animation frames (exactly the art
+  // the old single-frame tiles had) and only the dedicated sway
+  // layer moves. Water keeps its wframe-seeded shimmer, as before.
+  const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + ((ch === "." || ch === "M") ? 0 : (wframe || 0)) * 17 + mask * 41 + feat * 97);
   // ---- soft terrain edges: shared setup ----
   // nb holds the 8 neighbours' chars (N,E,S,W,NE,SE,SW,NW). The band
   // helper paints a wavy band of a given colour along one side of the
@@ -1998,12 +2017,25 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     }
   }
   if (ch === ".") { // grass: layered tonal patches, blade texture, clover, seasonal flecks
+    // Tile upgrade: five grass KINDS by gkind — 0 plain lush (the
+    // classic recipe, rng-identical to before), 1 tufted, 2
+    // flower-flecked, 3 tall/wild, 4 mown/short. The kind steers the
+    // tuft/blade counts and adds its own touches below; the sway
+    // layer at the end of the branch animates every kind.
+    const gk = gkind || 0;
     R(0, 0, TS, TS, base);
+    if (gk === 4) { // mown: soft mower stripes under everything else
+      g.fillStyle = light; g.globalAlpha = 0.13;
+      g.fillRect(0, 0, 24, TS); g.fillRect(48, 0, 24, TS);
+      g.globalAlpha = 1;
+    }
     softPatch(dark, 0.28, 3, 0, TS); softPatch(light, 0.22, 3, 0, TS);
     softPatch(light, 0.13, 2, 0, TS); // dappled light drifting over the lawn
     const gTuft = season === "winter" ? [dark, "#9ab596"] : (season === "fall" ? [dark, "#a8a04e"] : [dark, "#3cab3e"]);
-    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, gTuft);
-    blades(26, [dark, light]);
+    const gTuftN = gk === 1 ? 16 : (gk === 3 ? 14 : (gk === 4 ? 4 : 10));
+    const gTuftH = gk === 3 ? 14 : (gk === 1 ? 10 : (gk === 4 ? 5 : 8));
+    for (let i = 0; i < gTuftN; i++) tuft(rng() * TS, 14 + rng() * 80, gTuftH + rng() * 5, gTuft);
+    blades(gk === 4 ? 34 : (gk === 1 ? 18 : 26), [dark, light]);
     clover(3);
     if (season === "spring") { flowers(4 + variant, ["#ffffff", "#f7c8d8", "#f2ead8"]); blossomFleck(10); }
     else if (season === "summer") { if (variant === 1) flowers(3, ["#f2ead8", "#e8c832", "#e88bb0"]); }
@@ -2014,23 +2046,54 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     if (season === "spring") { daisy(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); }
     else if (season === "summer") { daisy(10 + rng() * 76, 12 + rng() * 72); buttercup(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); }
     else if (season === "fall") { aster(10 + rng() * 76, 12 + rng() * 72); if (variant === 3) mushrooms(14 + rng() * 60, 20 + rng() * 64); }
+    // ---- Tile upgrade: kind touches + the sway layer ----
+    if (gk === 2 && season !== "winter") { // flower-flecked: a second, sparser bloom pass
+      if (season === "fall") aster(16 + rng() * 64, 16 + rng() * 64);
+      else { daisy(14 + rng() * 68, 14 + rng() * 68); buttercup(14 + rng() * 68, 14 + rng() * 68); }
+    } else if (gk === 3) { // tall/wild: seed heads nodding over the tufts
+      for (let i = 0; i < 4; i++) {
+        const x = 6 + rng() * 84, y = 18 + rng() * 66;
+        R(x, y, 2, 10, season === "winter" ? "#a3b89e" : "#4cb84a"); R(x - 1, y - 4, 4, 5, season === "winter" ? "#eef4f8" : "#e3d194");
+      }
+    }
+    // The sway layer: blades whose TIPS lean with the animation
+    // frame (frame 0: -1px, frame 1: +2px), rooted by a wframe-free
+    // rng so nothing else moves — the grass breathes, the tile's
+    // base art never flickers. A faint light shimmer drifts one
+    // step per frame alongside.
+    const gsrng = mulberry32(variant * 31337 + gk * 131 + 7);
+    const glean = (wframe || 0) ? 2 : -1;
+    for (let i = 0; i < 7; i++) {
+      const bx = 6 + gsrng() * 84, by = 16 + gsrng() * 74, bh = 9 + gsrng() * 6;
+      R(bx, by - bh, 3, bh, gTuft[i % gTuft.length]);
+      R(bx + glean + 1, by - bh - 3, 1, 4, light);
+    }
+    g.fillStyle = light; g.globalAlpha = 0.10;
+    g.fillRect(10 + (wframe || 0) * 34 + (variant % 2) * 12, 12 + (variant % 3) * 22, 22, 5);
+    g.globalAlpha = 1;
     scatterProp(0);
   } else if (ch === "M") { // meadow: taller tufts, seed heads, more flowers
+    // Tile upgrade: four meadow KINDS by gkind — 0 classic (the
+    // recipe below at its classic counts), 1 flower meadow, 2 tall
+    // meadow, 3 clover meadow. The sway layer at the end of the
+    // branch animates every kind, like grass.
+    const mk = gkind || 0;
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.26, 3, 0, TS); softPatch(light, 0.24, 3, 0, TS);
     softPatch(light, 0.13, 2, 0, TS); // dappled light
     const mTuft = season === "winter" ? [dark, "#a3b89e", base] : (season === "fall" ? [dark, "#8a7a3a", base] : [dark, "#4cb84a", base]);
-    for (let i = 0; i < 16; i++) tuft(rng() * TS, 18 + rng() * 76, 11 + rng() * 7, mTuft);
+    const mTuftN = mk === 2 ? 21 : 16, mTuftH = mk === 2 ? 15 : 11;
+    for (let i = 0; i < mTuftN; i++) tuft(rng() * TS, 18 + rng() * 76, mTuftH + rng() * 7, mTuft);
     blades(30, [dark, light]);
-    clover(4);
+    clover(mk === 3 ? 8 : 4);
     const seedStem = (season === "fall" || season === "winter") ? "#a8894e" : "#4cb84a";
     const seedHead = season === "winter" ? "#eef4f8" : "#e3d194";
-    for (let i = 0; i < 6; i++) { // seed heads on stems
+    for (let i = 0; i < (mk === 2 ? 10 : 6); i++) { // seed heads on stems
       const x = 4 + rng() * 88, y = 16 + rng() * 70;
       R(x, y, 2, 9, seedStem); R(x - 1, y - 4, 4, 5, seedHead);
     }
-    if (season === "spring") flowers(7 + variant, ["#ffffff", "#f7c8d8", "#f2ead8", "#e88bb0"]);
-    else if (season === "summer") flowers(5 + variant, ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+    if (season === "spring") flowers(7 + variant + (mk === 1 ? 3 : 0), ["#ffffff", "#f7c8d8", "#f2ead8", "#e88bb0"]);
+    else if (season === "summer") flowers(5 + variant + (mk === 1 ? 3 : 0), ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
     else if (season === "fall") { flowers(3, ["#e8a832", "#d97b2f"]); leafFleck(10); }
     else if (season === "winter") snowDust();
     // ---- Pass 9 meadow life: species flowers, ferns, mushrooms ----
@@ -2045,6 +2108,20 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       aster(10 + rng() * 76, 12 + rng() * 72); aster(10 + rng() * 76, 12 + rng() * 72);
       if (variant === 1 || variant === 3) mushrooms(14 + rng() * 60, 20 + rng() * 64);
     }
+    // ---- Tile upgrade: the meadow sway layer ----
+    // Taller than the grass sway (meadow grass stands higher), with
+    // seed heads nodding at the tips; same frame-lean mechanism.
+    const msrng = mulberry32(variant * 27183 + mk * 149 + 11);
+    const mlean = (wframe || 0) ? 3 : -1;
+    for (let i = 0; i < 6; i++) {
+      const bx = 6 + msrng() * 84, by = 18 + msrng() * 72, bh = 13 + msrng() * 7;
+      R(bx, by - bh, 3, bh, mTuft[i % mTuft.length]);
+      R(bx + mlean + 1, by - bh - 3, 1, 4, light);
+      if (i % 2 === 0) R(bx + mlean - 1, by - bh - 6, 4, 4, season === "winter" ? "#eef4f8" : "#e3d194"); // nodding seed head
+    }
+    g.fillStyle = light; g.globalAlpha = 0.10;
+    g.fillRect(8 + (wframe || 0) * 36 + (variant % 2) * 14, 14 + (variant % 3) * 20, 24, 5);
+    g.globalAlpha = 1;
     scatterProp(0);
   } else if (ch === "W" && cleared) { // a carved clearing: shaded forest floor, no canopy
     R(0, 0, TS, TS, ST.floor);
@@ -2091,6 +2168,15 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       g.fillStyle = "#c9a06a"; g.fillRect(38, 128, 3, 7);
       g.strokeStyle = "#8a6a44"; g.lineWidth = 1;
       g.beginPath(); g.arc(39, 131, 2, 0, 7); g.stroke();
+    }
+    // Tile upgrade: forest-floor finds — mushrooms in the damp
+    // seasons, a fallen branch on other tiles (floor half only).
+    if (variant === 1 && (season === "summer" || season === "fall")) mushrooms(16 + rng() * 20, 128 + rng() * 10);
+    if (variant === 3) {
+      g.strokeStyle = ST.trunkDark; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(58, 132); g.lineTo(84, 124); g.stroke();
+      g.strokeStyle = ST.trunk; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(70, 128); g.lineTo(78, 118); g.stroke();
     }
     if (season === "winter") snowGround(100, 144, 10);
   } else if (ch === "F") { // farmland: furrow bands, seasonal crop rows
@@ -2149,6 +2235,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       }
       snowDust();
     }
+    // Tile upgrade: the field's foot — a worn earth band where the
+    // rows end, with a couple of kicked-up stones along it.
+    g.fillStyle = FF.dark; g.globalAlpha = 0.16; g.fillRect(0, TS - 7, TS, 7); g.globalAlpha = 1;
+    for (let i = 0; i < 2; i++) roadStone(8 + rng() * 80, 84 + rng() * 8, FF.ridge);
   } else if (ch === "O" && cleared) { // a carved clearing: orchard grass floor, no trees
     const oTuft = season === "winter" ? [SG["."][1], "#9ab596"] : (season === "fall" ? [SG["."][1], "#a8a04e"] : [SG["."][1], "#3cab3e"]);
     R(0, 0, TS, TS, SG["."][0]);
@@ -2195,6 +2285,8 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       }
     }
     if (season === "fall") for (let i = 0; i < 8; i++) { g.fillStyle = ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]; g.fillRect(rng() * TS, 104 + rng() * 36, 3, 2); }
+    // Tile upgrade: windfall fruit scattered on the orchard floor
+    if (season === "summer" || season === "fall") for (let i = 0; i < 3; i++) { const fx = 8 + rng() * 80, fy = 118 + rng() * 20; R(fx, fy, 4, 4, ST.fruit); R(fx, fy, 1, 1, ST.fruitGlint); }
     if (season === "winter") snowGround(100, 144, 10);
   } else if (ch === "S") { // scrub: twiggy bush clusters over dry grass
     R(0, 0, TS, TS, base);
@@ -2210,6 +2302,9 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       R(x + 4 - rng() * 10, y - 12 - rng() * 6, 3, 3, "#8fce5e");
     }
     if (variant === 1) daisy(14 + rng() * 60, 20 + rng() * 56); // D-048 R2: one pale wildflower in the scrub
+    // Tile upgrade: berries studding the scrub + a dry worn patch
+    softPatch("#c9b183", 0.16, 1, 0, TS);
+    for (let i = 0; i < 5; i++) { const bx = 12 + rng() * 72, by = 16 + rng() * 64; R(bx, by, 3, 3, "#7a2a3a"); R(bx, by, 1, 1, "#d98a9a"); }
   } else if (ch === "R") { // residential: striped lawn, hedges, driveways
     R(0, 0, TS, TS, base);
     for (let x = 0; x < TS; x += 24) if ((x / 24) % 2 === 0) R(x, 0, 24, TS, "#82dc66"); // mow stripes
@@ -2223,6 +2318,9 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       for (let i = 0; i < 5; i++) R(hz[0] + 2 + rng() * (hz[2] - 10), hz[1] + 2, 7, 5, rng() < 0.5 ? "#3e7d33" : "#57a047");
     }
     if (variant === 2) flowers(3, ["#e88bb0", "#f2ead8"]);
+    // Tile upgrade: a flower bed's spill + clover working into the lawn
+    if (variant === 0 || variant === 3) flowers(2, ["#e88bb0", "#e8c832"]);
+    clover(2);
   } else if (ch === "C") { // commercial: clean pavement, parking lines, the odd tree.
     // D-020: the per-tile dollhouse block is gone — commercial
     // buildings are multi-tile props now (placeCommercial /
@@ -2261,17 +2359,34 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
           if (season === "spring") { flower(76, 8, STC.blossom[0]); flower(86, 12, STC.blossom[1]); }
         }
       }
+    // Tile upgrade: pavement wear — a wandering crack, oil
+    // staining, or a drain grate, by variant.
+    if (variant === 1) {
+      g.strokeStyle = "rgba(70,74,78,0.5)"; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(14, 70); g.lineTo(30, 58); g.lineTo(44, 62); g.stroke();
+    } else if (variant === 2) {
+      softPatch("#5a6066", 0.13, 1, 0, TS); // oil staining
+    } else if (variant === 0) { // drain grate in the corner
+      R(76, 76, 14, 12, "#6a7076"); R(78, 79, 10, 1, "#454a4f"); R(78, 82, 10, 1, "#454a4f"); R(78, 85, 10, 1, "#454a4f");
+    }
   } else if (ch === "~") { // water: bold wave shapes, a few sparkles, gradient sand + foam shores
     // Seasonal water (Pass 2): summer keeps the palette exactly; the
     // other seasons re-tint the water and add their own surface life.
     const deep = mask === 0;
     R(0, 0, TS, TS, deep ? SW.deep : SW.base);
-    const off = (wframe || 0) * 12;
-    for (let rI = 0; rI < 3; rI++) { // bold wave strokes in two blues and white
+    // Tile upgrade: the surface now follows the region kind from
+    // the load-time classification (wkind: 1 brook, 2 pond, 3
+    // river; 0 = unclassified, the classic rendering untouched).
+    // Brooks run shallow, ponds ride calm, rivers push a current.
+    if (wkind === 1) { g.fillStyle = SW.mid; g.globalAlpha = 0.35; g.fillRect(0, 0, TS, TS); g.globalAlpha = 1; } // brook shallows
+    const off = (wframe || 0) * (wkind === 3 ? 18 : (wkind === 1 ? 10 : 12));
+    const wRows = wkind === 2 ? 2 : 3; // ponds: fewer wave rows
+    const wLen = wkind === 1 ? 0.6 : (wkind === 3 ? 1.3 : (wkind === 2 ? 0.8 : 1));
+    for (let rI = 0; rI < wRows; rI++) { // bold wave strokes in two blues and white
       const y = 14 + rI * 30 + ((rI % 2) * 8);
       g.fillStyle = rI % 2 ? SW.mid : SW.wave;
-      g.fillRect((6 + off + rI * 19) % 66, y, 26, 5);
-      g.fillRect((48 + off + rI * 13) % 62, y + 12, 18, 5);
+      g.fillRect((6 + off + rI * 19) % 66, y, Math.round(26 * wLen), 5);
+      g.fillRect((48 + off + rI * 13) % 62, y + 12, Math.round(18 * wLen), 5);
       if (rI % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect((26 + off * 2 + rI * 23) % 76, y + 5, 11, 3); }
     }
     g.fillStyle = "#ffffff"; // a few sparkle flecks
@@ -2303,6 +2418,45 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       if (!(mask & 2)) band(2, SW.deep);
       if (!(mask & 4)) band(4, SW.deep);
       if (!(mask & 8)) band(8, SW.deep);
+    }
+    // ---- Tile upgrade: brook / pond / river character ----
+    // Rooted details (stones, ripple centres, streak lanes) come
+    // from a wframe-free rng so they never jump between frames;
+    // only the flow offsets ride the animation frame.
+    const wrng = mulberry32(variant * 104729 + mask * 41 + feat * 97 + (wkind || 0) * 13 + 7 + nbHash);
+    if (wkind === 1) { // brook: stones in the shallows + quick flow lines along the run
+      for (let i = 0; i < 4; i++) {
+        const sx = 10 + wrng() * 76, sy = 12 + wrng() * 72;
+        g.fillStyle = "#8f959a"; g.beginPath(); g.ellipse(sx, sy, 4 + wrng() * 3, 3 + wrng() * 2, 0, 0, 7); g.fill();
+        g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(sx - 2, sy - 2, 3, 1); // wet glint
+      }
+      g.fillStyle = SW.wave; g.globalAlpha = 0.75;
+      for (let i = 0; i < 3; i++) {
+        const p = 14 + wrng() * 68, q = ((wrng() * 80 + (wframe || 0) * 22) % 88) + 4;
+        if (wflow === 2) g.fillRect(p, q, 3, 13); else g.fillRect(q, p, 13, 3);
+      }
+      g.globalAlpha = 1;
+    } else if (wkind === 2) { // pond: calm — soft ripple rings breathing with the frame
+      for (let i = 0; i < 2; i++) {
+        const px2 = 16 + wrng() * 64, py2 = 16 + wrng() * 64;
+        g.strokeStyle = SW.wave; g.globalAlpha = (wframe || 0) ? 0.30 : 0.5; g.lineWidth = 2;
+        g.beginPath(); g.ellipse(px2, py2, 6 + (wframe || 0) * 4, 4 + (wframe || 0) * 2.5, 0, 0, 7); g.stroke();
+      }
+      g.globalAlpha = 1;
+      if (deep && variant === 0 && season === "summer") lilyPad(24 + wrng() * 48, 24 + wrng() * 48, 9, "#3e9e4d", null); // one more pad on pond water
+    } else if (wkind === 3) { // river: a real current — short broken
+      // streaks sliding along the flow axis, kept faint and offset per
+      // tile (via nbHash in the seed) so they never line up into a grid
+      for (let i = 0; i < 4; i++) {
+        const p = 8 + wrng() * 80, q = ((wrng() * 90 + (wframe || 0) * 20 + i * 23) % 100) - 8;
+        g.fillStyle = i % 2 ? SW.mid : SW.wave; g.globalAlpha = 0.38;
+        if (wflow === 2) g.fillRect(p, q, 3, 17); else g.fillRect(q, p, 17, 3);
+        if (i === 2) { // one foam fleck riding the current
+          g.fillStyle = "#ffffff"; g.globalAlpha = 0.4;
+          if (wflow === 2) g.fillRect(p + 5, q + 5, 2, 8); else g.fillRect(q + 5, p + 5, 8, 2);
+        }
+      }
+      g.globalAlpha = 1;
     }
     // ---- Pass 2 seasonal surface life ----
     // Appended after the existing waves/sparkles/foam, so the summer
@@ -2388,6 +2542,8 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       snowDust(); // snow dusting over the road
       if (variant === 0 || variant === 1) icePatch(30 + rng() * 36, 34 + rng() * 28, 13); // icy patch
     }
+    // Tile upgrade: grass sprigs cracking through the road's middle
+    for (let i = 0; i < 3; i++) blade(14 + rng() * 68, 20 + rng() * 60, 5 + rng() * 3, S5.grass, S5.grassLight);
   } else if (ch === "-") { // path: packed dirt, grass fringe; the edge vs other terrain is the wavy band step below
     // Seasonal paths (Pass 5): summer keeps the palette and layout;
     // the fringe colours and probabilities are seasonal — summer is
@@ -2427,6 +2583,8 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       snowDust();
       if (variant === 2 || variant === 3) icePatch(32 + rng() * 32, 36 + rng() * 24, 11);
     }
+    // Tile upgrade: flat stepping stones set into the path
+    if (variant === 3) { roadStone(30 + rng() * 10, 30 + rng() * 8, S5.stone); roadStone(56 + rng() * 10, 62 + rng() * 8, S5.stone); }
   } else if (ch === "T") { // tilled soil (endgame field overlay)
     // Seasonal tilled soil (Pass 4): summer keeps the palette and
     // layout; spring shows fresh shoots in the rows, fall golden
@@ -2464,6 +2622,9 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       }
       snowDust();
     }
+    // Tile upgrade: field stones + weed tufts working into the rows
+    for (let i = 0; i < 3; i++) roadStone(8 + rng() * 80, 10 + rng() * 76, TT.light);
+    for (let i = 0; i < 2; i++) tuft(4 + rng() * 8, 16 + rng() * 70, 6 + rng() * 3, [TT.shootDark]);
   } else {
     R(0, 0, TS, TS, base);
     softPatch(dark, 0.3, 2, 0, TS); softPatch(light, 0.22, 2, 0, TS);
@@ -2934,6 +3095,11 @@ function drawStandProp(g, px, py, season, lit) { // ~2.2 tiles wide; canopy top 
   g.fillStyle = ss.stripe; for (let x = 1; x < 36; x += 8) g.fillRect(px - 3 + x, py - 21, 4, 6);
   g.fillStyle = ss.shade; for (let x = 0; x < 36; x += 8) g.fillRect(px - 3 + x, py - 21, 1, 6);
   g.fillStyle = "rgba(30,45,25,0.25)"; g.fillRect(px - 3, py - 15, 38, 1);
+  // Tile upgrade: scalloped awning hem (skipping the hanging sign's
+  // span) + a lantern hung at the right post
+  g.fillStyle = ss.awning;
+  for (let x = px - 2; x < px + 33; x += 7) { if (x >= px + 9 && x <= px + 24) continue; g.fillRect(x, py - 14, 4, 2); }
+  standLantern(g, px + 31, py - 13, isLit);
   if (ss.snow) { // snow resting on the awning's top edge
     g.fillStyle = "#eef2f6"; g.fillRect(px - 3, py - 21, 38, 2);
     g.fillStyle = "#d5dde6"; g.fillRect(px - 3, py - 19, 38, 1);
@@ -3098,12 +3264,24 @@ function drawHouseProp(g, px, py, season, lit) { // 4 wide x 3 tall tiles; door 
   chimneySmoke(g, px + 52, py + 1, sh.smoke, 3);
   g.strokeStyle = "#5a4632"; g.lineWidth = 1;
   g.strokeRect(px + 4.5, py + 16.5, 55, 31); g.strokeRect(px + 1.5, py + 5.5, 61, 11);
+  // Tile upgrade: lap siding on the walls + a slatted gable vent
+  g.fillStyle = "rgba(120,95,60,0.25)";
+  for (let y = py + 24; y < py + 46; y += 7) g.fillRect(px + 5, y, 54, 1);
+  g.fillStyle = "#5a4632"; g.fillRect(px + 50, py + 18, 6, 4);
+  g.fillStyle = "#f0e4c8"; g.fillRect(px + 51, py + 19, 4, 1); g.fillRect(px + 51, py + 21, 4, 1);
   vine(g, px + 6, py + 18, py + 44, sh); // climbing vine on the left wall
   g.fillStyle = "#6f3520"; g.fillRect(px + 27, py + 14, 10, 34); // the door
+  // Tile upgrade: door panels + a small door window
+  g.fillStyle = "#5a2818"; g.fillRect(px + 29, py + 26, 6, 8); g.fillRect(px + 29, py + 37, 6, 6);
+  g.fillStyle = isLit ? "#ffcf4d" : "#cfe0ea"; g.fillRect(px + 30, py + 17, 4, 5);
   g.fillStyle = "#ffd97a"; g.fillRect(px + 34, py + 31, 2, 2); // knob
   g.fillStyle = "#b8a888"; g.fillRect(px + 25, py + 46, 14, 2); // doorstep stone
   g.fillStyle = "#8a6a44"; g.fillRect(px + 27, py + 46, 10, 2); // D-048 R3: woven doormat on the step
   g.fillStyle = "#b89a6a"; g.fillRect(px + 27, py + 46, 10, 1);
+  // Tile upgrade: shutters flanking both windows
+  g.fillStyle = "#4c6a4a";
+  g.fillRect(px + 8, py + 24, 2, 7); g.fillRect(px + 17, py + 24, 2, 7);
+  g.fillRect(px + 45, py + 24, 2, 7); g.fillRect(px + 54, py + 24, 2, 7);
   litWindow(g, px + 10, py + 24, 7, 7, isLit, sh.litGlow);
   litWindow(g, px + 47, py + 24, 7, 7, isLit, sh.litGlow);
   windowBox(g, px + 9, py + 32, 9, sh);
@@ -3140,6 +3318,14 @@ function drawBarnProp(g, px, py, season, lit) { // 5 wide x ~3.4 tall tiles; big
   g.fillStyle = "#7e2a20"; g.fillRect(px + 31, py + 19, 18, 35); // the big door
   g.strokeStyle = "#f2ead8"; g.lineWidth = 2;
   g.beginPath(); g.moveTo(px + 31, py + 19); g.lineTo(px + 49, py + 54); g.moveTo(px + 49, py + 19); g.lineTo(px + 31, py + 54); g.stroke();
+  // Tile upgrade: strap hinges on the big door + a weathervane on the ridge
+  g.fillStyle = "#3a3a40";
+  g.fillRect(px + 31, py + 24, 5, 2); g.fillRect(px + 44, py + 24, 5, 2);
+  g.fillRect(px + 31, py + 46, 5, 2); g.fillRect(px + 44, py + 46, 5, 2);
+  g.fillRect(px + 40, py - 3, 1, 4); // vane pole
+  g.fillRect(px + 36, py - 4, 10, 1); // vane arrow
+  g.fillRect(px + 45, py - 5, 1, 3); // arrow tail
+  g.fillStyle = "#7c2a1e"; g.fillRect(px + 39, py - 6, 3, 2); // the rooster, a proud blob
   standLantern(g, px + 52, py + 30, isLit); // D-048 R4: a lantern beside the big door
   litWindow(g, px + 10, py + 24, 7, 7, isLit, sh.litGlow);
   litWindow(g, px + 63, py + 24, 7, 7, isLit, sh.litGlow);
@@ -3188,6 +3374,10 @@ function drawWorldHouseProp(g, px, bottomY, roofIdx, seed) {
   g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 3, bottomY - 3, 90, 4); // ground shadow
   g.fillStyle = "#f0e4c8"; g.fillRect(px + 6, bottomY - 50, 84, 50); // walls
   g.strokeStyle = "#5a4632"; g.lineWidth = 1; g.strokeRect(px + 6.5, bottomY - 49.5, 83, 49);
+  // Tile upgrade: lap siding lines + pale corner boards
+  g.fillStyle = "rgba(120,95,60,0.25)";
+  for (let y = bottomY - 42; y < bottomY - 4; y += 8) g.fillRect(px + 7, y, 82, 1);
+  g.fillStyle = "#e2d2ac"; g.fillRect(px + 6, bottomY - 50, 4, 50); g.fillRect(px + 86, bottomY - 50, 4, 50);
   g.fillStyle = rc[0]; // roof
   g.beginPath();
   g.moveTo(px, bottomY - 50); g.lineTo(px + 10, bottomY - 83);
@@ -3200,6 +3390,14 @@ function drawWorldHouseProp(g, px, bottomY, roofIdx, seed) {
   g.restore();
   g.strokeStyle = "#4a3626"; g.stroke();
   g.fillStyle = rc[1]; g.fillRect(px + 10, bottomY - 83, 76, 4); // ridge
+  // Tile upgrade: ridge caps + cream bargeboard tracing the eaves
+  g.fillStyle = rc[0];
+  for (let x = px + 14; x < px + 84; x += 8) g.fillRect(x, bottomY - 84, 3, 2);
+  g.strokeStyle = "#f0e4c8"; g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(px + 1, bottomY - 50); g.lineTo(px + 11, bottomY - 81);
+  g.moveTo(px + 95, bottomY - 50); g.lineTo(px + 85, bottomY - 81);
+  g.stroke();
   // D-048 R7: a small round attic window on the roof slope
   g.fillStyle = "#2a2018"; g.beginPath(); g.arc(px + 48, bottomY - 64, 4, 0, 7); g.fill();
   g.fillStyle = "#f2ead8"; g.fillRect(px + 47, bottomY - 64, 2, 1); g.fillRect(px + 48, bottomY - 65, 1, 3);
@@ -3208,13 +3406,32 @@ function drawWorldHouseProp(g, px, bottomY, roofIdx, seed) {
   g.fillStyle = "#6f3520"; g.fillRect(px + 67, bottomY - 91, 9, 2);
   chimneySmoke(g, px + 71, bottomY - 91, sh.smoke, sd);
   vine(g, px + 8, bottomY - 46, bottomY - 4, sh); // climbing vine on the left wall
+  // Tile upgrade: a framed door — trim, panels, a little window
+  g.fillStyle = "#e2d2ac"; g.fillRect(px + 39, bottomY - 38, 18, 38); // door frame
   g.fillStyle = "#6f3520"; g.fillRect(px + 41, bottomY - 36, 14, 36); // door
+  g.fillStyle = "#5a2818"; // panel mouldings
+  g.fillRect(px + 44, bottomY - 24, 8, 9); g.fillRect(px + 44, bottomY - 12, 8, 7);
+  g.fillStyle = isLit ? "#ffcf4d" : "#cfe0ea"; g.fillRect(px + 45, bottomY - 33, 6, 6); // door window
+  g.fillStyle = "#5a4632"; g.fillRect(px + 47, bottomY - 33, 1, 6); g.fillRect(px + 45, bottomY - 30, 6, 1);
   g.fillStyle = "#ffd97a"; g.fillRect(px + 51, bottomY - 19, 2, 2); // knob
+  // Tile upgrade: shutters flanking both windows + a porch lantern
+  g.fillStyle = "#4c6a4a";
+  g.fillRect(px + 11, bottomY - 38, 3, 9); g.fillRect(px + 23, bottomY - 38, 3, 9);
+  g.fillRect(px + 70, bottomY - 38, 3, 9); g.fillRect(px + 82, bottomY - 38, 3, 9);
+  g.fillStyle = "#38543a";
+  for (let y = bottomY - 36; y < bottomY - 30; y += 3) { g.fillRect(px + 11, y, 3, 1); g.fillRect(px + 23, y, 3, 1); g.fillRect(px + 70, y, 3, 1); g.fillRect(px + 82, y, 3, 1); }
+  g.fillStyle = "#3a2a1a"; g.fillRect(px + 58, bottomY - 34, 3, 5); // porch lantern
+  g.fillStyle = isLit ? "#ffd97a" : "#c9b083"; g.fillRect(px + 59, bottomY - 33, 1, 3);
   litWindow(g, px + 14, bottomY - 38, 9, 9, isLit, sh.litGlow);
   litWindow(g, px + 73, bottomY - 38, 9, 9, isLit, sh.litGlow);
   windowBox(g, px + 13, bottomY - 28, 11, sh);
   windowBox(g, px + 72, bottomY - 28, 11, sh);
   g.fillStyle = "#dcba7e"; g.fillRect(px + 38, bottomY - 2, 20, 2); // step
+  if (!sh.snow && !sh.pumpkin) { // Tile upgrade: a flower pot by the step
+    g.fillStyle = "#8a4a3a"; g.fillRect(px + 31, bottomY - 5, 5, 4);
+    g.fillStyle = "#3e7d33"; g.fillRect(px + 31, bottomY - 7, 5, 2);
+    g.fillStyle = "#e86a8a"; g.fillRect(px + 32, bottomY - 8, 2, 2);
+  }
   if (sh.pumpkin) { pumpkin(g, px + 28, bottomY - 8); pumpkin(g, px + 62, bottomY - 8); }
   if (sh.snow) {
     snowCap(g, px + 10, bottomY - 83, 76, 3); // ridge snow
@@ -3248,6 +3465,10 @@ function drawCommercialProp(g, px, bottomY, shopIdx) {
   g.fillStyle = "rgba(30,45,25,0.28)"; g.fillRect(px + 3, bottomY - 3, 90, 4); // ground shadow
   g.fillStyle = fc.wall; g.fillRect(px + 6, bottomY - 50, 84, 50); // walls
   g.strokeStyle = fc.trim; g.lineWidth = 1; g.strokeRect(px + 6.5, bottomY - 49.5, 83, 49);
+  // Tile upgrade: brick courses worked into the storefront wall
+  // (the sign band, awning and windows draw over the top of them)
+  g.fillStyle = "rgba(60,40,30,0.18)";
+  for (let y = bottomY - 44; y < bottomY - 4; y += 6) g.fillRect(px + 7, y, 82, 1);
   // flat roof: parapet slab + cap, a vent box on top
   g.fillStyle = fc.trim; g.fillRect(px + 4, bottomY - 58, 88, 8);
   g.fillStyle = "#5a6066"; g.fillRect(px + 4, bottomY - 58, 88, 2);
@@ -3257,20 +3478,44 @@ function drawCommercialProp(g, px, bottomY, shopIdx) {
   g.fillStyle = fc.sign; g.fillRect(px + 10, bottomY - 48, 76, 8);
   g.fillStyle = "#f2ead8";
   g.fillRect(px + 30, bottomY - 46, 4, 4); g.fillRect(px + 46, bottomY - 46, 4, 4); g.fillRect(px + 62, bottomY - 46, 4, 4);
+  g.strokeStyle = "#f2ead8"; g.lineWidth = 1; g.strokeRect(px + 10.5, bottomY - 47.5, 75, 7); // Tile upgrade: sign band border
   // striped awning over the shopfront
   g.fillStyle = sh.awning; g.fillRect(px + 8, bottomY - 38, 80, 6);
   g.fillStyle = sh.stripe;
   for (let x = px + 14; x < px + 86; x += 12) g.fillRect(x, bottomY - 38, 6, 6);
   g.fillStyle = sh.shade; g.fillRect(px + 8, bottomY - 32, 80, 2);
+  // Tile upgrade: scalloped awning hem
+  g.fillStyle = sh.awning;
+  for (let x = px + 10; x < px + 86; x += 10) g.fillRect(x, bottomY - 30, 5, 2);
   // big shop windows flanking a central door
   litWindow(g, px + 12, bottomY - 28, 16, 14, isLit, sh.snow ? "#cfe0ea" : "#ffd97a");
   litWindow(g, px + 68, bottomY - 28, 16, 14, isLit, sh.snow ? "#cfe0ea" : "#ffd97a");
+  // Tile upgrade: goods on display behind the glass — a shelf line
+  // with jars and boxes silhouetted on it
+  g.fillStyle = "rgba(58,42,26,0.55)";
+  g.fillRect(px + 13, bottomY - 19, 14, 1); g.fillRect(px + 69, bottomY - 19, 14, 1);
+  g.fillRect(px + 15, bottomY - 23, 3, 4); g.fillRect(px + 20, bottomY - 22, 2, 3); g.fillRect(px + 24, bottomY - 23, 3, 4);
+  g.fillRect(px + 71, bottomY - 22, 2, 3); g.fillRect(px + 75, bottomY - 23, 3, 4); g.fillRect(px + 80, bottomY - 22, 2, 3);
   g.fillStyle = "#6f4525"; g.fillRect(px + 12, bottomY - 12, 16, 4); // D-048 R6: planter box under the left window
   g.fillStyle = "#3e7d33"; g.fillRect(px + 13, bottomY - 14, 14, 2);
   g.fillStyle = "#b03a2e"; g.fillRect(px + 15, bottomY - 15, 2, 2); g.fillRect(px + 21, bottomY - 15, 2, 2); g.fillRect(px + 25, bottomY - 14, 2, 2);
   g.fillStyle = fc.trim; g.fillRect(px + 41, bottomY - 28, 14, 28); // door
+  // Tile upgrade: door glass + a kick plate
+  g.fillStyle = isLit ? "#ffcf4d" : "#cfe0ea"; g.fillRect(px + 44, bottomY - 26, 8, 10);
+  g.fillStyle = "#5a4632"; g.fillRect(px + 47, bottomY - 26, 1, 10);
+  g.fillStyle = "#8a9096"; g.fillRect(px + 42, bottomY - 4, 12, 2);
   g.fillStyle = "#ffd97a"; g.fillRect(px + 51, bottomY - 14, 2, 2); // knob
+  // Tile upgrade: delivery crates stacked beside the door
+  g.fillStyle = "#8a5a33"; g.fillRect(px + 58, bottomY - 8, 9, 8); g.fillRect(px + 59, bottomY - 14, 7, 6);
+  g.fillStyle = "#6f4525"; g.fillRect(px + 58, bottomY - 5, 9, 1); g.fillRect(px + 59, bottomY - 11, 7, 1);
   g.fillStyle = "#dcba7e"; g.fillRect(px + 38, bottomY - 2, 20, 2); // step
+  // Tile upgrade: a hanging shop sign at the corner — bracket,
+  // chains, and a board with the shop's accent mark (never text)
+  g.fillStyle = "#3a2a1a"; g.fillRect(px + 84, bottomY - 40, 8, 2);
+  g.fillRect(px + 85, bottomY - 38, 1, 3); g.fillRect(px + 90, bottomY - 38, 1, 3);
+  g.fillStyle = fc.sign; g.fillRect(px + 83, bottomY - 35, 11, 9);
+  g.strokeStyle = "#f2ead8"; g.lineWidth = 1; g.strokeRect(px + 83.5, bottomY - 34.5, 10, 8);
+  g.fillStyle = "#f2ead8"; g.fillRect(px + 87, bottomY - 32, 3, 3);
   if (sh.snow) snowCap(g, px + 4, bottomY - 58, 88, 3); // snow on the flat roof
 }
 // Seasonal canvas for the wagon bed (Pass 11): the bed is lined with a
@@ -3693,8 +3938,78 @@ fetch("data/world.json").then(r => r.json()).then(w => {
   G.startTile = w.start; G.endTile = w.end;
   placeWorld();
   computeClearings();
+  computeWaterKinds();
   G.worldReady = true;
 }).catch(() => { G.loadError = true; });
+
+// ---------------- water regions: brooks, ponds, rivers ----------------
+// Tile upgrade (Dec 4, 2026): water renders by the SIZE and SHAPE of
+// the connected region it belongs to, not one tile at a time. Small
+// regions are BROOKS (narrow, shallow, stones, quick flow lines);
+// compact blobs are PONDS (calm surface, ripples, lily pads); long or
+// sprawling networks are RIVERS (directional current, stronger flow).
+// Classified once at load by connected-component analysis of the "~"
+// tiles; the atlas reads the per-tile kind + flow axis from the two
+// arrays below, so nothing is recomputed per frame. Thresholds: a
+// region of <= 10 tiles is a brook; a compact region (bbox fill >=
+// 0.45, aspect <= 2.2) is a pond; an extended region (fill < 0.35 or
+// aspect >= 2.4) is a river; a short narrow leftover (min bbox side
+// <= 3) is a brook; anything else is a pond. Flow axis per tile: the
+// axis along which water continues (more water neighbours wins),
+// falling back to the region's long axis; ponds have no flow.
+const WATER_BROOK = 1, WATER_POND = 2, WATER_RIVER = 3;
+function computeWaterKinds() {
+  const W = G.cols, H = G.rows, N = W * H;
+  const kind = new Uint8Array(N), flow = new Uint8Array(N); // flow: 0 none, 1 horizontal, 2 vertical
+  const seen = new Uint8Array(N);
+  const isW = (x, y) => x >= 0 && y >= 0 && x < W && y < H && G.tiles[y].charAt(x) === "~";
+  const stats = { brooks: 0, ponds: 0, rivers: 0, brookTiles: 0, pondTiles: 0, riverTiles: 0 };
+  const stack = [];
+  for (let y0 = 0; y0 < H; y0++) for (let x0 = 0; x0 < W; x0++) {
+    const sIdx = y0 * W + x0;
+    if (seen[sIdx] || !isW(x0, y0)) continue;
+    const cells = [];
+    let minX = x0, maxX = x0, minY = y0, maxY = y0;
+    stack.length = 0; stack.push(sIdx); seen[sIdx] = 1;
+    while (stack.length) {
+      const cur = stack.pop();
+      cells.push(cur);
+      const cx = cur % W, cy = (cur / W) | 0;
+      if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+      if (isW(cx + 1, cy) && !seen[cur + 1]) { seen[cur + 1] = 1; stack.push(cur + 1); }
+      if (isW(cx - 1, cy) && !seen[cur - 1]) { seen[cur - 1] = 1; stack.push(cur - 1); }
+      if (isW(cx, cy + 1) && !seen[cur + W]) { seen[cur + W] = 1; stack.push(cur + W); }
+      if (isW(cx, cy - 1) && !seen[cur - W]) { seen[cur - W] = 1; stack.push(cur - W); }
+    }
+    const bw = maxX - minX + 1, bh = maxY - minY + 1, cnt = cells.length;
+    const fill = cnt / (bw * bh), L = Math.max(bw, bh), mn = Math.min(bw, bh), asp = L / mn;
+    let k;
+    if (cnt <= 10) k = WATER_BROOK;
+    else if (fill >= 0.45 && asp <= 2.2) k = WATER_POND;
+    else if (fill < 0.35 || asp >= 2.4) k = WATER_RIVER;
+    else if (mn <= 3) k = WATER_BROOK;
+    else k = WATER_POND;
+    const regionFlow = bw >= bh ? 1 : 2;
+    for (const cur of cells) {
+      kind[cur] = k;
+      const cx = cur % W, cy = (cur / W) | 0;
+      const hN = (isW(cx - 1, cy) ? 1 : 0) + (isW(cx + 1, cy) ? 1 : 0);
+      const vN = (isW(cx, cy - 1) ? 1 : 0) + (isW(cx, cy + 1) ? 1 : 0);
+      flow[cur] = k === WATER_POND ? 0 : (hN > vN ? 1 : (vN > hN ? 2 : regionFlow));
+    }
+    if (k === WATER_BROOK) { stats.brooks++; stats.brookTiles += cnt; }
+    else if (k === WATER_POND) { stats.ponds++; stats.pondTiles += cnt; }
+    else { stats.rivers++; stats.riverTiles += cnt; }
+  }
+  G.waterKind = kind; G.waterFlow = flow; G.waterStats = stats;
+}
+function waterKindAt(x, y) {
+  return (G.waterKind && x >= 0 && y >= 0 && x < G.cols && y < G.rows) ? G.waterKind[y * G.cols + x] : 0;
+}
+function waterFlowAt(x, y) {
+  return (G.waterFlow && x >= 0 && y >= 0 && x < G.cols && y < G.rows) ? G.waterFlow[y * G.cols + x] : 0;
+}
 
 function tileAt(tx, ty) {
   if (!G.tiles || tx < 0 || ty < 0 || tx >= G.cols || ty >= G.rows) return "~";
