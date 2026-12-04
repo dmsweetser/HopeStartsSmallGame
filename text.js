@@ -804,7 +804,7 @@ scenes: {
     "CONSTANCE: It's tart, Frank.",
     "FRANK: It's tart. It's so tart. The berries gave everything and it still came out tart.",
     "JEREMIAH: More honey next time?",
-    "FRANK: More honey next time. The Lord isn't finished with this batch's grandchildren.",
+    "FRANK: More honey next time. Not bad though!",
   ],
   wine2: [
     "The second batch: more honey, more patience, and a field that has learned its seasons.",
