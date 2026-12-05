@@ -4956,6 +4956,15 @@ function loadGame(slot) {
   };
   [G.px, G.py] = unstick(G.px, G.py);
   [G.restX, G.restY] = unstick(G.restX, G.restY);
+  // Alvin's position is never saved — his place is always "beside
+  // the player" — so a load must re-seat him, the way newGame, the
+  // run start, and the battle-loss wake all do. Without this he kept
+  // the fresh-page default (0, 0) and updateAlvin walked him in from
+  // the top-left corner of the world ("he shows up eventually").
+  // Routed through unstick: if the spot beside the player is inside
+  // something solid, he steps out to the nearest free tile instead.
+  [G.ax, G.ay] = unstick(G.px - 54, G.py);
+  G.alvinDir = "down"; G.alvinDist = 0; G.alvinMoving = false;
   // D-050: a successful load makes the loaded slot the active one.
   G.slot = n;
   try { localStorage.setItem(SLOT_PREF_KEY, String(n)); } catch (e) {}
