@@ -1718,18 +1718,21 @@ function tileCanvas32(ch, x, y, wframe) {
 }
 function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge, bend, gkind, wkind, wflow) {
   // Authored in a 96-unit space (144 for the tree tiles) and drawn
-  // into 48-unit destinations. Pass 7: painted in bold shapes (soft
-  // patches, tuft clusters, canopy masses) with a lush, saturated
-  // palette — no per-pixel speckle.
-  // Terrain resolution upgrade (Dec 4, 2026): the bake rasterises at
-  // RESK x the authored space — 192 device px per tile, 4x the 48px
-  // display size and exactly the largest backing-store size a tile
-  // can reach on screen (96 CSS px x RES 2), so terrain is never
-  // upscaled. A context scale keeps every authored coordinate
-  // unchanged while shapes, gradients and strokes land finer; the
-  // fine-detail layer just before the edge bands spends the extra
-  // pixels on sub-unit detail. Palettes and layout are untouched —
-  // this is resolution, not a restyle.
+  // into 48-unit destinations. Terrain resolution (Dec 4, 2026): the
+  // bake rasterises at RESK x the authored space — 192 device px per
+  // tile, 4x the 48px display size — via a context scale, so every
+  // authored coordinate is unchanged while shapes land finer. The
+  // cache, palettes, seasons, water kinds, animation frames and the
+  // soft edge bands are exactly as before.
+  // SOFT CARTOON RESTYLE (Dec 5, 2026 — Daniel's pick from the tile
+  // mockups): the art direction is now big, round and flat, matching
+  // the character sprites. The Dec 4 fine-detail layer (hairlines,
+  // grain, micro-texture) is gone by design. Ground wears flat fills
+  // with a few large soft tonal patches; grass and meadow tufts are
+  // scallop humps in a mid-green mixed from the tile's own tones
+  // (never the dark tone alone); trees are puffy cloud canopies;
+  // flowers are simple round four-petal shapes; water carries wide,
+  // soft, low-contrast wave bands. Only the shapes changed.
   const TS = 96;
   const RESK = 2; // authored units -> device px (96 -> 192)
   const c = document.createElement("canvas"); c.width = TS * RESK;
@@ -1752,20 +1755,18 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
   const SR = (ch === "=" || ch === "-") ? (SEASON_ROAD[season] || SEASON_ROAD.summer) : null;
   const S5 = SR ? SR[ch] : null;
   const base = SP ? SP[0] : (S3 ? S3.base : (S5 ? S5.base : P[0])), dark = SP ? SP[1] : (S3 ? S3.dark : (S5 ? S5.dark : P[1])), light = SP ? SP[2] : (S3 ? S3.light : (S5 ? S5.light : P[2]));
-  // Tile upgrade: for grass/meadow the seed ignores wframe, so the
-  // base art is identical across animation frames (exactly the art
-  // the old single-frame tiles had) and only the dedicated sway
-  // layer moves. Water keeps its wframe-seeded shimmer, as before.
+  // Frame-stable seeds, as before: for grass/meadow the seed ignores
+  // wframe, so the base art is identical across animation frames and
+  // only the dedicated sway layer moves. Water follows wframe, like
+  // its waves.
   const rng = mulberry32(variant * 7919 + ch.charCodeAt(0) * 131 + ((ch === "." || ch === "M") ? 0 : (wframe || 0)) * 17 + mask * 41 + feat * 97);
   // ---- soft terrain edges: shared setup ----
   // nb holds the 8 neighbours' chars (N,E,S,W,NE,SE,SW,NW). The band
   // helper paints a wavy band of a given colour along one side of the
   // tile; the corner helper rounds a corner with a disc. Both use a
-  // separate rng stream so the existing art (driven by rng) is
-  // pixel-identical to before. Tree tiles paint bands on the ground
-  // half only (y0 = 48) and skip the north band — the canopy overhang
-  // already softens that edge, and a band there would cut a slit
-  // through the canopy.
+  // separate rng stream so the art above the edge step never shifts.
+  // Tree tiles paint bands on the ground half only (y0 = 48) and skip
+  // the north band — the canopy overhang already softens that edge.
   const hasNb = typeof nb === "string" && nb.length === 8;
   const nbSafe = hasNb ? nb : ch.repeat(8);
   const treeTile = ((ch === "W" || ch === "O") && !cleared);
@@ -1774,10 +1775,8 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
   for (let i = 0; i < nbSafe.length; i++) nbHash = (Math.imul(nbHash, 31) + nbSafe.charCodeAt(i)) | 0;
   const erng = mulberry32((variant * 7919 + ch.charCodeAt(0) * 131 + nbHash) >>> 0);
   const depth = 13; // px at the 96px scale (~6.5 world units)
-  // Neighbour bands wear the neighbour's seasonal colour for grass
-  // and meadow (and for water, Pass 2; trees, Pass 3; farmland,
-  // Pass 4; roads/paths, Pass 5), so a winter lawn doesn't bleed
-  // summer green into a path's edge (and vice versa).
+  // Neighbour bands wear the neighbour's seasonal colour, so a
+  // winter lawn doesn't bleed summer green into a path's edge.
   const ncol = (cc) => {
     if ((cc === "." || cc === "M") && SEASON_GRASS[season]) return SEASON_GRASS[season][cc][0];
     if (cc === "~" && SEASON_WATER[season]) return SEASON_WATER[season].base;
@@ -1815,173 +1814,178 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     g.beginPath(); g.arc(cx, cy, depth * 0.9, 0, 7); g.fill();
   };
   function R(x, y, w, h, col) { g.fillStyle = col; g.fillRect(x, y, w, h); }
-  // Pass 7 art direction: BOLD SHAPES, no speckle. The old per-pixel
-  // grain/pebble/leaf-speckle helpers are gone — at full resolution
-  // they read as noise ("grainy", "dry"). Ground variation comes from
-  // large soft patches, distinct tuft clusters, and flower shapes.
-  function blade(x, yBase, len, colDark, colLight) { // one tapered grass blade
-    R(x, yBase - len, 3, len, colDark);
-    R(x + 1, yBase - len - 3, 1, 4, colLight);
+  // ---- Soft Cartoon helpers ----
+  // Everything below draws in BIG simple shapes: filled circles and
+  // ellipses, fat round-capped strokes, and flat rects only where a
+  // rect is the shape (furrows, trunks, parking lines). No hairline
+  // strokes, no per-pixel grain.
+  function mix(a, b, t) { // blend two #rrggbb colours
+    const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    const r = Math.round(((pa >> 16) & 255) * (1 - t) + ((pb >> 16) & 255) * t);
+    const gg = Math.round(((pa >> 8) & 255) * (1 - t) + ((pb >> 8) & 255) * t);
+    const bb = Math.round((pa & 255) * (1 - t) + (pb & 255) * t);
+    return "#" + ((1 << 24) + (r << 16) + (gg << 8) + bb).toString(16).slice(1);
   }
-  function tuft(x, yBase, h, cols) { // a little cluster of blades
-    const n = 3 + ((rng() * 3) | 0);
-    for (let i = 0; i < n; i++)
-      blade(x + ((rng() * 9) | 0) - 4, yBase, h * (0.7 + rng() * 0.5), cols[(rng() * cols.length) | 0], light);
+  function circ(x, y, r, col) { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  function ell(x, y, rx, ry, col, a) {
+    g.globalAlpha = a == null ? 1 : a; g.fillStyle = col;
+    g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); g.globalAlpha = 1;
   }
-  function flower(x, y, petal) {
-    R(x - 3, y, 3, 3, petal); R(x + 2, y, 3, 3, petal); R(x, y - 3, 3, 3, petal); R(x, y + 2, 3, 3, petal);
-    R(x, y, 2, 2, "#fff6c9");
+  function rrect(x, y, w, h, r, col) { // a rect with rounded corners
+    g.fillStyle = col;
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
+    g.closePath(); g.fill();
   }
-  function flowers(n, cols, y0, y1) {
-    for (let i = 0; i < n; i++)
-      flower(5 + rng() * (TS - 10), (y0 || 5) + rng() * ((y1 || TS - 5) - (y0 || 5)), cols[(rng() * cols.length) | 0]);
-  }
-  // ---- Pass 9 wildflower species / ferns / mushrooms (meadow scatter) ----
-  // Distinct species, not generic dots — a daisy (white petals, yellow
-  // centre), a buttercup (yellow petals, orange centre), a violet
-  // (purple petals, pale centre), an aster (blue-violet petals, gold
-  // centre — the fall flower). All bold shapes at atlas scale.
-  function daisy(x, y) { // white petals, yellow centre
-    R(x - 3, y, 3, 3, "#f6f0fa"); R(x + 2, y, 3, 3, "#f6f0fa"); R(x, y - 3, 3, 3, "#f6f0fa"); R(x, y + 2, 3, 3, "#f6f0fa");
-    R(x, y, 2, 2, "#e8c832");
-  }
-  function buttercup(x, y) { // yellow petals, orange centre
-    R(x - 3, y, 3, 3, "#e8c832"); R(x + 2, y, 3, 3, "#e8c832"); R(x, y - 3, 3, 3, "#e8c832"); R(x, y + 2, 3, 3, "#e8c832");
-    R(x, y, 2, 2, "#d97b2f");
-  }
-  function violet(x, y) { // purple petals, pale centre
-    R(x - 3, y, 3, 3, "#8a5ac9"); R(x + 2, y, 3, 3, "#8a5ac9"); R(x, y - 3, 3, 3, "#8a5ac9"); R(x, y + 2, 3, 3, "#8a5ac9");
-    R(x, y, 2, 2, "#f2ead8");
-  }
-  function aster(x, y) { // blue-violet petals, gold centre — the fall flower
-    R(x - 3, y, 3, 3, "#6a68c9"); R(x + 2, y, 3, 3, "#6a68c9"); R(x, y - 3, 3, 3, "#6a68c9"); R(x, y + 2, 3, 3, "#6a68c9");
-    R(x, y, 2, 2, "#e8c832");
-  }
-  // A fern: one leaning stem with arched leaflet pairs, ~20px tall.
-  // The lean is baked in (atlas tiles are pre-rendered), so ferns
-  // read as wind-bent even without motion.
-  function fern(x, yBase, h, col, colLight) {
-    g.strokeStyle = col; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(x, yBase); g.quadraticCurveTo(x + 3, yBase - h * 0.6, x + 7, yBase - h); g.stroke();
-    for (let i = 0; i < 4; i++) { // leaflets droop outward-down, like a frond
-      const fy = yBase - 4 - i * (h - 6) / 4, fl = 10 - i * 1.5;
-      g.beginPath(); g.moveTo(x + 1 + i, fy); g.lineTo(x + 1 + i - fl, fy + 3); g.stroke();
-      g.beginPath(); g.moveTo(x + 2 + i, fy); g.lineTo(x + 2 + i + fl * 0.8, fy + 2); g.stroke();
-    }
-    g.fillStyle = colLight; g.fillRect(x + 6, yBase - h - 1, 2, 2);
-  }
-  // A mushroom cluster: two caps on short stems, red-brown with pale dots.
-  function mushrooms(x, yBase) {
-    g.fillStyle = "#f2ead8"; g.fillRect(x, yBase - 5, 2, 5); g.fillRect(x + 7, yBase - 4, 2, 4); // stems
-    g.fillStyle = "#b85a2e"; g.beginPath(); g.arc(x + 1, yBase - 5, 4, Math.PI, 0); g.fill(); // big cap
-    g.fillStyle = "#a84a26"; g.beginPath(); g.arc(x + 8, yBase - 4, 3, Math.PI, 0); g.fill(); // small cap
-    g.fillStyle = "#f2ead8"; g.fillRect(x - 1, yBase - 8, 1, 1); g.fillRect(x + 7, yBase - 6, 1, 1); // cap dots
-  }
-  // ---- Pass 1 ground detail (grass / meadow only) ----
-  // Fine blade texture: low-contrast single blades scattered over
-  // the lawn — lush at game zoom, never noisy enough to fight the
-  // characters standing on it.
-  function blades(n, cols) {
-    for (let i = 0; i < n; i++)
-      blade(rng() * TS, 6 + rng() * (TS - 6), 4 + rng() * 5, cols[(rng() * cols.length) | 0], light);
-  }
-  function clover(n) { // low three-leaf clover clusters
+  function softPatch(col, alpha, n, y0, y1) { // large low-contrast ground variation
+    // D-031: patches wrap around the tile edges (drawn at ±TS offsets
+    // in both axes), so no patch is ever sliced mid-shape by a tile
+    // boundary — fields never read as a quilt of cut-off squares.
+    const h = (y1 || TS) - (y0 || 0);
+    g.fillStyle = col; g.globalAlpha = alpha;
     for (let i = 0; i < n; i++) {
-      const x = 8 + rng() * (TS - 16), y = 10 + rng() * (TS - 20);
-      g.fillStyle = dark;
-      for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3]]) { g.beginPath(); g.arc(x + dx, y + dy, 3, 0, 7); g.fill(); }
-      g.fillStyle = light; g.fillRect(x - 1, y - 1, 2, 2);
-    }
-  }
-  function blossomFleck(n) { // pale petals drifted onto spring grass
-    for (let i = 0; i < n; i++) {
-      g.fillStyle = ["#ffffff", "#f7c8d8", "#f2ead8"][(rng() * 3) | 0];
-      g.fillRect(rng() * TS, rng() * TS, 2, 2);
-    }
-  }
-  function leafFleck(n) { // fallen leaves on autumn grass
-    for (let i = 0; i < n; i++) {
-      g.fillStyle = ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0];
-      g.fillRect(rng() * TS, rng() * TS, 3, 2);
-    }
-  }
-  function snowDust() { // frost: pale drifts + a dusting of snow flecks
-    softPatch("#eef4f8", 0.35, 2, 0, TS);
-    for (let i = 0; i < 14; i++) { g.fillStyle = i % 3 ? "#ffffff" : "#e8f0f4"; g.fillRect(rng() * TS, rng() * TS, 2, 2); }
-  }
-  // ---- Pass 2 water life (water `~` only) ----
-  // Reeds and cattails at the bank: a small tuft of stems rooted in
-  // the shallows just inside the shore, with a brown cattail head or
-  // two. side: 1=N, 2=E, 4=S, 8=W (the mask bits facing land).
-  function bankReeds(side, stemCol, headCol) {
-    const n = 1 + ((rng() * 2) | 0); // 1-2 clusters along the bank
-    for (let cI = 0; cI < n; cI++) {
-      const along = 18 + rng() * 60, inset = 20 + rng() * 6;
-      let bx, by;
-      if (side === 1) { bx = along; by = inset; }
-      else if (side === 4) { bx = along; by = TS - inset; }
-      else if (side === 8) { bx = inset; by = along; }
-      else { bx = TS - inset; by = along; }
-      for (let sI = 0; sI < 3; sI++) {
-        const sx = bx + sI * 5 - 5, len = 12 + rng() * 6;
-        R(sx, by - len, 2, len, stemCol);
-        if (sI !== 1) R(sx - 1, by - len - 3, 4, 7, headCol); // cattail head
+      const cx = rng() * TS, cy = (y0 || 0) + rng() * h, rx = 12 + rng() * 16, ry = 8 + rng() * 9;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        g.beginPath();
+        g.ellipse(cx + dx * TS, cy + dy * h, rx, ry, 0, 0, 7);
+        g.fill();
       }
     }
+    g.globalAlpha = 1;
   }
-  function lilyPad(x, y, r, padCol, bloom) { // green disc with a notch, optional flower
-    g.fillStyle = padCol;
-    g.beginPath(); g.arc(x, y, r, 0.3, Math.PI * 2 - 0.3); g.lineTo(x, y); g.fill();
-    g.fillStyle = "rgba(0,0,0,0.15)"; // shaded wedge for depth
-    g.beginPath(); g.arc(x, y, r, Math.PI * 0.7, Math.PI * 1.3); g.lineTo(x, y); g.fill();
-    if (bloom) flower(x, y - 2, bloom);
+  function humpTuft(x, yB, s, col, lean) {
+    // One scallop cluster: three overlapping humps, the middle one
+    // tallest — the Soft Cartoon grass tuft. `lean` shifts the whole
+    // cluster sideways (the sway layer's animation).
+    const L = lean || 0;
+    g.fillStyle = col;
+    for (const [o, k] of [[-1, 0.85], [0, 1.05], [1, 0.85]]) {
+      g.beginPath(); g.arc(x + L + o * 8 * s, yB, 5.5 * s * k, Math.PI, 0); g.closePath(); g.fill();
+    }
   }
-  function rainRipple(x, y) { // two concentric rain rings on the surface
-    g.strokeStyle = "rgba(255,255,255,0.6)"; g.lineWidth = 2;
+  function flower(x, y, petal, centre, r) {
+    // A simple round flower: four plump petals around a soft centre.
+    r = r || 4.6;
+    g.fillStyle = petal;
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+      g.beginPath(); g.arc(x + dx * r * 0.95, y + dy * r * 0.95, r * 0.92, 0, 7); g.fill();
+    }
+    circ(x, y, r * 0.55, centre || "#ffd94a");
+  }
+  function flowers(n, cols, yTop, yBot) {
+    for (let i = 0; i < n; i++)
+      flower(10 + rng() * (TS - 20), (yTop || 12) + rng() * ((yBot || TS - 10) - (yTop || 12)), cols[(rng() * cols.length) | 0]);
+  }
+  function softWave(x, y, len, col, w, a, vertical) {
+    // A wide, soft wave band: one smooth sine stroke, round-capped.
+    g.globalAlpha = a == null ? 1 : a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round";
+    g.beginPath();
+    for (let t = 0; t <= 1.001; t += 0.1) {
+      const px = vertical ? x + Math.sin(t * Math.PI * 2) * 3 : x + len * t;
+      const py = vertical ? y + len * t : y + Math.sin(t * Math.PI * 2) * 3;
+      t === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+    }
+    g.stroke(); g.globalAlpha = 1;
+  }
+  function puffCanopy(cx, cy, s, pal) {
+    // A puffy cloud canopy: one unified scalloped silhouette, the
+    // same set shrunk and lifted for the second tone (a soft rim of
+    // the first tone shows along the bottom), then two round
+    // highlights. The tone mapping follows the approved mockup:
+    // silhouette pal[1], body pal[2], highlights pal[3].
+    const SET = [[0, 4, 38], [-23, 9, 26], [23, 9, 26], [-12, -13, 24], [12, -13, 24], [0, 24, 27]];
+    for (const [ox, oy, r] of SET) circ(cx + ox * s, cy + oy * s, r * s, pal[1]);
+    for (const [ox, oy, r] of SET) circ(cx + ox * s * 0.88, cy + (oy - 6) * s * 0.88, r * s * 0.88, pal[2]);
+    circ(cx - 13 * s, cy - 16 * s, 12 * s, pal[3]);
+    circ(cx + 10 * s, cy - 10 * s, 9 * s, pal[3]);
+  }
+  function softStone(x, y, rx, col) { // one round stone with a soft top light
+    ell(x, y, rx, rx * 0.68, col, 1);
+    ell(x - rx * 0.25, y - rx * 0.3, rx * 0.45, rx * 0.25, "rgba(255,255,255,0.35)", 1);
+  }
+  function cloverCluster(x, y, col) { // three round leaves and a pale heart
+    g.fillStyle = col;
+    for (const [dx, dy] of [[-3.4, 0], [3.4, 0], [0, -3.4]]) { g.beginPath(); g.arc(x + dx, y + dy, 3.2, 0, 7); g.fill(); }
+    circ(x, y, 1.4, "rgba(255,255,255,0.5)");
+  }
+  function leafFleckSoft(n, yTop, yBot) { // fallen leaves: small soft ellipses
+    for (let i = 0; i < n; i++)
+      ell(rng() * TS, (yTop || 4) + rng() * ((yBot || TS) - (yTop || 4)), 3.4, 2.2, ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0], 0.9);
+  }
+  function snowDustSoft(yTop, yBot) { // frost: soft pale drifts + round snow dots
+    softPatch("#eef4f8", 0.3, 2, yTop || 0, yBot || TS);
+    for (let i = 0; i < 8; i++) circ(rng() * TS, (yTop || 0) + rng() * ((yBot || TS) - (yTop || 0)), 1.6, "rgba(255,255,255,0.8)");
+  }
+  function mushroomsSoft(x, yBase) { // two round caps on short stems
+    R(x, yBase - 5, 3, 5, "#f2ead8"); R(x + 8, yBase - 4, 3, 4, "#f2ead8");
+    g.fillStyle = "#b85a2e"; g.beginPath(); g.arc(x + 1.5, yBase - 5, 5, Math.PI, 0); g.fill();
+    g.fillStyle = "#a84a26"; g.beginPath(); g.arc(x + 9.5, yBase - 4, 4, Math.PI, 0); g.fill();
+    circ(x, yBase - 8, 1.1, "#f2ead8"); circ(x + 9, yBase - 6.5, 1, "#f2ead8");
+  }
+  function lilyPadSoft(x, y, r, col, bloom) { // a round pad with a notch, optional flower
+    g.fillStyle = col;
+    g.beginPath(); g.arc(x, y, r, 0.35, Math.PI * 2 - 0.35); g.lineTo(x, y); g.fill();
+    ell(x - r * 0.2, y - r * 0.25, r * 0.45, r * 0.3, "rgba(255,255,255,0.18)", 1);
+    if (bloom) flower(x, y - 2, bloom, "#ffd94a", 3.4);
+  }
+  function rainRippleSoft(x, y) { // two soft concentric rain rings
+    g.strokeStyle = "rgba(255,255,255,0.55)"; g.lineWidth = 2.5;
     g.beginPath(); g.ellipse(x, y, 8, 5, 0, 0, 7); g.stroke();
-    g.strokeStyle = "rgba(255,255,255,0.35)";
-    g.beginPath(); g.ellipse(x, y, 12, 7, 0, 0, 7); g.stroke();
+    g.strokeStyle = "rgba(255,255,255,0.3)";
+    g.beginPath(); g.ellipse(x, y, 13, 8, 0, 0, 7); g.stroke();
   }
-  function driftLeaf(x, y, col) { // one small leaf drifting on the surface
+  function driftLeafSoft(x, y, col) { // one soft leaf drifting on the surface
     g.save(); g.translate(x, y); g.rotate(rng() * Math.PI);
-    g.fillStyle = col; g.beginPath(); g.ellipse(0, 0, 5, 3, 0, 0, 7); g.fill();
-    g.fillStyle = "rgba(0,0,0,0.2)"; g.fillRect(-1, -1, 2, 2);
+    ell(0, 0, 5.5, 3.4, col, 0.95);
     g.restore();
   }
-  function canopyBlob(cx, cy, r, pal) { // layered leaf cluster with a dark outline base
-    g.fillStyle = pal[0]; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
-    g.fillStyle = pal[1]; g.beginPath(); g.arc(cx, cy, r - 3, 0, 7); g.fill();
-    g.fillStyle = pal[2]; g.beginPath(); g.arc(cx, cy, Math.max(3, r - 7), 0, 7); g.fill();
-    g.fillStyle = pal[3]; g.beginPath(); g.arc(cx - r * 0.28, cy - r * 0.3, Math.max(2, r * 0.48), 0, 7); g.fill();
-    g.fillStyle = pal[4]; g.beginPath(); g.arc(cx - r * 0.38, cy - r * 0.42, Math.max(2, r * 0.2), 0, 7); g.fill();
+  function bankReedsSoft(side, stemCol, headCol) {
+    // Chunky reed tufts at the bank: three fat round-capped stems
+    // leaning together, a soft oval cattail on the middle one.
+    // side: 1=N, 2=E, 4=S, 8=W (the mask bits facing land).
+    const along = 20 + rng() * 56, inset = 16 + rng() * 5;
+    let bx, by;
+    if (side === 1) { bx = along; by = inset; }
+    else if (side === 4) { bx = along; by = TS - inset; }
+    else if (side === 8) { bx = inset; by = along; }
+    else { bx = TS - inset; by = along; }
+    g.strokeStyle = stemCol; g.lineWidth = 4; g.lineCap = "round";
+    for (let sI = -1; sI <= 1; sI++) {
+      const horiz = (side === 1 || side === 4);
+      const sx = horiz ? bx + sI * 6 : bx, sy = horiz ? by : by + sI * 6;
+      const len = 13 + rng() * 5;
+      g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + sI * 2, sy - len); g.stroke();
+      if (sI === 0) ell(sx + 1, sy - len - 3, 3, 5.5, headCol, 1);
+    }
   }
-  // ---- Pass 3 tree detail (wood `W` / orchard `O` only) ----
-  // All of these draw at fixed offsets with no rng, so they layer
-  // over the existing art without shifting its random values.
-  function bark(x, y, w, h, darkCol, lightCol) { // vertical bark streaks on a trunk rect
-    R(x + 1, y + 2, 2, h - 4, darkCol);
-    R(x + w - 3, y + 4, 1, h - 8, darkCol);
-    R(x + w - 2, y + 2, 1, h - 6, lightCol);
-  }
-  function canopyDepth(cx, cy, r, pal) { // under-shadow + top light on a canopy mass
-    g.fillStyle = "rgba(10,26,8,0.28)";
-    g.beginPath(); g.ellipse(cx, cy + r * 0.55, r * 0.7, r * 0.35, 0, 0, 7); g.fill();
-    g.fillStyle = pal[4]; g.globalAlpha = 0.55;
-    g.beginPath(); g.arc(cx - r * 0.3, cy - r * 0.35, r * 0.32, 0, 7); g.fill();
+  function softRuts(dir, col, alpha) {
+    // Wheel ruts follow the road's direction (the mask marks
+    // neighbours that are NOT the same road char, so a road
+    // continuing N/S has no N/S mask bits). Two wide, soft grooves.
+    g.strokeStyle = col; g.globalAlpha = alpha; g.lineWidth = 6; g.lineCap = "round";
+    const groove = (x0, y0, dx, dy) => {
+      g.beginPath(); g.moveTo(x0, y0);
+      for (let i = 1; i <= 8; i++) g.lineTo(x0 + dx * i + (rng() * 3 - 1.5), y0 + dy * i + (rng() * 3 - 1.5));
+      g.stroke();
+    };
+    if (dir === "v" || dir === "x") { groove(30, 2, 0, 11.5); groove(66, 2, 0, 11.5); }
+    if (dir === "h" || dir === "x") { groove(2, 30, 11.5, 0); groove(2, 66, 11.5, 0); }
     g.globalAlpha = 1;
   }
-  function dapple(y0, y1, col) { // light drifting through the canopy onto the floor
-    g.fillStyle = col; g.globalAlpha = 0.16;
-    g.beginPath(); g.ellipse(24, y0 + (y1 - y0) * 0.45, 16, 7, 0, 0, 7); g.fill();
-    g.beginPath(); g.ellipse(72, y0 + (y1 - y0) * 0.7, 14, 6, 0, 0, 7); g.fill();
-    g.globalAlpha = 1;
+  function puddleSoft(x, y, rx, col) { // still water: a soft sky mirror
+    ell(x, y, rx, rx * 0.55, col, 0.85);
+    ell(x - rx * 0.3, y - 2, rx * 0.35, 2, "rgba(255,255,255,0.5)", 1);
   }
-  function snowGround(y0, y1, n) { // snow drifts + flecks on the ground half only
-    softPatch("#eef4f8", 0.3, 2, y0, y1);
-    for (let i = 0; i < n; i++) { g.fillStyle = i % 3 ? "#ffffff" : "#e8f0f4"; g.fillRect(rng() * TS, y0 + rng() * (y1 - y0), 2, 2); }
+  function icePatchSoft(x, y, rx) { // a frozen patch: pale and soft
+    ell(x, y, rx, rx * 0.6, "#d8e8f4", 0.95);
+    ell(x - rx * 0.3, y - 2, rx * 0.3, 2, "rgba(255,255,255,0.8)", 1);
   }
   function bareTree(cx, baseY, spread, height, trunkCol, snowCol) {
-    // A bare winter tree: limbs fan up from the trunk top, snow resting on them.
+    // A bare winter tree: limbs fan up from the trunk top, snow
+    // resting on them. (Kept from the previous art — its round caps
+    // and soft snow ellipses already speak the cartoon language.)
     const limbs = [[-0.9, -0.62], [-0.55, -0.9], [0, -1], [0.55, -0.88], [0.9, -0.6], [-0.7, -0.42], [0.7, -0.4]];
     g.strokeStyle = trunkCol; g.lineCap = "round";
     for (const [fx, fy] of limbs) {
@@ -1998,700 +2002,566 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
       g.beginPath(); g.ellipse(cx + fx * spread * 0.7, baseY + fy * height * 0.7 - 2, 7, 2.5, 0, 0, 7); g.fill();
     }
   }
-  // ---- Pass 5 road life (road `=` / path `-` only) ----
-  // Wheel ruts follow the road's direction: the mask marks neighbours
-  // that are NOT the same road char, so a road continuing N/S has no
-  // N/S mask bits. Two darker grooves, one per wheel, with a slight
-  // wander; a junction gets a faint cross. All of these are appended
-  // after the existing art, so summer keeps its rng order.
-  function wheelRuts(dir, col, alpha) {
-    g.strokeStyle = col; g.globalAlpha = alpha; g.lineWidth = 5; g.lineCap = "round";
-    const groove = (x0, y0, dx, dy) => {
-      g.beginPath(); g.moveTo(x0, y0);
-      for (let i = 1; i <= 8; i++) g.lineTo(x0 + dx * i + (rng() * 6 - 3), y0 + dy * i + (rng() * 6 - 3));
-      g.stroke();
-    };
-    if (dir === "v" || dir === "x") { groove(30, 0, 0, 12); groove(66, 0, 0, 12); }
-    if (dir === "h" || dir === "x") { groove(0, 30, 12, 0); groove(0, 66, 12, 0); }
-    g.globalAlpha = 1;
-  }
-  function puddle(x, y, rx, col) { // still water: sky mirror + a pale glint
-    g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, rx * 0.55, 0, 0, 7); g.fill();
-    g.fillStyle = "rgba(255,255,255,0.55)"; g.fillRect(x - rx * 0.5, y - 2, rx * 0.6, 2);
-  }
-  function icePatch(x, y, rx) { // frozen patch: pale blue-white with a glint
-    g.fillStyle = "#d8e8f4"; g.beginPath(); g.ellipse(x, y, rx, rx * 0.6, 0, 0, 7); g.fill();
-    g.fillStyle = "rgba(255,255,255,0.8)"; g.fillRect(x - rx * 0.4, y - 2, rx * 0.5, 2);
-  }
-  function roadStone(x, y, col) { // one small rounded stone, half-buried
-    g.fillStyle = col; g.beginPath(); g.ellipse(x, y, 5, 4, 0, 0, 7); g.fill();
-    g.fillStyle = "rgba(0,0,0,0.18)"; g.beginPath(); g.ellipse(x, y + 2, 5, 2, 0, 0, 7); g.fill();
-  }
-  const LEAF = ["#123d16", "#1f6426", "#2f9133", "#4cb84a", "#86e06e"];
-  function softPatch(col, alpha, n, y0, y1) { // large low-contrast ground variation
-    // D-031: patches wrap around the tile edges (drawn at ±TS offsets
-    // in both axes), so no patch is ever sliced mid-shape by a tile
-    // boundary — the old clipped ellipses are what made fields read
-    // as a quilt of cut-off squares. Same rng count per patch as
-    // before, so the art after this helper is pixel-identical.
-    const h = (y1 || TS) - (y0 || 0);
-    g.fillStyle = col; g.globalAlpha = alpha;
-    for (let i = 0; i < n; i++) {
-      const cx = rng() * TS, cy = (y0 || 0) + rng() * h, rx = 12 + rng() * 16, ry = 8 + rng() * 9;
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        g.beginPath();
-        g.ellipse(cx + dx * TS, cy + dy * h, rx, ry, 0, 0, 7);
-        g.fill();
-      }
-    }
-    g.globalAlpha = 1;
-  }
-  function scatterProp(y0) { // on grass / meadow tiles; y0 = ground top (0 or 48)
-    if (feat === 1) { // rock, with facets and a crack
-      R(28, y0 + 62, 42, 8, "rgba(40,50,35,0.35)");
-      R(36, y0 + 38, 28, 24, "#8f959a"); R(38, y0 + 33, 20, 8, "#a9afb4"); R(42, y0 + 36, 12, 6, "#c3c9cd");
-      R(36, y0 + 52, 28, 10, "#767c81");
-      g.strokeStyle = "#5f656a"; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(48, y0 + 40); g.lineTo(52, y0 + 50); g.lineTo(49, y0 + 58); g.stroke();
-    } else if (feat === 2) { // stump, with growth rings
-      R(31, y0 + 63, 38, 8, "rgba(40,50,35,0.35)");
-      R(39, y0 + 36, 24, 28, "#8a5a33"); R(39, y0 + 36, 6, 28, "#6f4525");
-      R(39, y0 + 36, 24, 6, "#c9a06a"); R(44, y0 + 38, 14, 3, "#a87c4e"); R(48, y0 + 39, 6, 1, "#8a5a33");
-      R(63, y0 + 48, 5, 16, "#6f4525");
-    } else if (feat === 3) { // flower patch — seasonal species, never blooming in winter
-      if (season === "winter") { // dormant: frosted tufts where the flowers were
-        for (let i = 0; i < 4; i++) tuft(20 + rng() * 56, y0 + 20 + rng() * 60, 6 + rng() * 3, [dark, "#9ab596"]);
+  function scatterPropSoft(y0) { // on grass / meadow tiles; y0 = ground top (0)
+    if (feat === 1) { // rock: one big soft boulder with a lit top
+      ell(48, y0 + 66, 24, 6, "rgba(40,50,35,0.3)", 1);
+      ell(48, y0 + 50, 20, 14, "#9aa0a4", 1);
+      ell(43, y0 + 43, 12, 8, "#b9bfc4", 1);
+      ell(39, y0 + 40, 5, 3, "#ccd1d5", 1);
+    } else if (feat === 2) { // stump: a soft post with a pale ringed top
+      ell(50, y0 + 66, 22, 5.5, "rgba(40,50,35,0.3)", 1);
+      rrect(39, y0 + 38, 22, 27, 5, "#8a5a33");
+      rrect(39, y0 + 38, 7, 27, 3, "#6f4525");
+      ell(50, y0 + 38, 11, 5, "#c9a06a", 1);
+      g.strokeStyle = "#a87c4e"; g.lineWidth = 1.5;
+      g.beginPath(); g.ellipse(50, y0 + 38, 6, 2.6, 0, 0, 7); g.stroke();
+    } else if (feat === 3) { // flower patch — seasonal species, dormant in winter
+      if (season === "winter") { // frosted humps where the flowers were
+        const dCol = mix(dark, "#e2ede4", 0.35);
+        for (let i = 0; i < 4; i++) humpTuft(20 + rng() * 56, y0 + 22 + rng() * 56, 0.8, dCol, 0);
       } else if (season === "fall") { // asters
-        for (let i = 0; i < 5; i++) aster(12 + rng() * 72, y0 + 14 + rng() * 66);
+        for (let i = 0; i < 5; i++) flower(12 + rng() * 72, y0 + 14 + rng() * 66, "#6a68c9", "#e8c832", 4.4);
       } else if (season === "spring") { // first daisies and violets
-        for (let i = 0; i < 5; i++) (rng() < 0.5 ? daisy : violet)(12 + rng() * 72, y0 + 14 + rng() * 66);
+        for (let i = 0; i < 5; i++) (rng() < 0.5 ? flower(12 + rng() * 72, y0 + 14 + rng() * 66, "#ffffff", "#e8c832", 4.4) : flower(12 + rng() * 72, y0 + 14 + rng() * 66, "#8a5ac9", "#f2ead8", 4.4));
       } else { // summer: the full mix
-        for (let i = 0; i < 6; i++) [daisy, buttercup, violet][(rng() * 3) | 0](12 + rng() * 72, y0 + 14 + rng() * 66);
+        const sp = [["#ffffff", "#e8c832"], ["#e8c832", "#d97b2f"], ["#8a5ac9", "#f2ead8"]];
+        for (let i = 0; i < 6; i++) { const s = sp[(rng() * 3) | 0]; flower(12 + rng() * 72, y0 + 14 + rng() * 66, s[0], s[1], 4.4); }
       }
     }
   }
-  if (ch === ".") { // grass: layered tonal patches, blade texture, clover, seasonal flecks
-    // Tile upgrade: five grass KINDS by gkind — 0 plain lush (the
-    // classic recipe, rng-identical to before), 1 tufted, 2
-    // flower-flecked, 3 tall/wild, 4 mown/short. The kind steers the
-    // tuft/blade counts and adds its own touches below; the sway
-    // layer at the end of the branch animates every kind.
+  if (ch === ".") { // grass: flat lawn, soft patches, scallop humps, round flowers
+    // Five grass KINDS by gkind — 0 plain, 1 tufted, 2 flower-
+    // flecked, 3 tall/wild, 4 mown/short. The kind steers the hump
+    // and flower counts; the sway layer at the end of the branch
+    // animates every kind.
     const gk = gkind || 0;
     R(0, 0, TS, TS, base);
     if (gk === 4) { // mown: soft mower stripes under everything else
-      g.fillStyle = light; g.globalAlpha = 0.13;
+      g.fillStyle = light; g.globalAlpha = 0.10;
       g.fillRect(0, 0, 24, TS); g.fillRect(48, 0, 24, TS);
       g.globalAlpha = 1;
     }
-    softPatch(dark, 0.28, 3, 0, TS); softPatch(light, 0.22, 3, 0, TS);
-    softPatch(light, 0.13, 2, 0, TS); // dappled light drifting over the lawn
-    const gTuft = season === "winter" ? [dark, "#9ab596"] : (season === "fall" ? [dark, "#a8a04e"] : [dark, "#3cab3e"]);
-    const gTuftN = gk === 1 ? 16 : (gk === 3 ? 14 : (gk === 4 ? 4 : 10));
-    const gTuftH = gk === 3 ? 14 : (gk === 1 ? 10 : (gk === 4 ? 5 : 8));
-    for (let i = 0; i < gTuftN; i++) tuft(rng() * TS, 14 + rng() * 80, gTuftH + rng() * 5, gTuft);
-    blades(gk === 4 ? 34 : (gk === 1 ? 18 : 26), [dark, light]);
-    clover(3);
-    if (season === "spring") { flowers(4 + variant, ["#ffffff", "#f7c8d8", "#f2ead8"]); blossomFleck(10); }
-    else if (season === "summer") { if (variant === 1) flowers(3, ["#f2ead8", "#e8c832", "#e88bb0"]); }
-    else if (season === "fall") { leafFleck(12); if (variant === 1) flowers(2, ["#e8a832", "#d97b2f"]); }
-    else if (season === "winter") { snowDust(); }
-    // ---- Pass 9 wildflowers (appended after the existing art, so
-    // summer rng order is untouched) ----
-    if (season === "spring") { daisy(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); }
-    else if (season === "summer") { daisy(10 + rng() * 76, 12 + rng() * 72); buttercup(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); }
-    else if (season === "fall") { aster(10 + rng() * 76, 12 + rng() * 72); if (variant === 3) mushrooms(14 + rng() * 60, 20 + rng() * 64); }
-    // ---- Tile upgrade: kind touches + the sway layer ----
-    if (gk === 2 && season !== "winter") { // flower-flecked: a second, sparser bloom pass
-      if (season === "fall") aster(16 + rng() * 64, 16 + rng() * 64);
-      else { daisy(14 + rng() * 68, 14 + rng() * 68); buttercup(14 + rng() * 68, 14 + rng() * 68); }
-    } else if (gk === 3) { // tall/wild: seed heads nodding over the tufts
-      for (let i = 0; i < 4; i++) {
-        const x = 6 + rng() * 84, y = 18 + rng() * 66;
-        R(x, y, 2, 10, season === "winter" ? "#a3b89e" : "#4cb84a"); R(x - 1, y - 4, 4, 5, season === "winter" ? "#eef4f8" : "#e3d194");
+    softPatch(dark, 0.20, 2, 0, TS); softPatch(light, 0.17, 2, 0, TS);
+    const tCol = season === "winter" ? mix(dark, light, 0.45) : mix(dark, base, 0.38);
+    const humps = (n, s) => { for (let i = 0; i < n; i++) humpTuft(10 + rng() * (TS - 20), 16 + rng() * (TS - 22), s * (0.85 + rng() * 0.3), tCol, 0); };
+    if (gk === 1) humps(4, 1);
+    else if (gk === 3) { // tall/wild: big humps + soft seed heads nodding over them
+      humps(3, 1.45);
+      for (let i = 0; i < 3; i++) {
+        const x = 8 + rng() * 80, y = 20 + rng() * 60;
+        g.strokeStyle = mix(dark, base, 0.2); g.lineWidth = 2; g.lineCap = "round";
+        g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + 1, y); g.stroke();
+        ell(x + 1, y - 2, 3, 4.2, season === "winter" ? "#eef4f8" : "#e3d194", 1);
       }
     }
-    // The sway layer: blades whose TIPS lean with the animation
-    // frame (frame 0: -1px, frame 1: +2px), rooted by a wframe-free
-    // rng so nothing else moves — the grass breathes, the tile's
-    // base art never flickers. A faint light shimmer drifts one
-    // step per frame alongside.
-    const gsrng = mulberry32(variant * 31337 + gk * 131 + 7);
-    const glean = (wframe || 0) ? 2 : -1;
-    for (let i = 0; i < 7; i++) {
-      const bx = 6 + gsrng() * 84, by = 16 + gsrng() * 74, bh = 9 + gsrng() * 6;
-      R(bx, by - bh, 3, bh, gTuft[i % gTuft.length]);
-      R(bx + glean + 1, by - bh - 3, 1, 4, light);
+    else if (gk === 2) humps(1, 1);
+    else if (gk === 4) humps(1, 0.7);
+    else humps(2, 1);
+    if (gk === 2 && season !== "winter") { // flower-flecked: a small round bloom pass
+      if (season === "fall") { flower(16 + rng() * 64, 16 + rng() * 64, "#6a68c9", "#e8c832"); flower(16 + rng() * 64, 16 + rng() * 64, "#e8a832", "#ffd94a"); }
+      else { flower(14 + rng() * 68, 14 + rng() * 68, "#ffffff", "#e8c832"); flower(14 + rng() * 68, 14 + rng() * 68, "#e8c832", "#d97b2f"); flower(14 + rng() * 68, 14 + rng() * 68, "#f7a8c8", "#ffd94a"); }
     }
-    g.fillStyle = light; g.globalAlpha = 0.10;
-    g.fillRect(10 + (wframe || 0) * 34 + (variant % 2) * 12, 12 + (variant % 3) * 22, 22, 5);
+    cloverCluster(14 + rng() * 68, 18 + rng() * 64, mix(dark, base, 0.15));
+    if (rng() < 0.5) cloverCluster(14 + rng() * 68, 18 + rng() * 64, mix(dark, base, 0.15));
+    if (season === "spring") {
+      flowers(3, ["#ffffff", "#f7c8d8", "#f2ead8"]);
+      for (let i = 0; i < 5; i++) circ(rng() * TS, rng() * TS, 1.8, ["#ffffff", "#f7c8d8"][(rng() * 2) | 0]); // blossom drift
+    }
+    else if (season === "summer") {
+      if (variant === 1) flowers(2, ["#f2ead8", "#e88bb0"]);
+      if (variant === 3) flower(12 + rng() * 72, 12 + rng() * 72, "#8a5ac9", "#f2ead8");
+    }
+    else if (season === "fall") { leafFleckSoft(6); if (variant === 1) flower(14 + rng() * 68, 14 + rng() * 68, "#e8a832", "#d97b2f"); }
+    else if (season === "winter") snowDustSoft(0, TS);
+    // The sway layer: hump clusters whose whole body leans with the
+    // animation frame (frame 0: -1.5, frame 1: +2.5), rooted by a
+    // wframe-free rng so nothing else moves — the grass breathes,
+    // the tile's base art never flickers. A soft light patch drifts
+    // one step per frame alongside.
+    const gsrng = mulberry32(variant * 31337 + gk * 131 + 7);
+    const glean = (wframe || 0) ? 2.5 : -1.5;
+    for (let i = 0; i < 5; i++) {
+      const bx = 8 + gsrng() * 80, by = 18 + gsrng() * 72;
+      humpTuft(bx, by, 0.9 + gsrng() * 0.3, tCol, glean);
+    }
+    g.fillStyle = light; g.globalAlpha = 0.07;
+    g.beginPath(); g.ellipse(22 + (wframe || 0) * 34 + (variant % 2) * 12, 24 + (variant % 3) * 22, 20, 7, 0, 0, 7); g.fill();
     g.globalAlpha = 1;
-    scatterProp(0);
-  } else if (ch === "M") { // meadow: taller tufts, seed heads, more flowers
-    // Tile upgrade: four meadow KINDS by gkind — 0 classic (the
-    // recipe below at its classic counts), 1 flower meadow, 2 tall
-    // meadow, 3 clover meadow. The sway layer at the end of the
-    // branch animates every kind, like grass.
+    scatterPropSoft(0);
+  } else if (ch === "M") { // meadow: taller humps, seed heads, more round flowers
+    // Four meadow KINDS by gkind — 0 classic, 1 flower meadow, 2
+    // tall meadow, 3 clover meadow. The sway layer at the end of
+    // the branch animates every kind, like grass.
     const mk = gkind || 0;
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.26, 3, 0, TS); softPatch(light, 0.24, 3, 0, TS);
-    softPatch(light, 0.13, 2, 0, TS); // dappled light
-    const mTuft = season === "winter" ? [dark, "#a3b89e", base] : (season === "fall" ? [dark, "#8a7a3a", base] : [dark, "#4cb84a", base]);
-    const mTuftN = mk === 2 ? 21 : 16, mTuftH = mk === 2 ? 15 : 11;
-    for (let i = 0; i < mTuftN; i++) tuft(rng() * TS, 18 + rng() * 76, mTuftH + rng() * 7, mTuft);
-    blades(30, [dark, light]);
-    clover(mk === 3 ? 8 : 4);
-    const seedStem = (season === "fall" || season === "winter") ? "#a8894e" : "#4cb84a";
-    const seedHead = season === "winter" ? "#eef4f8" : "#e3d194";
-    for (let i = 0; i < (mk === 2 ? 10 : 6); i++) { // seed heads on stems
-      const x = 4 + rng() * 88, y = 16 + rng() * 70;
-      R(x, y, 2, 9, seedStem); R(x - 1, y - 4, 4, 5, seedHead);
+    softPatch(dark, 0.19, 2, 0, TS); softPatch(light, 0.17, 2, 0, TS);
+    const tCol = season === "winter" ? mix(dark, light, 0.45) : mix(dark, base, 0.38);
+    const humps = (n, s) => { for (let i = 0; i < n; i++) humpTuft(10 + rng() * (TS - 20), 18 + rng() * (TS - 24), s * (0.85 + rng() * 0.3), tCol, 0); };
+    humps(mk === 2 ? 5 : 3, mk === 2 ? 1.4 : 1.1);
+    const seedCol = (season === "fall" || season === "winter") ? "#a8894e" : mix(dark, base, 0.2);
+    for (let i = 0; i < (mk === 2 ? 6 : 4); i++) { // seed heads on soft stems
+      const x = 6 + rng() * 84, y = 18 + rng() * 66;
+      g.strokeStyle = seedCol; g.lineWidth = 2; g.lineCap = "round";
+      g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + 1, y); g.stroke();
+      ell(x + 1, y - 2, 3, 4.2, season === "winter" ? "#eef4f8" : "#e3d194", 1);
     }
-    if (season === "spring") flowers(7 + variant + (mk === 1 ? 3 : 0), ["#ffffff", "#f7c8d8", "#f2ead8", "#e88bb0"]);
-    else if (season === "summer") flowers(5 + variant + (mk === 1 ? 3 : 0), ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
-    else if (season === "fall") { flowers(3, ["#e8a832", "#d97b2f"]); leafFleck(10); }
-    else if (season === "winter") snowDust();
-    // ---- Pass 9 meadow life: species flowers, ferns, mushrooms ----
-    // (appended after the existing art, so summer rng order is untouched)
-    if (season === "spring") {
-      daisy(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); buttercup(10 + rng() * 76, 12 + rng() * 72);
-      if (variant % 2 === 0) fern(12 + rng() * 72, 20 + rng() * 66, 16 + rng() * 6, "#3f8f3a", "#a5e878");
-    } else if (season === "summer") {
-      daisy(10 + rng() * 76, 12 + rng() * 72); buttercup(10 + rng() * 76, 12 + rng() * 72); violet(10 + rng() * 76, 12 + rng() * 72); daisy(10 + rng() * 76, 12 + rng() * 72);
-      if (variant <= 1) fern(12 + rng() * 72, 20 + rng() * 66, 18 + rng() * 6, "#2f7a2e", "#6fae4a");
-    } else if (season === "fall") {
-      aster(10 + rng() * 76, 12 + rng() * 72); aster(10 + rng() * 76, 12 + rng() * 72);
-      if (variant === 1 || variant === 3) mushrooms(14 + rng() * 60, 20 + rng() * 64);
+    if (mk === 3) { for (let i = 0; i < 5; i++) cloverCluster(12 + rng() * 72, 16 + rng() * 68, mix(dark, base, 0.12)); }
+    else cloverCluster(14 + rng() * 68, 18 + rng() * 64, mix(dark, base, 0.15));
+    if (season === "spring") flowers(5 + (mk === 1 ? 2 : 0), ["#ffffff", "#f7c8d8", "#f2ead8", "#e88bb0"]);
+    else if (season === "summer") flowers(4 + (mk === 1 ? 2 : 0), ["#f2ead8", "#e8c832", "#e88bb0", "#b48be8"]);
+    else if (season === "fall") { flowers(2, ["#e8a832", "#d97b2f"]); leafFleckSoft(5); }
+    else if (season === "winter") snowDustSoft(0, TS);
+    if (season !== "winter" && variant % 2 === 0) { // a soft leafy sprig where the fern stood
+      const fx = 14 + rng() * 68, fy = 30 + rng() * 52;
+      ell(fx, fy, 9, 5.5, mix(dark, base, 0.25), 1);
+      ell(fx - 6, fy + 3, 6.5, 4, mix(dark, base, 0.4), 1);
+      ell(fx + 6, fy + 3, 6.5, 4, mix(dark, base, 0.4), 1);
     }
-    // ---- Tile upgrade: the meadow sway layer ----
-    // Taller than the grass sway (meadow grass stands higher), with
-    // seed heads nodding at the tips; same frame-lean mechanism.
+    if (season === "fall" && (variant === 1 || variant === 3)) mushroomsSoft(14 + rng() * 60, 24 + rng() * 60);
+    // The meadow sway layer: taller humps than the grass sway, with
+    // seed heads nodding at the lean; same frame-lean mechanism.
     const msrng = mulberry32(variant * 27183 + mk * 149 + 11);
-    const mlean = (wframe || 0) ? 3 : -1;
-    for (let i = 0; i < 6; i++) {
-      const bx = 6 + msrng() * 84, by = 18 + msrng() * 72, bh = 13 + msrng() * 7;
-      R(bx, by - bh, 3, bh, mTuft[i % mTuft.length]);
-      R(bx + mlean + 1, by - bh - 3, 1, 4, light);
-      if (i % 2 === 0) R(bx + mlean - 1, by - bh - 6, 4, 4, season === "winter" ? "#eef4f8" : "#e3d194"); // nodding seed head
+    const mlean = (wframe || 0) ? 3 : -1.5;
+    for (let i = 0; i < 5; i++) {
+      const bx = 8 + msrng() * 80, by = 20 + msrng() * 70;
+      humpTuft(bx, by, 1.15 + msrng() * 0.3, tCol, mlean);
+      if (i % 2 === 0) ell(bx + mlean * 1.5, by - 12, 3, 4, season === "winter" ? "#eef4f8" : "#e3d194", 1); // nodding seed head
     }
-    g.fillStyle = light; g.globalAlpha = 0.10;
-    g.fillRect(8 + (wframe || 0) * 36 + (variant % 2) * 14, 14 + (variant % 3) * 20, 24, 5);
+    g.fillStyle = light; g.globalAlpha = 0.07;
+    g.beginPath(); g.ellipse(20 + (wframe || 0) * 36 + (variant % 2) * 14, 26 + (variant % 3) * 20, 22, 7, 0, 0, 7); g.fill();
     g.globalAlpha = 1;
-    scatterProp(0);
-  } else if (ch === "W" && cleared) { // a carved clearing: shaded forest floor, no canopy
+    scatterPropSoft(0);
+  } else if (ch === "W" && cleared) { // a carved clearing: soft forest floor, no canopy
     R(0, 0, TS, TS, ST.floor);
-    softPatch(ST.floorDark, 0.4, 3, 0, TS); softPatch(ST.floorLight, 0.22, 2, 0, TS);
-    for (let i = 0; i < 7; i++) tuft(rng() * TS, 60 + rng() * 34, 7 + rng() * 4, [ST.floorDark, ST.floorLight]);
+    softPatch(ST.floorDark, 0.28, 2, 0, TS); softPatch(ST.floorLight, 0.16, 1, 0, TS);
+    const fCol = mix(ST.floorDark, ST.floor, 0.4);
+    for (let i = 0; i < 3; i++) humpTuft(12 + rng() * 72, 30 + rng() * 58, 0.9, fCol, 0);
     g.fillStyle = ST.shade; // pooled shade, as at the canopy's hem
     g.beginPath(); g.ellipse(48, 52, 44, 10, 0, 0, 7); g.fill();
     if (season === "spring") flowers(3, ST.blossom);
-    else if (season === "fall") leafFleck(8);
-    else if (season === "winter") snowDust();
-  } else if (ch === "W") { // wood: clustered canopy over a shaded floor, spilling over the tile above
-    // Seasonal trees (Pass 3): summer keeps the palette and layout;
-    // the other seasons re-tint canopy, floor and trunk. Winter trees
-    // are bare — branches + snow, no canopy.
+    else if (season === "fall") leafFleckSoft(6);
+    else if (season === "winter") snowDustSoft(0, TS);
+  } else if (ch === "W") { // wood: a puffy cloud canopy over a soft shaded floor
+    // Seasonal trees (Pass 3): summer keeps the palette; the other
+    // seasons re-tint canopy, floor and trunk. Winter trees are
+    // bare — branches + snow, no canopy.
     R(0, 48, TS, 96, ST.floor);
-    softPatch(ST.floorDark, 0.4, 3, 52, 140); softPatch(ST.floorLight, 0.22, 2, 52, 140);
-    dapple(96, 144, ST.floorLight); // light drifting through the canopy onto the floor
-    for (let i = 0; i < 7; i++) tuft(rng() * TS, 108 + rng() * 34, 7 + rng() * 4, [ST.floorDark, ST.floorLight]);
-    R(44, 112, 9, 32, ST.trunk); R(44, 112, 3, 32, ST.trunkDark); // trunk
-    bark(44, 112, 9, 32, ST.trunkDark, ST.barkLight);
-    const blobs = [[30, 46], [64, 38], [48, 60], [20, 72], [76, 68], [44, 28], [62, 86], [28, 90], [84, 44]];
+    softPatch(ST.floorDark, 0.28, 2, 52, 140); softPatch(ST.floorLight, 0.16, 1, 52, 140);
+    ell(26, 118, 15, 6, ST.floorLight, 0.14); ell(70, 128, 13, 5, ST.floorLight, 0.14); // dapple through the canopy
+    const fCol = mix(ST.floorDark, ST.floor, 0.4);
+    for (let i = 0; i < 3; i++) humpTuft(10 + rng() * 76, 112 + rng() * 28, 0.85, fCol, 0);
+    // trunk: one soft post with a lighter side and a root flare
+    R(44, 112, 9, 32, ST.trunk);
+    g.fillStyle = ST.barkLight; g.globalAlpha = 0.45; g.fillRect(44, 112, 3, 32); g.globalAlpha = 1;
+    ell(48, 143, 9, 3.5, ST.trunkDark, 0.55);
     if (season === "winter") {
       bareTree(48, 112, 38, 88, ST.trunkDark, "#ffffff");
     } else {
-      // D-031: the blob layout shifts per variant and every blob is
-      // inset (centres 22..74, radius <= 18), so no canopy mass is
-      // sliced at the tile's side edges — the old fixed layout put
-      // the same cut blobs on every tile, and the wood read as rigid
-      // columns with visible vertical seams.
-      const wox = (variant % 2 ? 8 : -7), woy = (variant < 2 ? -6 : 7);
-      for (let bI = 0; bI < blobs.length; bI++) {
-        const b = blobs[bI];
-        canopyBlob(clamp(b[0] + wox, 22, 74), clamp(b[1] + woy, 22, 92), 14 + ((rng() * 5) | 0), season === "fall" ? ST.canopyCycle[bI % 3] : ST.canopy);
-      }
-      canopyDepth(48, 58, 36, season === "fall" ? ST.canopyCycle[0] : ST.canopy);
-      if (season === "spring") for (let i = 0; i < 3; i++) flower(28 + rng() * 40, 34 + rng() * 30, ST.blossom[i % 3]);
-      if (season === "fall") for (let i = 0; i < 8; i++) { g.fillStyle = ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]; g.fillRect(rng() * TS, 104 + rng() * 36, 3, 2); }
+      const pal = season === "fall" ? ST.canopyCycle[variant % 3] : ST.canopy;
+      puffCanopy(48 + (variant - 1.5) * 3, 64, 1, pal);
+      if (season === "spring") for (let i = 0; i < 3; i++) flower(28 + rng() * 40, 36 + rng() * 28, ST.blossom[i % 3], "#f2ead8", 4);
+      if (season === "fall") leafFleckSoft(5, 104, 140);
     }
     g.fillStyle = ST.shade; // shade pooled at the canopy's hem
     g.beginPath(); g.ellipse(48, 100, 44, 10, 0, 0, 7); g.fill();
-    if (variant === 2) { // D-048 R1: a fallen log on the forest floor, left of the trunk — bark + cut-end rings
-      g.fillStyle = ST.trunk; g.fillRect(8, 128, 30, 7);
-      g.fillStyle = ST.trunkDark; g.fillRect(8, 131, 30, 2);
-      g.fillStyle = "#c9a06a"; g.fillRect(38, 128, 3, 7);
-      g.strokeStyle = "#8a6a44"; g.lineWidth = 1;
-      g.beginPath(); g.arc(39, 131, 2, 0, 7); g.stroke();
+    if (variant === 2) { // a fallen log on the forest floor: fat round stroke + cut end
+      g.strokeStyle = ST.trunk; g.lineWidth = 9; g.lineCap = "round";
+      g.beginPath(); g.moveTo(10, 131); g.lineTo(36, 131); g.stroke();
+      circ(38, 131, 4.5, "#c9a06a");
+      g.strokeStyle = "#8a6a44"; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(38, 131, 2.2, 0, 7); g.stroke();
     }
-    // Tile upgrade: forest-floor finds — mushrooms in the damp
-    // seasons, a fallen branch on other tiles (floor half only).
-    if (variant === 1 && (season === "summer" || season === "fall")) mushrooms(16 + rng() * 20, 128 + rng() * 10);
-    if (variant === 3) {
-      g.strokeStyle = ST.trunkDark; g.lineWidth = 3;
+    if (variant === 1 && (season === "summer" || season === "fall")) mushroomsSoft(16 + rng() * 20, 132 + rng() * 8);
+    if (variant === 3) { // a fallen branch
+      g.strokeStyle = ST.trunkDark; g.lineWidth = 4; g.lineCap = "round";
       g.beginPath(); g.moveTo(58, 132); g.lineTo(84, 124); g.stroke();
-      g.strokeStyle = ST.trunk; g.lineWidth = 1;
+      g.strokeStyle = ST.trunk; g.lineWidth = 2.5;
       g.beginPath(); g.moveTo(70, 128); g.lineTo(78, 118); g.stroke();
     }
-    if (season === "winter") snowGround(100, 144, 10);
-  } else if (ch === "F") { // farmland: furrow bands, seasonal crop rows
-    // Seasonal farmland (Pass 4): summer keeps the palette and
-    // layout; spring shows young shoots, fall golden stubble and
-    // pumpkins at the field edge, winter bare frozen furrows with
-    // snow in the valleys. The existing rows keep their rng order,
-    // so summer crop positions are pixel-identical to before.
+    if (season === "winter") snowDustSoft(100, 144);
+  } else if (ch === "F") { // farmland: soft furrow bands, round crop blobs
+    // Seasonal farmland (Pass 4): summer keeps the palette; spring
+    // shows young sprouts, fall golden crops and pumpkins at the
+    // field edge, winter bare frozen furrows with snow in the
+    // valleys.
     const FF = SF.F;
     R(0, 0, TS, TS, base);
-    for (let y = 6; y < TS; y += 18) {
-      R(0, y, TS, 6, dark);
-      R(0, y + 6, TS, 3, FF.ridge);
+    softPatch(FF.clod, 0.16, 2, 0, TS);
+    for (let ry = 8; ry < TS; ry += 24) { // furrow band + soft ridge light
+      g.globalAlpha = 0.85; R(0, ry, TS, 8, FF.dark); g.globalAlpha = 1;
+      g.globalAlpha = 0.8; R(0, ry + 8, TS, 3, FF.ridge); g.globalAlpha = 1;
     }
-    const cropScale = season === "spring" ? 0.6 : (season === "fall" ? 0.75 : 1);
-    if (season !== "winter" && variant <= 1) { // leafy crop rows on the ridges
-      for (let y = 15; y < TS; y += 18) for (let x = 6; x < TS; x += 18) {
-        const jx = x + ((rng() * 5) | 0) - 2, s = (0.8 + rng() * 0.5) * cropScale;
-        R(jx, y - 4 * s, 3, 6 * s, FF.cropDark); R(jx + 4, y - 6 * s, 3, 8 * s, FF.crop); R(jx + 8, y - 4 * s, 3, 6 * s, FF.cropDark);
-        R(jx + 4, y - 7 * s, 2, 2, FF.cropLight);
+    if (season === "winter") {
+      softPatch("#eef4f8", 0.45, 2, 0, TS); // snow settled over the field
+      for (let ry = 8; ry < TS; ry += 24) for (let x = 8; x < TS; x += 26) ell(x + rng() * 8, ry + 4, 9, 2.6, "rgba(238,244,248,0.85)", 1); // snow in the valleys
+      snowDustSoft(0, TS);
+    } else if (variant <= 1) { // leafy crop rows: three round blobs a plant
+      const cropR = season === "spring" ? 4 : (season === "fall" ? 5 : 6.5);
+      for (let ry = 27; ry < TS; ry += 24) for (let x = 12 + ((ry * 7 + variant * 5) % 9); x < TS - 4; x += 21) {
+        circ(x, ry, cropR, FF.cropDark);
+        circ(x - cropR * 0.25, ry - cropR * 0.25, cropR * 0.72, FF.crop);
+        circ(x - cropR * 0.45, ry - cropR * 0.5, cropR * 0.3, FF.cropLight);
       }
-    } else if (season !== "winter" && variant === 2) { // young sprout rows
-      for (let y = 14; y < TS; y += 18) for (let x = 8; x < TS; x += 16) {
-        R(x, y - 3, 2, 6, FF.crop); R(x + 3, y - 1, 2, 4, FF.cropDark);
+    } else if (variant === 2) { // young sprout rows: soft leaf pairs
+      for (let ry = 27; ry < TS; ry += 24) for (let x = 10; x < TS; x += 17) {
+        ell(x - 3, ry, 3.8, 2.1, FF.cropDark, 1); ell(x + 3, ry - 1, 3.8, 2.1, FF.crop, 1);
       }
-    } else if (variant === 3) { // fallow: clods and sparse weeds
-      for (let i = 0; i < 9; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
-      for (let i = 0; i < 6; i++) tuft(rng() * TS, 16 + rng() * 78, 6 + rng() * 4, [FF.weed]);
+    } else { // fallow: soft clods and weed humps
+      for (let i = 0; i < 6; i++) ell(6 + rng() * 84, 6 + rng() * 84, 6 + rng() * 4, 3.5 + rng() * 2, FF.clod, 0.8);
+      const wCol = mix(FF.weed, base, 0.3);
+      for (let i = 0; i < 3; i++) humpTuft(12 + rng() * 72, 18 + rng() * 70, 0.8, wCol, 0);
     }
-    // ---- Pass 4 field life (appended after the existing rows) ----
-    softPatch(FF.clod, 0.22, 2, 0, TS); // soil tone variation
-    for (let i = 0; i < 6; i++) { // clods kicked up along the furrows
-      const x = rng() * 88, y = 6 + ((rng() * 5) | 0) * 18 + ((rng() * 4) | 0);
-      R(x, y, 5 + rng() * 4, 3 + rng() * 2, dark);
-    }
-    for (let i = 0; i < 3; i++) tuft(4 + rng() * 10, 14 + rng() * 70, 6 + rng() * 4, [FF.weed]); // field-edge weeds
-    for (let i = 0; i < 3; i++) tuft(TS - 14 + rng() * 10, 14 + rng() * 70, 6 + rng() * 4, [FF.weed]);
-    if (season === "spring") {
-      flowers(3, ["#ffffff", "#f7c8d8"]); // a few spring flowers at the field edge
+    if (season === "spring") { // a few spring flowers at the field edge
+      flower(8 + rng() * 20, 10 + rng() * 76, "#ffffff", "#e8c832", 4);
+      flower(TS - 26 + rng() * 18, 10 + rng() * 76, "#f7c8d8", "#ffd94a", 4);
     } else if (season === "fall") {
-      leafFleck(6);
-      if (variant === 3) { // pumpkins at the field edge
-        for (let i = 0; i < 2; i++) {
-          const px = 14 + rng() * 68, py = 80 + rng() * 12;
-          g.fillStyle = "#d97b2f"; g.beginPath(); g.ellipse(px, py, 7, 5, 0, 0, 7); g.fill();
-          g.fillStyle = "#b85a1e"; g.beginPath(); g.ellipse(px - 3, py, 3, 4, 0, 0, 7); g.fill();
-          R(px - 1, py - 7, 2, 4, "#3e7d33"); // stem
-          g.fillStyle = "#e8a832"; g.fillRect(px - 2, py - 2, 2, 2); // glint
-        }
+      leafFleckSoft(4);
+      if (variant === 3) for (let i = 0; i < 2; i++) { // pumpkins at the field edge
+        const px = 16 + rng() * 64, py = 82 + rng() * 10;
+        ell(px, py, 7.5, 5.5, "#d97b2f", 1);
+        ell(px - 3, py, 3, 4.2, "#b85a1e", 0.8);
+        R(px - 1, py - 8, 2.5, 4, "#3e7d33"); // stem
+        circ(px - 2, py - 2, 1.4, "#e8a832"); // glint
       }
-    } else if (season === "winter") {
-      softPatch("#eef4f8", 0.5, 3, 0, TS); // snow settled over the field
-      for (let y = 6; y < TS; y += 18) { // snow in the furrow valleys
-        g.fillStyle = "rgba(238,244,248,0.85)";
-        for (let x = 0; x < TS; x += 24) g.fillRect(x + ((rng() * 6) | 0), y + 1, 16 + rng() * 8, 3);
-      }
-      snowDust();
     }
-    // Tile upgrade: the field's foot — a worn earth band where the
-    // rows end, with a couple of kicked-up stones along it.
-    g.fillStyle = FF.dark; g.globalAlpha = 0.16; g.fillRect(0, TS - 7, TS, 7); g.globalAlpha = 1;
-    for (let i = 0; i < 2; i++) roadStone(8 + rng() * 80, 84 + rng() * 8, FF.ridge);
+    // the field's foot: a worn earth band with two soft stones
+    g.fillStyle = FF.dark; g.globalAlpha = 0.14; g.fillRect(0, TS - 7, TS, 7); g.globalAlpha = 1;
+    softStone(10 + rng() * 76, 86 + rng() * 7, 4, FF.ridge);
+    softStone(10 + rng() * 76, 86 + rng() * 7, 3.2, FF.ridge);
   } else if (ch === "O" && cleared) { // a carved clearing: orchard grass floor, no trees
-    const oTuft = season === "winter" ? [SG["."][1], "#9ab596"] : (season === "fall" ? [SG["."][1], "#a8a04e"] : [SG["."][1], "#3cab3e"]);
-    R(0, 0, TS, TS, SG["."][0]);
-    softPatch(SG["."][1], 0.3, 3, 0, TS); softPatch(SG["."][2], 0.25, 2, 0, TS);
-    for (let i = 0; i < 12; i++) tuft(rng() * TS, 14 + rng() * 78, 7 + rng() * 4, oTuft);
+    const oBase = SG["."][0], oDark = SG["."][1], oLight = SG["."][2];
+    R(0, 0, TS, TS, oBase);
+    softPatch(oDark, 0.22, 2, 0, TS); softPatch(oLight, 0.18, 1, 0, TS);
+    const oCol = mix(oDark, oBase, 0.38);
+    for (let i = 0; i < 4; i++) humpTuft(10 + rng() * 76, 16 + rng() * 72, 0.9, oCol, 0);
     if (season === "spring") flowers(3, ST.blossom);
-    else if (season === "fall") leafFleck(8);
-    else if (season === "winter") snowDust();
-  } else if (ch === "O") { // orchard: two full trees in grass, bottom-anchored
+    else if (season === "fall") leafFleckSoft(6);
+    else if (season === "winter") snowDustSoft(0, TS);
+  } else if (ch === "O") { // orchard: two puff-canopy trees in soft grass
     // Seasonal orchard (Pass 3): the floor wears seasonal grass; the
-    // trees blossom in spring, fruit in summer, turn gold-red in fall
-    // with red apples, and stand bare in winter.
-    const oTuft = season === "winter" ? [SG["."][1], "#9ab596"] : (season === "fall" ? [SG["."][1], "#a8a04e"] : [SG["."][1], "#3cab3e"]);
-    R(0, 48, TS, 96, SG["."][0]);
-    softPatch(SG["."][1], 0.3, 3, 48, 144); softPatch(SG["."][2], 0.25, 2, 48, 144);
-    dapple(96, 144, SG["."][2]);
-    for (let i = 0; i < 12; i++) tuft(rng() * TS, 62 + rng() * 78, 7 + rng() * 4, oTuft);
+    // trees blossom in spring, fruit in summer, turn gold-red in
+    // fall with red apples, and stand bare in winter.
+    const oBase = SG["."][0], oDark = SG["."][1], oLight = SG["."][2];
+    R(0, 48, TS, 96, oBase);
+    softPatch(oDark, 0.22, 2, 48, 144); softPatch(oLight, 0.18, 1, 48, 144);
+    const oCol = mix(oDark, oBase, 0.38);
+    for (let i = 0; i < 4; i++) humpTuft(10 + rng() * 76, 66 + rng() * 70, 0.9, oCol, 0);
     for (let tI = 0; tI < 2; tI++) {
-      const sx = [27, 69][tI];
-      const x = sx + (variant % 2 ? 3 : -2);
-      g.fillStyle = "rgba(30,45,25,0.3)";
-      g.beginPath(); g.ellipse(x, 136, 17, 5, 0, 0, 7); g.fill(); // ground shadow
-      R(x - 4, 92, 9, 44, ST.trunk); R(x - 4, 92, 3, 44, ST.trunkDark); // trunk
-      bark(x - 4, 92, 9, 44, ST.trunkDark, ST.barkLight);
+      const x = [27, 69][tI] + (variant % 2 ? 3 : -2);
+      ell(x, 136, 17, 5, "rgba(30,45,25,0.25)", 1); // ground shadow
+      R(x - 4, 92, 9, 44, ST.trunk);
+      g.fillStyle = ST.barkLight; g.globalAlpha = 0.45; g.fillRect(x - 4, 92, 3, 44); g.globalAlpha = 1;
       if (season === "winter") {
         bareTree(x, 92, 26, 68, ST.trunkDark, "#ffffff");
       } else {
         const pal = season === "fall" ? ST.canopyCycle[(variant + tI) % 3] : ST.orchardCanopy;
-        // D-031: side blobs inset (x±12, r 14) so no canopy is sliced
-        // at the tile's side edges; the top blob is smaller for the same reason.
-        canopyBlob(x, 60, 26, pal);
-        canopyBlob(x - 12, 73, 14, pal);
-        canopyBlob(x + 12, 73, 14, pal);
-        canopyBlob(x, 82, 18, pal);
-        canopyDepth(x, 68, 26, pal);
+        puffCanopy(x, 68, 0.85, pal);
         if (season === "spring") {
-          for (let i = 0; i < 5; i++) flower(x - 18 + rng() * 36, 46 + rng() * 40, ST.blossom[i % 3]);
-        } else {
-          for (let i = 0; i < 5; i++) { // fruit, with a glint
-            const fx = x - 16 + rng() * 32, fy = 52 + rng() * 34;
-            R(fx, fy, 5, 5, ST.fruit); R(fx, fy, 2, 2, ST.fruitGlint);
-          }
+          for (let i = 0; i < 4; i++) flower(x - 16 + rng() * 32, 48 + rng() * 36, ST.blossom[i % 3], "#f2ead8", 4);
+        } else if (ST.fruit) { // fruit, with a glint
+          for (let i = 0; i < 4; i++) { const fx = x - 15 + rng() * 30, fy = 52 + rng() * 32; circ(fx, fy, 3.2, ST.fruit); circ(fx - 1, fy - 1, 1.2, ST.fruitGlint); }
         }
       }
     }
-    if (season === "fall") for (let i = 0; i < 8; i++) { g.fillStyle = ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]; g.fillRect(rng() * TS, 104 + rng() * 36, 3, 2); }
-    // Tile upgrade: windfall fruit scattered on the orchard floor
-    if (season === "summer" || season === "fall") for (let i = 0; i < 3; i++) { const fx = 8 + rng() * 80, fy = 118 + rng() * 20; R(fx, fy, 4, 4, ST.fruit); R(fx, fy, 1, 1, ST.fruitGlint); }
-    if (season === "winter") snowGround(100, 144, 10);
-  } else if (ch === "S") { // scrub: twiggy bush clusters over dry grass
+    if (season === "fall") leafFleckSoft(5, 104, 140);
+    if ((season === "summer" || season === "fall") && ST.fruit) // windfall fruit on the floor
+      for (let i = 0; i < 3; i++) { const fx = 8 + rng() * 80, fy = 120 + rng() * 18; circ(fx, fy, 2.8, ST.fruit); circ(fx - 1, fy - 1, 1, ST.fruitGlint); }
+    if (season === "winter") snowDustSoft(100, 144);
+  } else if (ch === "S") { // scrub: soft bush puffs over dry grass
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.3, 3, 0, TS);
-    for (let i = 0; i < 9; i++) tuft(rng() * TS, 14 + rng() * 80, 8 + rng() * 5, ["#bdb06a", dark]);
+    softPatch(dark, 0.22, 2, 0, TS);
+    softPatch("#c9b183", 0.13, 1, 0, TS); // a dry worn patch
+    const sCol = mix(dark, light, 0.3);
+    for (let i = 0; i < 3; i++) humpTuft(10 + rng() * 76, 16 + rng() * 72, 0.85, sCol, 0);
     const SCRUB = ["#2f5c1e", "#47802c", "#66ab3e", "#8fce5e", "#bfe88e"];
-    const blobs = [[30, 36], [66, 54], [42, 78]];
-    for (const b of blobs) canopyBlob(b[0], b[1], 20 + ((rng() * 6) | 0), SCRUB);
-    g.strokeStyle = "#6f4a26"; g.lineWidth = 3; // twigs poking out of the leaf
-    for (let i = 0; i < 7; i++) {
-      const x = 8 + rng() * 78, y = 16 + rng() * 70;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6 - rng() * 12, y - 8 - rng() * 6); g.stroke();
-      R(x + 4 - rng() * 10, y - 12 - rng() * 6, 3, 3, "#8fce5e");
+    for (const b of [[30, 36], [66, 54], [42, 78]]) { // bush puffs: lit, round, simple
+      const r = 19 + ((rng() * 5) | 0);
+      circ(b[0], b[1], r, SCRUB[2]);
+      circ(b[0] - r * 0.18, b[1] - r * 0.22, r * 0.68, SCRUB[3]);
+      circ(b[0] - r * 0.3, b[1] - r * 0.38, r * 0.3, SCRUB[4]);
     }
-    if (variant === 1) daisy(14 + rng() * 60, 20 + rng() * 56); // D-048 R2: one pale wildflower in the scrub
-    // Tile upgrade: berries studding the scrub + a dry worn patch
-    softPatch("#c9b183", 0.16, 1, 0, TS);
-    for (let i = 0; i < 5; i++) { const bx = 12 + rng() * 72, by = 16 + rng() * 64; R(bx, by, 3, 3, "#7a2a3a"); R(bx, by, 1, 1, "#d98a9a"); }
-  } else if (ch === "R") { // residential: striped lawn, hedges, driveways
+    g.strokeStyle = "#6f4a26"; g.lineWidth = 4; g.lineCap = "round"; // twigs poking out of the leaf
+    for (let i = 0; i < 4; i++) {
+      const x = 10 + rng() * 74, y = 18 + rng() * 66;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 5 - rng() * 10, y - 9 - rng() * 5); g.stroke();
+    }
+    for (let i = 0; i < 5; i++) { const bx = 12 + rng() * 72, by = 16 + rng() * 64; circ(bx, by, 2.6, "#7a2a3a"); circ(bx - 0.8, by - 0.8, 1, "#d98a9a"); } // berries studding the scrub
+    if (variant === 1) flower(14 + rng() * 60, 20 + rng() * 56, "#f6f0fa", "#e8c832", 4.2); // one pale wildflower
+  } else if (ch === "R") { // residential: soft striped lawn, hedges, driveways
     R(0, 0, TS, TS, base);
-    for (let x = 0; x < TS; x += 24) if ((x / 24) % 2 === 0) R(x, 0, 24, TS, "#82dc66"); // mow stripes
-    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 6 + rng() * 4, [dark, "#3cab3e"]);
-    if (mask & 1) { R(63, 0, 21, 36, "#9aa0a4"); }
-    if (mask & 2) { R(60, 63, 36, 21, "#9aa0a4"); }
-    if (mask & 4) { R(63, 60, 21, 36, "#9aa0a4"); }
-    if (mask & 8) { R(0, 63, 36, 21, "#9aa0a4"); }
-    for (const hz of [[6, 6, 36], [54, 81, 33]]) { // hedges: dark bars with broad leaf patches
-      R(hz[0], hz[1], hz[2], 9, "#276b27");
-      for (let i = 0; i < 5; i++) R(hz[0] + 2 + rng() * (hz[2] - 10), hz[1] + 2, 7, 5, rng() < 0.5 ? "#3e7d33" : "#57a047");
+    g.fillStyle = light; g.globalAlpha = 0.12; // mow stripes
+    for (let x = 0; x < TS; x += 48) g.fillRect(x, 0, 24, TS);
+    g.globalAlpha = 1;
+    const rCol = mix(dark, base, 0.38);
+    for (let i = 0; i < 2; i++) humpTuft(12 + rng() * 72, 18 + rng() * 68, 0.8, rCol, 0);
+    const drv = mix("#9aa0a4", base, 0.12); // driveways wear a lawn-tinted grey
+    if (mask & 1) rrect(63, -2, 21, 38, 5, drv);
+    if (mask & 2) rrect(60, 63, 38, 21, 5, drv);
+    if (mask & 4) rrect(63, 60, 21, 38, 5, drv);
+    if (mask & 8) rrect(-2, 63, 38, 21, 5, drv);
+    for (const hz of [[6, 6, 36], [54, 81, 33]]) { // hedges: a soft dark bar with round leaf light
+      rrect(hz[0], hz[1], hz[2], 10, 5, "#276b27");
+      for (let i = 0; i < 4; i++) circ(hz[0] + 6 + rng() * (hz[2] - 12), hz[1] + 3.5, 3.4, rng() < 0.5 ? "#3e7d33" : "#57a047");
     }
     if (variant === 2) flowers(3, ["#e88bb0", "#f2ead8"]);
-    // Tile upgrade: a flower bed's spill + clover working into the lawn
-    if (variant === 0 || variant === 3) flowers(2, ["#e88bb0", "#e8c832"]);
-    clover(2);
-  } else if (ch === "C") { // commercial: clean pavement, parking lines, the odd tree.
-    // D-020: the per-tile dollhouse block is gone — commercial
-    // buildings are multi-tile props now (placeCommercial /
-    // drawCommercialProp), so every C tile is pavement: parking lots
-    // under and around the shops, never a checkerboard of tiny
-    // boxes. The variant-3 seasonal tree stays (a parking-lot tree).
+    else if (variant === 0 || variant === 3) flowers(2, ["#e88bb0", "#e8c832"]);
+    cloverCluster(16 + rng() * 64, 20 + rng() * 60, mix(dark, base, 0.15));
+  } else if (ch === "C") { // commercial: clean soft pavement, parking lines, the odd tree
+    // D-020: commercial buildings are multi-tile props now, so every
+    // C tile is pavement: parking lots under and around the shops.
+    // The variant-3 seasonal tree stays (a parking-lot tree).
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.18, 2, 0, TS);
-    // D-031: the dark cross that used to rule every pavement tile
-    // (a lattice at 48px) is gone — the parking lines and the soft
-    // variation carry the lot now, and the grid no longer reads as
-    // a checkerboard of cut-off squares.
-    g.fillStyle = "#dfe3e6";
+    softPatch(dark, 0.14, 2, 0, TS);
+    g.fillStyle = "#dfe3e6"; g.globalAlpha = 0.85; // parking lines
     for (let x = 12; x < 90; x += 24) { g.fillRect(x, 12, 3, 27); g.fillRect(x, 60, 3, 27); }
-    if (variant === 3) {
-        // Pass 20: the lone commercial tree wears the season like the
-        // woods do. Summer keeps the exact old LEAF palette
-        // (SEASON_TREE.summer.canopy IS LEAF); fall cycles
-        // gold/orange/red, spring blossoms, winter stands bare with
-        // snow. No rng is consumed here, so the parking lines and
-        // any bridge/bend art after this branch keep their order.
-        // D-031: the tree used to be a lone canopy blob with no
-        // trunk in summer/spring/fall — one floating green dot per
-        // variant-3 tile, reading as a grid of green dots on the
-        // pavement. It gets a ground shadow and a trunk in every
-        // season now, so it reads as a parking-lot tree.
-        const STC = SEASON_TREE[season] || SEASON_TREE.summer;
-        g.fillStyle = "rgba(30,45,25,0.3)";
-        g.beginPath(); g.ellipse(80, 36, 10, 3, 0, 0, 7); g.fill(); // ground shadow
-        R(78, 22, 4, 14, STC.trunk); R(78, 22, 1, 14, STC.trunkDark); // trunk under the canopy
-        if (season === "winter") {
-          bareTree(80, 28, 12, 20, STC.trunkDark, "#ffffff");
-        } else {
-          const pal = season === "fall" ? STC.canopyCycle[variant % 3] : STC.canopy;
-          canopyBlob(80, 14, 12, pal);
-          if (season === "spring") { flower(76, 8, STC.blossom[0]); flower(86, 12, STC.blossom[1]); }
-        }
+    g.globalAlpha = 1;
+    if (variant === 3) { // the lone parking-lot tree, seasonal like the woods
+      const STC = SEASON_TREE[season] || SEASON_TREE.summer;
+      ell(80, 36, 10, 3, "rgba(30,45,25,0.28)", 1); // ground shadow
+      R(78, 22, 4, 14, STC.trunk);
+      if (season === "winter") {
+        bareTree(80, 28, 12, 20, STC.trunkDark, "#ffffff");
+      } else {
+        const pal = season === "fall" ? STC.canopyCycle[variant % 3] : STC.canopy;
+        circ(80, 14, 12, pal[1]); circ(77, 11, 8.5, pal[2]); circ(75, 8, 4.5, pal[3]);
+        if (season === "spring") { flower(74, 8, STC.blossom[0], "#f2ead8", 3.4); flower(87, 13, STC.blossom[1], "#f2ead8", 3.4); }
       }
-    // Tile upgrade: pavement wear — a wandering crack, oil
-    // staining, or a drain grate, by variant.
-    if (variant === 1) {
-      g.strokeStyle = "rgba(70,74,78,0.5)"; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(14, 70); g.lineTo(30, 58); g.lineTo(44, 62); g.stroke();
-    } else if (variant === 2) {
-      softPatch("#5a6066", 0.13, 1, 0, TS); // oil staining
-    } else if (variant === 0) { // drain grate in the corner
-      R(76, 76, 14, 12, "#6a7076"); R(78, 79, 10, 1, "#454a4f"); R(78, 82, 10, 1, "#454a4f"); R(78, 85, 10, 1, "#454a4f");
     }
-  } else if (ch === "~") { // water: bold wave shapes, a few sparkles, gradient sand + foam shores
+    // pavement wear, by variant — softened: a faint wide crack, an
+    // oil stain, or a drain grate
+    if (variant === 1) {
+      g.strokeStyle = dark; g.globalAlpha = 0.16; g.lineWidth = 5; g.lineCap = "round"; g.lineJoin = "round";
+      g.beginPath(); g.moveTo(14, 70); g.lineTo(30, 58); g.lineTo(44, 62); g.stroke();
+      g.globalAlpha = 1;
+    } else if (variant === 2) {
+      softPatch("#5a6066", 0.11, 1, 0, TS); // oil staining
+    } else if (variant === 0) { // drain grate in the corner
+      rrect(76, 76, 14, 12, 3, "#6a7076");
+      g.fillStyle = "rgba(230,235,238,0.5)";
+      g.fillRect(78, 79, 10, 1.6); g.fillRect(78, 82, 10, 1.6); g.fillRect(78, 85, 10, 1.6);
+    }
+  }
+  else if (ch === "~") { // water: wide soft wave bands, foam shores, kind character
     // Seasonal water (Pass 2): summer keeps the palette exactly; the
-    // other seasons re-tint the water and add their own surface life.
+    // other seasons re-tint the water and add their own surface
+    // life. The surface follows the region kind from the load-time
+    // classification (wkind: 1 brook, 2 pond, 3 river; 0 =
+    // unclassified, the generic soft rendering). Rooted details
+    // (stones, ripple centres, pads) come from a wframe-free rng so
+    // they never jump between frames; only the wave offsets and the
+    // pond rings ride the animation frame.
     const deep = mask === 0;
     R(0, 0, TS, TS, deep ? SW.deep : SW.base);
-    // Tile upgrade: the surface now follows the region kind from
-    // the load-time classification (wkind: 1 brook, 2 pond, 3
-    // river; 0 = unclassified, the classic rendering untouched).
-    // Brooks run shallow, ponds ride calm, rivers push a current.
-    if (wkind === 1) { g.fillStyle = SW.mid; g.globalAlpha = 0.35; g.fillRect(0, 0, TS, TS); g.globalAlpha = 1; } // brook shallows
-    const off = (wframe || 0) * (wkind === 3 ? 18 : (wkind === 1 ? 10 : 12));
-    const wRows = wkind === 2 ? 2 : 3; // ponds: fewer wave rows
-    const wLen = wkind === 1 ? 0.6 : (wkind === 3 ? 1.3 : (wkind === 2 ? 0.8 : 1));
-    for (let rI = 0; rI < wRows; rI++) { // bold wave strokes in two blues and white
-      const y = 14 + rI * 30 + ((rI % 2) * 8);
-      g.fillStyle = rI % 2 ? SW.mid : SW.wave;
-      g.fillRect((6 + off + rI * 19) % 66, y, Math.round(26 * wLen), 5);
-      g.fillRect((48 + off + rI * 13) % 62, y + 12, Math.round(18 * wLen), 5);
-      if (rI % 2 === 0) { g.fillStyle = "#ffffff"; g.fillRect((26 + off * 2 + rI * 23) % 76, y + 5, 11, 3); }
-    }
-    g.fillStyle = "#ffffff"; // a few sparkle flecks
-    for (let i = 0; i < 4; i++) g.fillRect((rng() * 88) | 0, (rng() * 88) | 0, 4, 3);
-    if (season === "summer") { // bright summer glints: two larger cross sparkles
+    ell(30 + rng() * 36, 30 + rng() * 36, 26, 16, deep ? SW.mid : SW.deep, deep ? 0.18 : 0.22); // one big soft tonal drift
+    const wrng = mulberry32(variant * 104729 + mask * 41 + feat * 97 + (wkind || 0) * 13 + 7 + nbHash);
+    const wcol = mix(SW.wave, SW.base, 0.45); // the soft wave tone: wave colour gentled toward the base
+    const vert = wflow === 2;
+    if (wkind === 1) { // brook: shallow and stony, quick little waves along the run
+      g.fillStyle = SW.mid; g.globalAlpha = 0.30; g.fillRect(0, 0, TS, TS); g.globalAlpha = 1; // shallows
+      for (let i = 0; i < 4; i++) softStone(12 + wrng() * 72, 14 + wrng() * 68, 4 + wrng() * 3, "#8f959a");
+      for (let i = 0; i < 4; i++) {
+        if (vert) softWave(12 + wrng() * 66, 6 + wrng() * 26 + (wframe || 0) * 14, 18 + wrng() * 12, wcol, 5, 0.7, true);
+        else softWave(6 + wrng() * 26 + (wframe || 0) * 14, 12 + wrng() * 66, 18 + wrng() * 12, wcol, 5, 0.7, false);
+      }
+    } else if (wkind === 2) { // pond: calm — one soft wave, ripple rings breathing with the frame
+      softWave(10 + wrng() * 20 + (wframe || 0) * 7, 18 + wrng() * 56, 30 + wrng() * 18, wcol, 6, 0.6, false);
       for (let i = 0; i < 2; i++) {
-        const sx = (rng() * 80) | 0, sy = (rng() * 80) | 0;
-        R(sx, sy, 6, 2, "#ffffff"); R(sx + 2, sy - 2, 2, 6, "#ffffff");
+        const px2 = 18 + wrng() * 60, py2 = 18 + wrng() * 60;
+        g.strokeStyle = SW.wave; g.globalAlpha = (wframe || 0) ? 0.28 : 0.48; g.lineWidth = 2.5;
+        g.beginPath(); g.ellipse(px2, py2, 7 + (wframe || 0) * 4.5, 4.5 + (wframe || 0) * 3, 0, 0, 7); g.stroke();
       }
+      g.globalAlpha = 1;
+      if (deep && variant !== 3) lilyPadSoft(22 + wrng() * 52, 22 + wrng() * 52, 9.5, "#3e9e4d", season === "summer" && variant === 1 ? "#ffffff" : null);
+    } else if (wkind === 3) { // river: a gentle current — long soft bands sliding along the flow axis
+      for (let i = 0; i < 2; i++) { // soft current streaks, elongated along the flow
+        const p = 10 + wrng() * 72, q = ((wrng() * 70 + (wframe || 0) * 16 + i * 34) % 92) - 10;
+        if (vert) ell(p, q + 22, 5, 22, SW.mid, 0.28); else ell(q + 22, p, 22, 5, SW.mid, 0.28);
+      }
+      for (let i = 0; i < 3; i++) {
+        if (vert) softWave(14 + wrng() * 62, 4 + wrng() * 24 + (wframe || 0) * 16, 40 + wrng() * 18, wcol, 6, 0.75, true);
+        else softWave(4 + wrng() * 24 + (wframe || 0) * 16, 14 + wrng() * 62, 40 + wrng() * 18, wcol, 6, 0.75, false);
+      }
+    } else { // unclassified water: the generic soft waves
+      for (let i = 0; i < 3; i++) softWave(8 + wrng() * 24 + (wframe || 0) * 9, 14 + wrng() * 64, 30 + wrng() * 22, wcol, 6, 0.75, false);
+      if (deep && variant === 2) lilyPadSoft(20 + wrng() * 52, 20 + wrng() * 52, 9, "#3e9e4d", season === "summer" ? "#f7c8d8" : null);
     }
-    const foam = (side) => { // bold scalloped foam hugging the sand line
-      g.fillStyle = "#ffffff";
-      for (let d = 4; d < TS; d += 16) {
-        const j = ((hash2(d, variant * 7 + side) % 5) - 2);
-        if (side === 1) g.fillRect(d, 12 + j, 9, 4);
-        if (side === 4) g.fillRect(d, TS - 16 + j, 9, 4);
-        if (side === 8) g.fillRect(12 + j, d, 4, 9);
-        if (side === 2) g.fillRect(TS - 16 + j, d, 4, 9);
-      }
-    };
-    if (mask & 1) { g.save(); bandPath(1); g.clip(); const gr = g.createLinearGradient(0, 0, 0, 15); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, 0, TS, 15); g.restore(); foam(1); }
-    if (mask & 4) { g.save(); bandPath(4); g.clip(); const gr = g.createLinearGradient(0, TS, 0, TS - 15); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, TS - 15, TS, 15); g.restore(); foam(4); }
-    if (mask & 8) { g.save(); bandPath(8); g.clip(); const gr = g.createLinearGradient(0, 0, 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(0, 0, 15, TS); g.restore(); foam(8); }
-    if (mask & 2) { g.save(); bandPath(2); g.clip(); const gr = g.createLinearGradient(TS, 0, TS - 15, 0); gr.addColorStop(0, "#f2e2ac"); gr.addColorStop(1, "rgba(242,226,172,0)"); g.fillStyle = gr; g.fillRect(TS - 15, 0, 15, TS); g.restore(); foam(2); }
-    // soften the deep/shore boundary: a wavy band of deep blue along
-    // sides facing open water (mask bits clear = water neighbour)
+    for (let i = 0; i < 3; i++) circ(6 + wrng() * 84, 6 + wrng() * 84, 1.6, "rgba(255,255,255,0.55)"); // soft sparkle dots
+    if (season === "summer") for (let i = 0; i < 2; i++) { // bright summer glints: small soft crosses
+      const sx = 10 + wrng() * 72, sy = 10 + wrng() * 72;
+      rrect(sx - 3.5, sy - 1, 7, 2, 1, "rgba(255,255,255,0.85)");
+      rrect(sx - 1, sy - 3.5, 2, 7, 1, "rgba(255,255,255,0.85)");
+    }
+    // shores: a soft land band on each side facing land, with a foam
+    // wave line just inside the water on the N/S shores
+    for (const [bit, ni] of [[1, 0], [2, 1], [4, 2], [8, 3]]) {
+      if (!(mask & bit)) continue;
+      const col = ncol(nbSafe.charAt(ni));
+      if (bit === 1) { R(0, 0, TS, 7, col); softWave(4, 11, TS - 8, SW.wave, 3.5, 0.9, false); }
+      if (bit === 4) { R(0, TS - 7, TS, 7, col); softWave(4, TS - 12, TS - 8, SW.wave, 3.5, 0.9, false); }
+      if (bit === 8) R(0, 0, 7, TS, col);
+      if (bit === 2) R(TS - 7, 0, 7, TS, col);
+    }
+    // soften the deep/shore boundary: a soft wavy band of deep blue
+    // along sides facing open water (mask bits clear = water neighbour)
     if (mask !== 0) {
+      g.globalAlpha = 0.45;
       if (!(mask & 1)) band(1, SW.deep);
       if (!(mask & 2)) band(2, SW.deep);
       if (!(mask & 4)) band(4, SW.deep);
       if (!(mask & 8)) band(8, SW.deep);
-    }
-    // ---- Tile upgrade: brook / pond / river character ----
-    // Rooted details (stones, ripple centres, streak lanes) come
-    // from a wframe-free rng so they never jump between frames;
-    // only the flow offsets ride the animation frame.
-    const wrng = mulberry32(variant * 104729 + mask * 41 + feat * 97 + (wkind || 0) * 13 + 7 + nbHash);
-    if (wkind === 1) { // brook: stones in the shallows + quick flow lines along the run
-      for (let i = 0; i < 4; i++) {
-        const sx = 10 + wrng() * 76, sy = 12 + wrng() * 72;
-        g.fillStyle = "#8f959a"; g.beginPath(); g.ellipse(sx, sy, 4 + wrng() * 3, 3 + wrng() * 2, 0, 0, 7); g.fill();
-        g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(sx - 2, sy - 2, 3, 1); // wet glint
-      }
-      g.fillStyle = SW.wave; g.globalAlpha = 0.75;
-      for (let i = 0; i < 3; i++) {
-        const p = 14 + wrng() * 68, q = ((wrng() * 80 + (wframe || 0) * 22) % 88) + 4;
-        if (wflow === 2) g.fillRect(p, q, 3, 13); else g.fillRect(q, p, 13, 3);
-      }
-      g.globalAlpha = 1;
-    } else if (wkind === 2) { // pond: calm — soft ripple rings breathing with the frame
-      for (let i = 0; i < 2; i++) {
-        const px2 = 16 + wrng() * 64, py2 = 16 + wrng() * 64;
-        g.strokeStyle = SW.wave; g.globalAlpha = (wframe || 0) ? 0.30 : 0.5; g.lineWidth = 2;
-        g.beginPath(); g.ellipse(px2, py2, 6 + (wframe || 0) * 4, 4 + (wframe || 0) * 2.5, 0, 0, 7); g.stroke();
-      }
-      g.globalAlpha = 1;
-      if (deep && variant === 0 && season === "summer") lilyPad(24 + wrng() * 48, 24 + wrng() * 48, 9, "#3e9e4d", null); // one more pad on pond water
-    } else if (wkind === 3) { // river: a real current — short broken
-      // streaks sliding along the flow axis, kept faint and offset per
-      // tile (via nbHash in the seed) so they never line up into a grid
-      for (let i = 0; i < 4; i++) {
-        const p = 8 + wrng() * 80, q = ((wrng() * 90 + (wframe || 0) * 20 + i * 23) % 100) - 8;
-        g.fillStyle = i % 2 ? SW.mid : SW.wave; g.globalAlpha = 0.38;
-        if (wflow === 2) g.fillRect(p, q, 3, 17); else g.fillRect(q, p, 17, 3);
-        if (i === 2) { // one foam fleck riding the current
-          g.fillStyle = "#ffffff"; g.globalAlpha = 0.4;
-          if (wflow === 2) g.fillRect(p + 5, q + 5, 2, 8); else g.fillRect(q + 5, p + 5, 8, 2);
-        }
-      }
       g.globalAlpha = 1;
     }
-    // ---- Pass 2 seasonal surface life ----
-    // Appended after the existing waves/sparkles/foam, so the summer
-    // art above is pixel-identical to before; the new life reads on
-    // top of the water without ever covering the shore.
+    // ---- seasonal surface life (soft versions) ----
     if (season === "spring") {
-      for (let i = 0; i < 3; i++) rainRipple(10 + rng() * 76, 10 + rng() * 76); // rain rings
-      if (mask & 1) bankReeds(1, "#4cb84a", "#7a5230");
-      if (mask & 4) bankReeds(4, "#4cb84a", "#7a5230");
-      if (mask & 8) bankReeds(8, "#4cb84a", "#7a5230");
-      if (mask & 2) bankReeds(2, "#4cb84a", "#7a5230");
-      if (deep && variant === 1) lilyPad(20 + rng() * 56, 20 + rng() * 56, 8, "#5cbb5a", null); // young pads, not yet in flower
+      for (let i = 0; i < 2; i++) rainRippleSoft(12 + rng() * 72, 12 + rng() * 72); // rain rings
+      if (mask & 1) bankReedsSoft(1, "#4cb84a", "#7a5230");
+      if (mask & 4) bankReedsSoft(4, "#4cb84a", "#7a5230");
+      if (mask & 8) bankReedsSoft(8, "#4cb84a", "#7a5230");
+      if (mask & 2) bankReedsSoft(2, "#4cb84a", "#7a5230");
     } else if (season === "summer") {
-      if (deep && variant === 1) lilyPad(20 + rng() * 56, 20 + rng() * 56, 10, "#3e9e4d", "#ffffff"); // pads in flower
-      if (deep && variant === 2) { lilyPad(16 + rng() * 28, 16 + rng() * 28, 9, "#3e9e4d", "#f7c8d8"); lilyPad(52 + rng() * 28, 52 + rng() * 28, 9, "#3e9e4d", null); }
-      if (mask & 1) bankReeds(1, "#2f9133", "#7a5230");
-      if (mask & 4) bankReeds(4, "#2f9133", "#7a5230");
-      if (mask & 8) bankReeds(8, "#2f9133", "#7a5230");
-      if (mask & 2) bankReeds(2, "#2f9133", "#7a5230");
+      if (mask & 1) bankReedsSoft(1, "#2f9133", "#7a5230");
+      if (mask & 4) bankReedsSoft(4, "#2f9133", "#7a5230");
+      if (mask & 8) bankReedsSoft(8, "#2f9133", "#7a5230");
+      if (mask & 2) bankReedsSoft(2, "#2f9133", "#7a5230");
     } else if (season === "fall") {
-      for (let i = 0; i < 4; i++) driftLeaf(10 + rng() * 76, 10 + rng() * 76, ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]); // fallen leaves
-      if (deep && variant === 1) lilyPad(20 + rng() * 56, 20 + rng() * 56, 9, "#8a8a3a", null); // pads gone olive
-      if (mask & 1) bankReeds(1, "#c98f3a", "#6b4726");
-      if (mask & 4) bankReeds(4, "#c98f3a", "#6b4726");
-      if (mask & 8) bankReeds(8, "#c98f3a", "#6b4726");
-      if (mask & 2) bankReeds(2, "#c98f3a", "#6b4726");
+      for (let i = 0; i < 3; i++) driftLeafSoft(12 + rng() * 72, 12 + rng() * 72, ["#d97b2f", "#b84a2a", "#e8a832"][(rng() * 3) | 0]); // fallen leaves
+      if (deep && variant === 1 && wkind !== 2) lilyPadSoft(20 + rng() * 56, 20 + rng() * 56, 9, "#8a8a3a", null); // pads gone olive
+      if (mask & 1) bankReedsSoft(1, "#c98f3a", "#6b4726");
+      if (mask & 4) bankReedsSoft(4, "#c98f3a", "#6b4726");
+      if (mask & 8) bankReedsSoft(8, "#c98f3a", "#6b4726");
+      if (mask & 2) bankReedsSoft(2, "#c98f3a", "#6b4726");
     } else if (season === "winter") {
       // pale ice rims the sides facing open water only — never over
-      // the sandy shore and foam, which stay visible; the middle
+      // the shore band and foam, which stay visible; the middle
       // stays open water. Variant-gated so the rims don't tile into
-      // a lattice: a full rim on some tiles, half rims on others,
-      // open water on the rest — ice forms in patches, like a river.
+      // a lattice: ice forms in patches, like a river.
       const ice = "rgba(232,242,248,0.92)";
       const iceSides = variant === 0 ? [1, 2, 4, 8] : (variant === 1 ? [1, 4] : (variant === 2 ? [2, 8] : []));
       for (const s of iceSides) if (!(mask & s)) band(s, ice);
-      for (let i = 0; i < 8; i++) { g.fillStyle = "#ffffff"; g.fillRect(rng() * TS, rng() * TS, 2, 2); } // snow flecks on the ice
-      if (mask & 1) bankReeds(1, "#b9c4a8", "#6b4726"); // frosted reeds
-      if (mask & 4) bankReeds(4, "#b9c4a8", "#6b4726");
-      if (mask & 8) bankReeds(8, "#b9c4a8", "#6b4726");
-      if (mask & 2) bankReeds(2, "#b9c4a8", "#6b4726");
+      for (let i = 0; i < 6; i++) circ(rng() * TS, rng() * TS, 1.6, "rgba(255,255,255,0.85)"); // snow dots on the ice
+      if (mask & 1) bankReedsSoft(1, "#b9c4a8", "#6b4726"); // frosted reeds
+      if (mask & 4) bankReedsSoft(4, "#b9c4a8", "#6b4726");
+      if (mask & 8) bankReedsSoft(8, "#b9c4a8", "#6b4726");
+      if (mask & 2) bankReedsSoft(2, "#b9c4a8", "#6b4726");
     }
-  } else if (ch === "=") { // road: worn cobble / packed dirt; the soft edge vs other terrain is the wavy band step below
-    // Seasonal roads (Pass 5): summer keeps the palette and layout;
-    // the other seasons re-tint the surface and add their own life.
-    // The existing soft patches and crack keep their rng order, so
-    // summer is pixel-identical underneath the new detail.
+  } else if (ch === "=") { // road: packed dirt, soft ruts; the soft edge vs other terrain is the band step below
+    // Seasonal roads (Pass 5): summer keeps the palette; the other
+    // seasons re-tint the surface and add their own life.
     R(0, 0, TS, TS, base);
-    softPatch(light, 0.35, 4, 0, TS);
-    softPatch(dark, 0.22, 2, 0, TS);
-    if (variant === 2) { // a crack wandering across
-      g.strokeStyle = dark; g.lineWidth = 2;
+    softPatch(light, 0.28, 3, 0, TS);
+    softPatch(dark, 0.16, 2, 0, TS);
+    if (variant === 2) { // a soft, faint crack wandering across
+      g.strokeStyle = dark; g.globalAlpha = 0.15; g.lineWidth = 5; g.lineCap = "round"; g.lineJoin = "round";
       let cxp = 18, cyp = 12;
       g.beginPath(); g.moveTo(cxp, cyp);
       for (let i = 0; i < 4; i++) { cxp += 12 + ((rng() * 12) | 0); cyp += 15 + ((rng() * 12) | 0); g.lineTo(cxp, cyp); }
-      g.stroke();
+      g.stroke(); g.globalAlpha = 1;
     }
-    // ---- Pass 5 road life (appended; summer crack unchanged) ----
-    // Ruts follow the road's direction (mask bits mark neighbours
-    // that are NOT road, so N/S continuation = no N/S mask bits).
     const nsR = !(mask & 1) && !(mask & 4), ewR = !(mask & 2) && !(mask & 8);
     const rutDir = (nsR && !ewR) ? "v" : (!nsR && ewR) ? "h" : (nsR && ewR) ? "x" : "v";
-    wheelRuts(rutDir, S5.rut, season === "fall" ? 0.55 : 0.45); // muddier in fall
-    for (let i = 0; i < 4; i++) roadStone(10 + rng() * 76, 10 + rng() * 76, S5.stone); // small stones, half-buried
-    // Grass creeping in from the verge — only on edges facing
-    // non-road, so a road through open grass softens and a road
-    // between fields stays clean.
-    const verge = season === "winter" ? 0.3 : 0.6;
-    if (mask & 1) for (let x = 4; x < TS; x += 8) if (rng() < verge) blade(x, 8, 5 + rng() * 4, S5.grass, S5.grassLight);
-    if (mask & 4) for (let x = 4; x < TS; x += 8) if (rng() < verge) blade(x, TS - 2, 5 + rng() * 4, S5.grass, S5.grassLight);
-    if (mask & 8) for (let y = 4; y < TS; y += 8) if (rng() < verge) blade(6, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
-    if (mask & 2) for (let y = 4; y < TS; y += 8) if (rng() < verge) blade(TS - 4, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
+    softRuts(rutDir, S5.rut, season === "fall" ? 0.38 : 0.3); // muddier in fall
+    for (let i = 0; i < 3; i++) softStone(12 + rng() * 72, 12 + rng() * 72, 3.6, S5.stone); // round stones, half-buried
+    // Grass creeping in from the verge: mini humps on the edges
+    // facing non-road, so a road through open grass softens.
+    const vCol = mix(S5.grass, base, 0.2);
+    const vergeP = season === "winter" ? 0.3 : 0.6;
+    if (mask & 1) for (let x = 6; x < TS; x += 11) if (rng() < vergeP) humpTuft(x, 9, 0.55, vCol, 0);
+    if (mask & 4) for (let x = 6; x < TS; x += 11) if (rng() < vergeP) humpTuft(x, TS - 1, 0.55, vCol, 0);
+    if (mask & 8) for (let y = 8; y < TS; y += 11) if (rng() < vergeP) humpTuft(3, y + 4, 0.55, vCol, 0);
+    if (mask & 2) for (let y = 8; y < TS; y += 11) if (rng() < vergeP) humpTuft(TS - 3, y + 4, 0.55, vCol, 0);
     if (season === "spring") {
       if (variant === 0 || variant === 2) { // puddles after rain
-        puddle(28 + rng() * 20, 30 + rng() * 36, 12, S5.puddle);
-        puddle(58 + rng() * 20, 26 + rng() * 44, 9, S5.puddle);
+        puddleSoft(30 + rng() * 18, 34 + rng() * 30, 12, S5.puddle);
+        puddleSoft(58 + rng() * 18, 28 + rng() * 38, 9, S5.puddle);
       }
-      if (variant === 1) flowers(2, ["#ffffff", "#f7c8d8"]); // a few blossoms at the verge
     } else if (season === "summer") {
-      softPatch("#f6e8c4", 0.18, 2, 0, TS); // sun-bleached dust
+      softPatch("#f6e8c4", 0.14, 2, 0, TS); // sun-bleached dust
     } else if (season === "fall") {
-      leafFleck(8); // fallen leaves scattered on the road
+      leafFleckSoft(6); // fallen leaves scattered on the road
     } else if (season === "winter") {
-      snowDust(); // snow dusting over the road
-      if (variant === 0 || variant === 1) icePatch(30 + rng() * 36, 34 + rng() * 28, 13); // icy patch
+      snowDustSoft(0, TS);
+      if (variant === 0 || variant === 1) icePatchSoft(30 + rng() * 36, 34 + rng() * 28, 13); // icy patch
     }
-    // Tile upgrade: grass sprigs cracking through the road's middle
-    for (let i = 0; i < 3; i++) blade(14 + rng() * 68, 20 + rng() * 60, 5 + rng() * 3, S5.grass, S5.grassLight);
-  } else if (ch === "-") { // path: packed dirt, grass fringe; the edge vs other terrain is the wavy band step below
-    // Seasonal paths (Pass 5): summer keeps the palette and layout;
-    // the fringe colours and probabilities are seasonal — summer is
-    // unchanged (same colours, same rng calls, same order).
+  } else if (ch === "-") { // path: packed dirt, soft grass fringe; the edge vs other terrain is the band step below
+    // Seasonal paths (Pass 5): summer keeps the palette; the fringe
+    // probabilities are seasonal. The guide paths stay clearly
+    // readable as the way forward: ruts and stones run along the
+    // path, never across it, and the seasonal extras stay light.
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.3, 4, 0, TS);
-    softPatch(light, 0.22, 2, 0, TS);
+    softPatch(dark, 0.22, 3, 0, TS);
+    softPatch(light, 0.16, 2, 0, TS);
+    const fCol = mix(S5.grass, base, 0.2);
     const fringeP = season === "winter" ? 0.3 : (season === "fall" ? 0.5 : 0.65);
-    const fringePS = season === "winter" ? 0.25 : (season === "fall" ? 0.45 : 0.55);
-    for (let x = 2; x < TS; x += 7) { // grass fringe creeping in from the edges
-      if (rng() < fringeP) blade(x, 7, 5 + rng() * 4, S5.grass, S5.grassLight);
-      if (rng() < fringeP) blade(x + 3, TS, 5 + rng() * 4, S5.grass, S5.grassLight);
+    for (let x = 5; x < TS; x += 10) { // grass fringe creeping in from the edges
+      if (rng() < fringeP) humpTuft(x, 8, 0.55, fCol, 0);
+      if (rng() < fringeP) humpTuft(x + 3, TS - 1, 0.55, fCol, 0);
     }
-    for (let y = 2; y < TS; y += 7) {
-      if (rng() < fringePS) blade(5, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
-      if (rng() < fringePS) blade(TS - 8, y + 6, 5 + rng() * 4, S5.grass, S5.grassLight);
+    for (let y = 6; y < TS; y += 10) {
+      if (rng() < fringeP * 0.85) humpTuft(3, y + 4, 0.55, fCol, 0);
+      if (rng() < fringeP * 0.85) humpTuft(TS - 3, y + 4, 0.55, fCol, 0);
     }
-    // ---- Pass 5 path life (appended; summer fringe unchanged) ----
-    // The guide paths must stay clearly readable as the way forward:
-    // ruts and stones run along the path, never across it, and the
-    // seasonal extras stay light so the dirt still reads as dirt.
     const nsP = !(mask & 1) && !(mask & 4), ewP = !(mask & 2) && !(mask & 8);
     const rutDirP = (nsP && !ewP) ? "v" : (!nsP && ewP) ? "h" : (nsP && ewP) ? "x" : "v";
-    wheelRuts(rutDirP, S5.rut, 0.35); // fainter than road ruts — a trodden path, not a wagon road
-    for (let i = 0; i < 3; i++) roadStone(12 + rng() * 72, 12 + rng() * 72, S5.stone);
+    softRuts(rutDirP, S5.rut, 0.22); // fainter than road ruts — a trodden path
+    for (let i = 0; i < 2; i++) softStone(14 + rng() * 68, 14 + rng() * 68, 3.4, S5.stone);
+    if (variant === 3) { softStone(32 + rng() * 10, 32 + rng() * 8, 5.5, S5.stone); softStone(58 + rng() * 10, 62 + rng() * 8, 5, S5.stone); } // stepping stones
     if (season === "spring") {
       if (variant === 1 || variant === 3) { // puddles after rain
-        puddle(30 + rng() * 16, 36 + rng() * 24, 10, S5.puddle);
-        puddle(56 + rng() * 16, 30 + rng() * 36, 8, S5.puddle);
+        puddleSoft(32 + rng() * 14, 38 + rng() * 20, 10, S5.puddle);
+        puddleSoft(56 + rng() * 14, 32 + rng() * 30, 8, S5.puddle);
       }
       if (variant === 0) flowers(2, ["#ffffff", "#f2ead8"]); // blossoms at the verge
     } else if (season === "summer") {
-      softPatch("#f6e8c4", 0.15, 2, 0, TS); // dusty dry path
+      softPatch("#f6e8c4", 0.12, 2, 0, TS); // dusty dry path
     } else if (season === "fall") {
-      leafFleck(12); // fallen leaves scattered thick on the path
+      leafFleckSoft(8); // fallen leaves scattered thick on the path
     } else if (season === "winter") {
-      snowDust();
-      if (variant === 2 || variant === 3) icePatch(32 + rng() * 32, 36 + rng() * 24, 11);
+      snowDustSoft(0, TS);
+      if (variant === 2 || variant === 3) icePatchSoft(32 + rng() * 32, 36 + rng() * 24, 11);
     }
-    // Tile upgrade: flat stepping stones set into the path
-    if (variant === 3) { roadStone(30 + rng() * 10, 30 + rng() * 8, S5.stone); roadStone(56 + rng() * 10, 62 + rng() * 8, S5.stone); }
   } else if (ch === "T") { // tilled soil (endgame field overlay)
-    // Seasonal tilled soil (Pass 4): summer keeps the palette and
-    // layout; spring shows fresh shoots in the rows, fall golden
-    // stubble, winter snow in the furrow valleys. The existing
-    // furrows and clods keep their rng order, so summer is unchanged
-    // underneath the new detail.
+    // Seasonal tilled soil (Pass 4): summer keeps the palette;
+    // spring shows fresh shoots in the rows, fall golden stubble,
+    // winter snow in the furrow valleys.
     const TT = SF.T;
     R(0, 0, TS, TS, base);
-    for (let y = 6; y < TS; y += 15) {
-      R(0, y, TS, 6, dark);
-      R(0, y + 6, TS, 3, light);
+    softPatch(TT.clod, 0.16, 2, 0, TS); // soil tone variation
+    for (let ry = 6; ry < TS; ry += 15) { // furrow band + soft ridge light
+      g.globalAlpha = 0.85; R(0, ry, TS, 6, dark); g.globalAlpha = 1;
+      g.globalAlpha = 0.8; R(0, ry + 6, TS, 3, TT.light); g.globalAlpha = 1;
     }
-    for (let i = 0; i < 5; i++) { const x = rng() * 84, y = rng() * 84; R(x, y, 8 + rng() * 6, 5 + rng() * 4, dark); }
-    // ---- Pass 4 field life (appended; summer clods unchanged) ----
-    softPatch(TT.clod, 0.2, 2, 0, TS); // soil tone variation
-    if (season === "spring") {
-      for (let y = 15; y < TS; y += 15) for (let x = 10; x < TS; x += 18) { // young shoots in the rows
-        R(x, y - 3, 2, 5, TT.shoot); R(x + 3, y - 1, 2, 3, TT.shootDark);
-      }
-    } else if (season === "summer") {
-      for (let y = 15; y < TS; y += 15) for (let x = 10; x < TS; x += 18) { // taller shoots + a few blossoms
-        R(x, y - 4, 2, 7, TT.shoot); R(x + 3, y - 2, 2, 5, TT.shootDark);
-        if (rng() < 0.15) flower(x + ((rng() * 5) | 0) - 1, y - 6, "#ffffff");
+    for (let i = 0; i < 4; i++) ell(8 + rng() * 80, 8 + rng() * 80, 5.5, 3.2, dark, 0.7); // soft clods
+    if (season === "spring" || season === "summer") {
+      const big = season === "summer";
+      for (let ry = 24; ry < TS; ry += 15) for (let x = 12; x < TS; x += 18) { // shoots: soft leaf pairs in the rows
+        ell(x - 3, ry, big ? 4.2 : 3.4, 2.2, TT.shootDark, 1);
+        ell(x + 3, ry - 1, big ? 4.2 : 3.4, 2.2, TT.shoot, 1);
+        if (big && rng() < 0.12) flower(x + 2, ry - 6, "#ffffff", "#e8c832", 3.4);
       }
     } else if (season === "fall") {
-      for (let y = 15; y < TS; y += 15) for (let x = 10; x < TS; x += 18) { // golden stubble ticks
-        R(x, y - 2, 2, 4, TT.shoot); R(x + 4, y - 1, 2, 3, TT.shootDark);
+      for (let ry = 24; ry < TS; ry += 15) for (let x = 12; x < TS; x += 18) { // golden stubble: soft ticks
+        ell(x, ry, 3.4, 1.8, TT.shoot, 0.9); ell(x + 5, ry + 1, 2.8, 1.6, TT.shootDark, 0.9);
       }
-      leafFleck(5);
+      leafFleckSoft(3);
     } else if (season === "winter") {
-      softPatch("#eef4f8", 0.5, 3, 0, TS); // snow settled over the field
-      for (let y = 6; y < TS; y += 15) { // snow in the furrow valleys
-        g.fillStyle = "rgba(238,244,248,0.85)";
-        for (let x = 0; x < TS; x += 24) g.fillRect(x + ((rng() * 6) | 0), y + 1, 16 + rng() * 8, 3);
-      }
-      snowDust();
+      softPatch("#eef4f8", 0.45, 2, 0, TS); // snow settled over the field
+      for (let ry = 6; ry < TS; ry += 15) for (let x = 6; x < TS; x += 26) ell(x + rng() * 8, ry + 3, 9, 2.4, "rgba(238,244,248,0.85)", 1); // snow in the valleys
+      snowDustSoft(0, TS);
     }
-    // Tile upgrade: field stones + weed tufts working into the rows
-    for (let i = 0; i < 3; i++) roadStone(8 + rng() * 80, 10 + rng() * 76, TT.light);
-    for (let i = 0; i < 2; i++) tuft(4 + rng() * 8, 16 + rng() * 70, 6 + rng() * 3, [TT.shootDark]);
+    for (let i = 0; i < 2; i++) softStone(10 + rng() * 76, 12 + rng() * 72, 3.6, TT.light); // field stones
+    for (let i = 0; i < 2; i++) humpTuft(6 + rng() * 8, 18 + rng() * 66, 0.7, mix(TT.shootDark, base, 0.35), 0); // weed humps in the rows
   } else {
     R(0, 0, TS, TS, base);
-    softPatch(dark, 0.3, 2, 0, TS); softPatch(light, 0.22, 2, 0, TS);
-    for (let i = 0; i < 10; i++) tuft(rng() * TS, 14 + rng() * 80, 7 + rng() * 4, [dark]);
+    softPatch(dark, 0.2, 2, 0, TS); softPatch(light, 0.16, 1, 0, TS);
+    for (let i = 0; i < 3; i++) humpTuft(12 + rng() * 72, 18 + rng() * 68, 0.9, mix(dark, base, 0.38), 0);
   }
   // ---- Map cleanup: road bridge strips ----
   // A ground tile with road/path on opposite sides in a straight run
   // paints a strip of that road across it, so a road broken by one
   // grass tile reads as continuous instead of a staircase of dashes.
-  // The strip wears the flanking road's seasonal palette (the same
-  // expression the road branch uses); the soft-edge step below still
-  // blends its side edges into the grass. Ruts and stones are
-  // clipped to the strip so they never stray onto the grass.
+  // The strip wears the flanking road's seasonal palette; the soft
+  // edges along the strip are rounded strokes, and the soft-edge
+  // step below still blends its side edges into the grass.
   if (bridge) {
     const bDir = bridge.charAt(0), bCh = bridge.charAt(1);
     const SB = (SEASON_ROAD[season] || SEASON_ROAD.summer)[bCh];
@@ -2715,9 +2585,13 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     g.beginPath();
     if (bDir === "v") g.rect(26, 0, 44, TS); else g.rect(0, 26, TS, 44);
     g.clip();
-    wheelRuts(bDir, SB.rut, 0.35);
-    roadStone(48 + (srng() * 16 - 8), 30 + srng() * 36, SB.stone);
-    roadStone(48 + (srng() * 16 - 8), 60 + srng() * 30, SB.stone);
+    g.strokeStyle = SB.dark; g.globalAlpha = 0.3; g.lineWidth = 4; g.lineCap = "round";
+    g.beginPath();
+    if (bDir === "v") { g.moveTo(28, 0); g.lineTo(28, TS); g.moveTo(68, 0); g.lineTo(68, TS); }
+    else { g.moveTo(0, 28); g.lineTo(TS, 28); g.moveTo(0, 68); g.lineTo(TS, 68); }
+    g.stroke();
+    g.globalAlpha = 1;
+    softStone(48 + (srng() * 16 - 8), 34 + srng() * 30, 3.4, SB.stone);
     g.restore();
   }
   // ---- Map cleanup: rounded road corners ----
@@ -2744,111 +2618,10 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     g.quadraticCurveTo(cx, cy, x2, y2);
     g.lineTo(kx, ky);
     g.closePath(); g.fill();
-    // one groove following the curve
-    g.strokeStyle = SC.rut; g.globalAlpha = 0.35; g.lineWidth = 5; g.lineCap = "round";
+    // one soft groove following the curve
+    g.strokeStyle = SC.rut; g.globalAlpha = 0.28; g.lineWidth = 5; g.lineCap = "round";
     g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(cx, cy, x2, y2); g.stroke();
     g.globalAlpha = 1;
-  }
-  // ---- Terrain resolution: fine detail layer (Dec 4, 2026) ----
-  // The 192px bake quadruples the pixels under the same authored
-  // art; this layer spends them on sub-unit detail (0.5–1.5 authored
-  // units = 1–3 device px): hairline grass blades, fine tonal grain,
-  // thin wave strokes, pebble and soil grain, leaf litter, canopy
-  // texture. It runs on its own rng stream (frng) after the main art
-  // and under the soft edge bands, so every seeded shape above keeps
-  // its exact layout and only gains detail. For grass/meadow the
-  // seed ignores wframe (frame-stable, like their base art — only
-  // the sway layer moves); for water it follows wframe, like the
-  // shimmer. Alphas stay low: texture, not noise — the bold Pass 7
-  // shapes still carry the look, and every colour comes from the
-  // tile's own seasonal palette family.
-  const frng = mulberry32((variant * 104729 + ch.charCodeAt(0) * 1299709 + ((ch === "." || ch === "M") ? 0 : (wframe || 0)) * 31 + mask * 7 + feat * 13 + nbHash + 424243) >>> 0);
-  const fleck = (x, y, w, h, col, a) => { g.fillStyle = col; g.globalAlpha = a; g.fillRect(x, y, w, h); g.globalAlpha = 1; };
-  const gTop = treeTile ? y0 : 0, gBot = treeTile ? y0 + TS : TS; // this tile's ground band
-  const grain = (n, cols, aMax) => { // fine tonal grain over the ground band
-    for (let i = 0; i < n; i++)
-      fleck(frng() * TS, gTop + frng() * (gBot - gTop), 0.8 + frng() * 1.4, 0.5 + frng() * 0.7, cols[(frng() * cols.length) | 0], 0.08 + frng() * aMax);
-  };
-  const miniBlades = (n, hMax) => { // hairline blades: a dark stem + a light tip
-    for (let i = 0; i < n; i++) {
-      const x = 2 + frng() * (TS - 4), yB = gTop + 5 + frng() * (gBot - gTop - 6), len = 2.2 + frng() * hMax;
-      fleck(x, yB - len, 0.7, len, dark, 0.5);
-      fleck(x, yB - len - 1.1, 0.7, 1.2, light, 0.55);
-    }
-  };
-  if (ch === "." || ch === "M") {
-    miniBlades(ch === "M" ? 30 : 24, ch === "M" ? 3.6 : 2.8);
-    grain(16, [dark, light], 0.10);
-    // two micro soft patches: softer tonal steps between the bold ones
-    g.fillStyle = frng() < 0.5 ? dark : light; g.globalAlpha = 0.05;
-    for (let i = 0; i < 2; i++) { const cx = frng() * TS, cy = frng() * TS, r = 7 + frng() * 8; g.beginPath(); g.ellipse(cx, cy, r, r * 0.6, 0, 0, 7); g.fill(); }
-    g.globalAlpha = 1;
-  } else if (ch === "~") {
-    // thin wave strokes + hairline sparkles over the bold wave art;
-    // rivers get more, aligned to their flow axis; ponds stay calm
-    const wv = SW || { wave: P[2], mid: P[1], deep: P[1] };
-    const nStrokes = wkind === 3 ? 9 : (wkind === 2 ? 4 : 6);
-    g.strokeStyle = wv.wave; g.lineCap = "round";
-    for (let i = 0; i < nStrokes; i++) {
-      g.globalAlpha = 0.28 + frng() * 0.25; g.lineWidth = 0.6;
-      const a = 4 + frng() * (TS - 8), b = 6 + frng() * (TS - 12), len = 7 + frng() * 11;
-      g.beginPath();
-      if (wflow === 1) { g.moveTo(b, a); g.lineTo(b, a + len); } else { g.moveTo(a, b); g.lineTo(a + len, b); }
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-    for (let i = 0; i < 6; i++) fleck(frng() * TS, frng() * TS, 1, 0.8, "#ffffff", 0.35 + frng() * 0.3);
-    grain(8, [wv.deep], 0.10); // deep-water tonal drift
-  } else if (ch === "=" || ch === "-") {
-    // pebble grain + hairline cracks over the packed dirt
-    for (let i = 0; i < 16; i++) {
-      g.fillStyle = frng() < 0.6 ? S5.stone : dark; g.globalAlpha = 0.3 + frng() * 0.25;
-      g.beginPath(); g.ellipse(frng() * TS, frng() * TS, 0.8 + frng() * 1.1, 0.6 + frng() * 0.8, 0, 0, 7); g.fill();
-    }
-    g.globalAlpha = 1;
-    g.strokeStyle = dark; g.lineWidth = 0.5; g.lineCap = "round";
-    for (let i = 0; i < 2; i++) {
-      g.globalAlpha = 0.3;
-      let x = 10 + frng() * (TS - 20), y = 10 + frng() * (TS - 20);
-      g.beginPath(); g.moveTo(x, y);
-      for (let s = 0; s < 3; s++) { x += (frng() - 0.5) * 14; y += (frng() - 0.5) * 14; g.lineTo(x, y); }
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-    grain(10, [light, dark], 0.08);
-  } else if (ch === "F" || ch === "T") {
-    // fine soil clods + grain between the furrows
-    for (let i = 0; i < 14; i++) {
-      g.fillStyle = frng() < 0.55 ? dark : light; g.globalAlpha = 0.25 + frng() * 0.25;
-      g.beginPath(); g.ellipse(frng() * TS, frng() * TS, 0.9 + frng() * 1.3, 0.6 + frng() * 0.8, 0, 0, 7); g.fill();
-    }
-    g.globalAlpha = 1;
-    grain(10, [dark, light], 0.08);
-  } else if (ch === "W" || ch === "O") {
-    // leaf litter on the ground band + fine canopy texture
-    for (let i = 0; i < 12; i++)
-      fleck(frng() * TS, gTop + frng() * (gBot - gTop), 1.6 + frng() * 1.6, 0.9 + frng() * 0.8, frng() < 0.5 ? dark : light, 0.16 + frng() * 0.14);
-    if (treeTile && season !== "winter") { // winter trees are bare — no canopy to texture
-      for (let i = 0; i < 26; i++) { // mini leaf blobs: light/shade at half the usual blob scale
-        const x = 4 + frng() * (TS - 8), y = 4 + frng() * (y0 + TS * 0.72), r = 1.2 + frng() * 1.6;
-        g.fillStyle = frng() < 0.5 ? "rgba(0,0,0,0.20)" : "rgba(255,255,255,0.13)";
-        g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-      }
-    }
-    if (cleared) miniBlades(10, 2.4);
-  } else if (ch === "R") {
-    miniBlades(14, 2.2);
-    grain(10, [dark, light], 0.08);
-  } else if (ch === "C") {
-    grain(20, [dark, light], 0.10); // pavement grain
-    g.strokeStyle = dark; g.globalAlpha = 0.28; g.lineWidth = 0.5; g.lineCap = "round";
-    let x = 12 + frng() * (TS - 24), y = 12 + frng() * (TS - 24);
-    g.beginPath(); g.moveTo(x, y);
-    for (let s = 0; s < 3; s++) { x += (frng() - 0.5) * 18; y += (frng() - 0.5) * 18; g.lineTo(x, y); }
-    g.stroke(); g.globalAlpha = 1;
-  } else if (ch === "S") {
-    miniBlades(10, 2.0);
-    grain(12, [dark, light], 0.10);
   }
   // ---- soft terrain edges (tile blending) ----
   // Where a neighbour's terrain differs, paint a wavy band of that
@@ -2856,8 +2629,8 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
   // into each other instead of meeting at a hard square line. The
   // band lives inside this tile; the neighbour paints its own band
   // back, so the boundary wobbles organically around the true line.
-  // Water keeps its foam/sand shore (plus the deep band above) and
-  // skips this step.
+  // Water keeps its foam shore (plus the deep band above) and skips
+  // this step.
   if (ch !== "~" && hasNb) {
     const n = nbSafe.charAt(0), e = nbSafe.charAt(1), s = nbSafe.charAt(2), w = nbSafe.charAt(3);
     const ne = nbSafe.charAt(4), se = nbSafe.charAt(5), sw = nbSafe.charAt(6), nw = nbSafe.charAt(7);
