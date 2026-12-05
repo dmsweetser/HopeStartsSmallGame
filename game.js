@@ -4045,6 +4045,13 @@ const THIEF_POSTS = [
 // drawn at proper scale per kind (ANIMAL_DRAW_H in drawAnimal) and
 // they wander a home range around their spawn (updateAnimals).
 // Majority thresholds follow the live counts: 15 of 28, 13 of 24.
+// D-058 (Daniel, Dec 5): quadrupled AGAIN to 640 (112/112/112/112/
+// 96/96) — the first 160 keep their exact ids and spawn tiles (the
+// D-057 pass is untouched; a second pass, placeHerd, tops the
+// roster up with its own seed), and a greeted animal now FOLLOWS
+// you, slowly, so a crowd of them collects around you as the
+// journey goes on (see updateFollower). Majority thresholds follow
+// the live counts: 57 of 112, 49 of 96.
 // ---------- novel plants (D-046) ----------
 // Twelve more findable plants, every one named in the novel itself:
 // raspberry / blackberry / strawberry / grapevine from Frank's small
@@ -4120,10 +4127,17 @@ const ANIMAL_SPOTS = [
 // it — the tell for an un-greeted animal is that it stands with its
 // back to the road, grazing (see drawAnimal).
 function makeAnimal(kind, x, y, i) {
+  const sh = Math.imul(i + 11, 2246822519) >>> 0; // D-058: follower-slot hash (below)
   const a = {
     id: kind + i, kind: kind, x: x, y: y,
     px: x * TILE + TILE / 2, py: (y + 1) * TILE,
     grazeDir: "up", homeDir: "down", phase: (i * 0.7) % 4,
+    // D-058: the follower slot — a fixed personal offset around the
+    // player that this animal trails toward once greeted, hashed
+    // from the roster index so it is stable for the animal's whole
+    // life and never touches the wander rng. Radius 1.5–3.5 tiles,
+    // angle anywhere: a loose blob, not a ring or a line.
+    slotAng: (sh % 6283) / 1000, slotRad: (1.5 + ((sh >>> 9) % 200) / 100) * TILE,
     // D-057 wander state: home is the spawn tile; the animal ambles
     // inside ANIMAL_HOME_R of it. Ambient only — never saved.
     homeX: x, homeY: y, state: "idle", timer: 0, tx: null, ty: null,
@@ -4154,7 +4168,14 @@ function makeAnimal(kind, x, y, i) {
 // ducks and geese; the woods' edge for moose. Spread through the
 // route's farm country, spaced off one another and clear of sites,
 // stands, buildings, the barn field, water, roads and paths.
-const ANIMAL_TARGETS = { cow: 28, chicken: 28, sheep: 28, duck: 28, goose: 24, moose: 24 };
+const ANIMAL_TARGETS = { cow: 112, chicken: 112, sheep: 112, duck: 112, goose: 96, moose: 96 };
+// D-058: the D-057 roster the first pass fills to. placeMoreAnimals
+// still aims at THESE numbers with its original seed, so the first
+// 160 animals keep the exact ids and spawn tiles they have always
+// had (saves key greetings by id — a moved animal would teleport
+// someone's greeted friend); placeHerd then tops every kind up to
+// ANIMAL_TARGETS with a second seed.
+const ANIMAL_TARGETS_160 = { cow: 28, chicken: 28, sheep: 28, duck: 28, goose: 24, moose: 24 };
 function placeMoreAnimals() {
   const counts = {};
   for (const a of G.animals) counts[a.kind] = (counts[a.kind] || 0) + 1;
@@ -4179,7 +4200,7 @@ function placeMoreAnimals() {
   };
   let idx = G.animals.length;
   for (const kind of ANIMAL_TYPES) {
-    let need = (ANIMAL_TARGETS[kind] || 0) - (counts[kind] || 0);
+    let need = (ANIMAL_TARGETS_160[kind] || 0) - (counts[kind] || 0);
     let guard = 0;
     while (need > 0 && guard++ < 40000) {
       const x = 185 + ((rng() * 520) | 0), y = 155 + ((rng() * 150) | 0);
@@ -4192,6 +4213,71 @@ function placeMoreAnimals() {
       if (ok) for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 3) { ok = false; break; }
       if (!ok) continue;
       G.animals.push(makeAnimal(kind, x, y, idx++));
+      need--;
+    }
+  }
+}
+// D-058: the second placement pass — tops every kind up to
+// ANIMAL_TARGETS (640 in all) with its own seed, so the D-057 pass
+// above (and with it the first 160 ids and spawn tiles) is
+// untouched. Same habitat rules, field-zone exclusion, site spacing
+// and ground rules; what changes as the tries mount is only how
+// hard it looks: the spacing relaxes 4 -> 3 -> 2, the stay-near-a-
+// path rule shrinks and then lifts, and the search band widens
+// twice (the world is 813x467 — the last band still sits well
+// inside it, in plausible farm country). A Set of occupied tiles
+// keeps the spacing test O(1): at 640 animals the roster scan the
+// first pass uses would crawl.
+function placeHerd() {
+  const counts = {};
+  for (const a of G.animals) counts[a.kind] = (counts[a.kind] || 0) + 1;
+  const rng = mulberry32(20261205);
+  const barn = G.barnTile;
+  const inFieldZone = (x, y) => x >= barn.x - 19 && x <= barn.x + 22 && y >= barn.y + 3 && y <= barn.y + 31;
+  const nearChar = (x, y, ch, r) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (tileAt(x + dx, y + dy) === ch) return true;
+    return false;
+  };
+  const nearPath = (x, y, r) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const t = tileAt(x + dx, y + dy); if (t === "-" || t === "=") return true;
+    }
+    return false;
+  };
+  const habitat = (kind, x, y) => {
+    const c = tileAt(x, y);
+    if (kind === "duck" || kind === "goose") return ".MFS".indexOf(c) >= 0 && nearChar(x, y, "~", 2);
+    if (kind === "moose") return ".MS".indexOf(c) >= 0 && (nearChar(x, y, "W", 2) || nearChar(x, y, "O", 2));
+    return ".MF".indexOf(c) >= 0; // cow, sheep, chicken: pasture and farmland
+  };
+  const taken = new Set();
+  for (const a of G.animals) taken.add(a.x + "," + a.y);
+  const clearOfHerd = (x, y, spacing) => {
+    for (let dy = -(spacing - 1); dy <= spacing - 1; dy++)
+      for (let dx = -(spacing - 1); dx <= spacing - 1; dx++)
+        if (Math.abs(dx) + Math.abs(dy) < spacing && taken.has((x + dx) + "," + (y + dy))) return false;
+    return true;
+  };
+  let idx = G.animals.length;
+  for (const kind of ANIMAL_TYPES) {
+    let need = (ANIMAL_TARGETS[kind] || 0) - (counts[kind] || 0);
+    let guard = 0;
+    while (need > 0 && guard++ < 1500000) {
+      // how hard it looks, by tries so far: [spacing, path radius, band]
+      const stage = guard < 15000 ? 0 : guard < 45000 ? 1 : guard < 100000 ? 2 : 3;
+      const spacing = [4, 3, 2, 2][stage];
+      const pathR = [kind === "moose" ? 20 : 14, kind === "moose" ? 14 : 10, 6, 0][stage];
+      const band = [[185, 520, 155, 150], [185, 520, 155, 150], [165, 560, 135, 190], [140, 610, 110, 240]][stage];
+      const x = band[0] + ((rng() * band[1]) | 0), y = band[2] + ((rng() * band[3]) | 0);
+      if (!habitat(kind, x, y)) continue;
+      if (isSolidTile(x, y) || inFieldZone(x, y)) continue;
+      if (pathR > 0 && !nearPath(x, y, pathR)) continue;
+      if (!clearOfHerd(x, y, spacing)) continue;
+      let ok = true;
+      for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 3) { ok = false; break; }
+      if (!ok) continue;
+      G.animals.push(makeAnimal(kind, x, y, idx++));
+      taken.add(x + "," + y);
       need--;
     }
   }
@@ -4296,9 +4382,11 @@ function placeWorld() {
   // stands with its back to the road, grazing (see drawAnimal).
   // D-057: the 40 spots are the core of the roster now — wander
   // state rides on every animal (makeAnimal), and placeMoreAnimals
-  // fills the roster out to 160.
+  // fills the roster out to 160. D-058: placeHerd then tops it up
+  // to 640, leaving the first 160 exactly where they were.
   G.animals = ANIMAL_SPOTS.map((s, i) => makeAnimal(s.kind, s.x, s.y, i));
   placeMoreAnimals();
+  placeHerd();
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
   G.wanderers = keys.map((k, i) => ({
@@ -5666,7 +5754,7 @@ function updatePlay(dt) {
     }
   }
   updateWildlife(dt); // ambient birds flush as you approach; butterflies and fish are pure time
-  updateAnimals(dt); // D-057: the farm herd ambles its home ranges
+  updateAnimals(dt); // D-057: the farm herd ambles its home ranges; D-058: the greeted ones follow
   // random encounters
   if (G.moving && !G.arrived && G.encCooldown <= 0) {
     const terr = tileAt(pt.x, pt.y);
@@ -5900,6 +5988,12 @@ function animalGroundOK(tx, ty) {
 function updateAnimals(dt) {
   const pt = playerTile();
   for (const a of G.animals) {
+    // D-058: a greeted animal in the journey is a follower — it
+    // always updates, however far behind it has fallen (the crowd
+    // must be able to re-form); the 26-tile cull below is only for
+    // the un-greeted herd. In a run there is no following: the
+    // animals wander as they always have.
+    if (!G.run && G.greeted[a.id]) { updateFollower(a, dt); continue; }
     // only animals anywhere near the action amble; the far side of
     // the map holds still (they are ambient, and unsaved)
     if (Math.abs(a.x - pt.x) > 26 || Math.abs(a.y - pt.y) > 26) continue;
@@ -5957,6 +6051,133 @@ function updateAnimal(a, dt) {
   }
   // the greeting reach reads a.x/a.y — keep them on the animal's feet
   a.x = Math.floor(a.px / TILE); a.y = Math.floor((a.py - 1) / TILE);
+}
+// ---------------- the greeted crowd (D-058) ----------------
+// Daniel: "when you greet an animal I want it to slowly follow you
+// so that over time you collect a large awkward crowd of animals
+// that try to crowd you." A greeted animal leaves its home range
+// behind and trails toward its slot (a fixed personal offset around
+// the player, 1.5–3.5 tiles out — see makeAnimal), so the crowd
+// forms a loose blob, not a ring and not a single-file line. It is
+// SLOW on purpose: its kind's amble once it is near the slot, a
+// hurry (140 px/s) in the mid-range, and a real hurry (215 — just
+// over the player's 192) only when it has fallen more than 10 tiles
+// behind, so the crowd can re-form after a fast travel or a load.
+// Movement keeps the wander code's collision discipline exactly:
+// per-axis steps, boxSolid + animalGroundOK feet tile, never the
+// player's tile. The 4-tile watch hold in updateAnimal never
+// applies here — a follower walks right up to its slot. Battles,
+// dialogue and cutscenes never call updateAnimals (it is only
+// reached from the play update), so the crowd simply waits. Two
+// recoveries keep the crowd collectable despite the strict ground
+// rule: past 14 tiles a follower re-seats near the player, and one
+// that has made no progress toward its slot for 3 seconds (the
+// roads enclose grass islands it cannot cross) re-seats the same
+// way — see reseatFollower.
+const FOLLOW_HURRY = 140;       // px/s, mid-range trail speed
+const FOLLOW_CATCHUP = 215;     // px/s, only when >10 tiles behind the player
+const FOLLOW_RESEAT_TILES = 14; // beyond this, quietly re-seat near the player
+function updateFollower(a, dt) {
+  a.moving = false;
+  const pt = playerTile();
+  const stepOK = (sx, sy) => {
+    if (boxSolid(sx, sy)) return false;
+    const ftx = Math.floor(sx / TILE), fty = Math.floor((sy - 1) / TILE);
+    if (!animalGroundOK(ftx, fty)) return false;
+    return !(ftx === pt.x && fty === pt.y);
+  };
+  let pdx = G.px - a.px, pdy = G.py - a.py;
+  // Far/stuck recovery: positions are never saved, so after a
+  // Continue every greeted animal wakes up back home — and a river
+  // can strand one just as completely. Past 14 tiles it quietly
+  // re-seats on open ground near the player and trails in from
+  // there; at that distance the pop is off-screen or at its edge.
+  if (pdx * pdx + pdy * pdy > (FOLLOW_RESEAT_TILES * TILE) * (FOLLOW_RESEAT_TILES * TILE)) {
+    reseatFollower(a);
+    pdx = G.px - a.px; pdy = G.py - a.py;
+  }
+  let distP = Math.hypot(pdx, pdy);
+  const sx = G.px + Math.cos(a.slotAng) * a.slotRad, sy = G.py + Math.sin(a.slotAng) * a.slotRad;
+  let dx = sx - a.px, dy = sy - a.py;
+  let d = Math.hypot(dx, dy);
+  // Stuck recovery: the ground rule is strict (never a road, path
+  // or water tile), so a follower can strand on a grass island the
+  // roads enclose, pressing at the verge forever while its slot
+  // sits across the way. If its distance to the slot has not
+  // improved by so much as 6px in 3 seconds of trying — and it is
+  // neither nearly home nor right beside you — it gets the same
+  // quiet re-seat as the far case. The clock runs on dt, so a
+  // battle or dialogue (which never call this) cannot trip it.
+  if (a.followBest == null || d < a.followBest - 6) { a.followBest = d; a.followStuck = 0; }
+  else a.followStuck = (a.followStuck || 0) + dt;
+  if (a.followStuck > 3 && d > TILE * 1.5 && distP > 4 * TILE) {
+    reseatFollower(a);
+    a.followBest = null; a.followStuck = 0;
+    pdx = G.px - a.px; pdy = G.py - a.py;
+    distP = Math.hypot(pdx, pdy);
+    dx = sx - a.px; dy = sy - a.py; d = Math.hypot(dx, dy);
+  }
+  if (d > 4) {
+    const speed = distP > 10 * TILE ? FOLLOW_CATCHUP : d > TILE ? FOLLOW_HURRY : ANIMAL_SPEED[a.kind];
+    const step = Math.min(speed * dt, d);
+    const ox = a.px, oy = a.py;
+    const nx = a.px + dx / d * step, ny = a.py + dy / d * step;
+    let moved = false;
+    if (Math.abs(nx - a.px) > 0.001 && stepOK(nx, a.py)) { a.px = nx; moved = true; }
+    if (Math.abs(ny - a.py) > 0.001 && stepOK(a.px, ny)) { a.py = ny; moved = true; }
+    if (moved) {
+      a.faceDir = thiefFaceFor(dx, dy);
+      a.distPx += Math.hypot(a.px - ox, a.py - oy);
+      a.moving = true;
+    }
+  }
+  // Light separation: a follower standing (nearly) on top of
+  // another gets a small push away from it, so the crowd packs
+  // AROUND the player instead of stacking into a single sprite.
+  // Same collision checks; a blocked push is simply skipped.
+  for (const b of G.animals) {
+    if (b === a || !G.greeted[b.id]) continue;
+    if (Math.abs(b.x - a.x) > 1 || Math.abs(b.y - a.y) > 1) continue;
+    const bx = a.px - b.px, by = a.py - b.py;
+    const bd = Math.hypot(bx, by), min = 0.6 * TILE;
+    if (bd >= min) continue;
+    let ux, uy;
+    if (bd > 0.01) { ux = bx / bd; uy = by / bd; }
+    else { ux = Math.cos(a.slotAng); uy = Math.sin(a.slotAng); } // exactly stacked: push along its own slot line
+    const push = Math.min((min - bd) * 0.5, 90 * dt + 1);
+    const ox = a.px, oy = a.py;
+    if (stepOK(a.px + ux * push, a.py)) a.px += ux * push;
+    if (stepOK(a.px, a.py + uy * push)) a.py += uy * push;
+    if (a.px !== ox || a.py !== oy) { a.moving = true; a.distPx += Math.hypot(a.px - ox, a.py - oy); }
+  }
+  // the greeting reach reads a.x/a.y — keep them on the animal's feet
+  a.x = Math.floor(a.px / TILE); a.y = Math.floor((a.py - 1) / TILE);
+}
+// Re-seat a far-behind follower on valid animal ground 3–5 tiles
+// from the player: Chebyshev rings, searched in an order rotated by
+// the animal's own slot angle, so a whole crowd re-forming at once
+// does not all land on the same first tile. If no ring tile is
+// usable (the player is standing on a bridge, say) the animal is
+// left where it is and simply keeps walking.
+function reseatFollower(a) {
+  const pt = playerTile();
+  for (let r = 3; r <= 5; r++) {
+    const ring = [];
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === r) ring.push([dx, dy]);
+    const start = ((a.slotAng * 977) | 0) % ring.length;
+    for (let k = 0; k < ring.length; k++) {
+      const t = ring[(start + k) % ring.length];
+      const tx = pt.x + t[0], ty = pt.y + t[1];
+      if (tx === pt.x && ty === pt.y) continue;
+      if (!animalGroundOK(tx, ty)) continue;
+      const px = tx * TILE + TILE / 2, py = (ty + 1) * TILE;
+      if (boxSolid(px, py)) continue;
+      a.px = px; a.py = py; a.x = tx; a.y = ty;
+      a.state = "idle"; a.tx = null;
+      return;
+    }
+  }
 }
 // Proper scale (D-057): one drawn HEIGHT per kind, in world px,
 // against Frank's on-screen height of ~54.3 (widthPx 45 × his
