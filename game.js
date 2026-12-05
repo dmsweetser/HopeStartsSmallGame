@@ -1536,11 +1536,13 @@ function tileCanvas(ch, x, y, wframe) {
 }
 
 // ---------------- detailed overworld tile atlas ----------------
-// The overworld renders from this atlas: tiles are authored at 96px
-// (144 for the tree tiles) and drawn into 48-unit destinations —
-// 48x72 for the tree tiles — a 2x supersample in the spirit of
-// assets/tileset.png. The 16px tiles above remain in use for the
-// title and select backdrops only.
+// The overworld renders from this atlas: tiles are authored in a
+// 96-unit space (144 for the tree tiles), baked at 192 device px
+// (288 for the tree tiles) since the Dec 4, 2026 terrain resolution
+// upgrade, and drawn into 48-unit destinations — 48x72 for the tree
+// tiles — a 4x supersample in the spirit of assets/tileset.png. The
+// 16px tiles above remain in use for the title and select backdrops
+// only.
 // mask bits: 1=N, 2=E, 4=S, 8=W. For water it marks land neighbours
 // (shorelines); for residential it marks road neighbours (driveways).
 // feat: deterministic per-tile feature (scatter prop / house / block).
@@ -1553,12 +1555,26 @@ function neighborMask(x, y, pred) {
   return m;
 }
 const TILE32_CACHE = {};
+// Terrain resolution upgrade (Dec 4, 2026): a 192px bake costs 4x
+// the canvas memory of the old 96px one (~147KB per ground tile,
+// ~221KB per tree tile), and the key space is huge — a hypothetical
+// whole-world bake measures ~73k distinct entries in the first 420
+// of 467 rows (~2.6GB at the old 96px, ~10GB at 192px). Real play
+// only bakes visited screens, but the cache is now hard-bounded:
+// past the cap the least-recently-used entries are evicted, and
+// since baking is deterministic an evicted tile simply re-bakes on
+// revisit. Worst case ≈ 1200 x ~160KB ≈ 190MB; a normal screen's
+// working set is a few hundred entries.
+const TILE32_CACHE_CAP = 1200;
 // Map cleanup: composite an isolated single tile — the surrounding
 // terrain underneath, the tile's own art in a soft centre blob, so a
 // lone pond / lawn / slab reads as a feature in the field instead of
 // a hard square. The blob edge is a radial fade, not a hard circle.
 function isoTile(baseImg, motifImg, variant) {
-  const TS = 96;
+  // Resolution follows the source tiles (192 device px since the
+  // Dec 4, 2026 terrain upgrade); the blob radii scale with it.
+  const TS = baseImg.width;
+  const K = TS / 96;
   const c = document.createElement("canvas"); c.width = TS; c.height = TS;
   const g = c.getContext("2d");
   g.drawImage(baseImg, 0, 0);
@@ -1567,8 +1583,8 @@ function isoTile(baseImg, motifImg, variant) {
   bg.drawImage(motifImg, 0, 0);
   const mg = document.createElement("canvas"); mg.width = TS; mg.height = TS;
   const mctx = mg.getContext("2d");
-  const rOut = 30 + (variant % 2) * 5;
-  const grad = mctx.createRadialGradient(TS / 2, TS / 2, 8, TS / 2, TS / 2, rOut);
+  const rOut = (30 + (variant % 2) * 5) * K;
+  const grad = mctx.createRadialGradient(TS / 2, TS / 2, 8 * K, TS / 2, TS / 2, rOut);
   grad.addColorStop(0, "rgba(255,255,255,1)");
   grad.addColorStop(0.62, "rgba(255,255,255,1)");
   grad.addColorStop(1, "rgba(255,255,255,0)");
@@ -1687,18 +1703,39 @@ function tileCanvas32(ch, x, y, wframe) {
     } else {
       TILE32_CACHE[key] = makeTile32(ch, variant, aframe, mask, feat, cleared, nb, skey, bridge, bend, gkind, wkind, wflow);
     }
+    // Bound the atlas: evict least-recently-used entries past the
+    // cap (object key order is insertion order; hits re-insert
+    // below, so the front of the key list is always the coldest).
+    const tkeys = Object.keys(TILE32_CACHE);
+    for (let i = 0, n = tkeys.length - TILE32_CACHE_CAP; i < n; i++) delete TILE32_CACHE[tkeys[i]];
+  } else {
+    // Cache hit: re-insert to move the key to the newest end.
+    const hitImg = TILE32_CACHE[key];
+    delete TILE32_CACHE[key];
+    TILE32_CACHE[key] = hitImg;
   }
   return TILE32_CACHE[key];
 }
 function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge, bend, gkind, wkind, wflow) {
-  // Authored at 96px per tile (144 for the tree tiles) and drawn into
-  // 48-unit destinations — a 2x supersample. Pass 7: painted in bold
-  // shapes (soft patches, tuft clusters, canopy masses) with a lush,
-  // saturated palette — no per-pixel speckle.
+  // Authored in a 96-unit space (144 for the tree tiles) and drawn
+  // into 48-unit destinations. Pass 7: painted in bold shapes (soft
+  // patches, tuft clusters, canopy masses) with a lush, saturated
+  // palette — no per-pixel speckle.
+  // Terrain resolution upgrade (Dec 4, 2026): the bake rasterises at
+  // RESK x the authored space — 192 device px per tile, 4x the 48px
+  // display size and exactly the largest backing-store size a tile
+  // can reach on screen (96 CSS px x RES 2), so terrain is never
+  // upscaled. A context scale keeps every authored coordinate
+  // unchanged while shapes, gradients and strokes land finer; the
+  // fine-detail layer just before the edge bands spends the extra
+  // pixels on sub-unit detail. Palettes and layout are untouched —
+  // this is resolution, not a restyle.
   const TS = 96;
-  const c = document.createElement("canvas"); c.width = TS;
-  c.height = ((ch === "W" || ch === "O") && !cleared) ? TS * 1.5 : TS; // tree canopy overhangs the tile above; clearings are flat floor
+  const RESK = 2; // authored units -> device px (96 -> 192)
+  const c = document.createElement("canvas"); c.width = TS * RESK;
+  c.height = ((ch === "W" || ch === "O") && !cleared) ? TS * 1.5 * RESK : TS * RESK; // tree canopy overhangs the tile above; clearings are flat floor
   const g = c.getContext("2d");
+  g.scale(RESK, RESK);
   const P = TILE_COLORS[ch] || TILE_COLORS["."];
   // Seasonal grass/meadow (Pass 1): summer keeps the TILE_COLORS
   // palette exactly; the other seasons swap in their own triad.
@@ -2711,6 +2748,107 @@ function makeTile32(ch, variant, wframe, mask, feat, cleared, nb, season, bridge
     g.strokeStyle = SC.rut; g.globalAlpha = 0.35; g.lineWidth = 5; g.lineCap = "round";
     g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(cx, cy, x2, y2); g.stroke();
     g.globalAlpha = 1;
+  }
+  // ---- Terrain resolution: fine detail layer (Dec 4, 2026) ----
+  // The 192px bake quadruples the pixels under the same authored
+  // art; this layer spends them on sub-unit detail (0.5–1.5 authored
+  // units = 1–3 device px): hairline grass blades, fine tonal grain,
+  // thin wave strokes, pebble and soil grain, leaf litter, canopy
+  // texture. It runs on its own rng stream (frng) after the main art
+  // and under the soft edge bands, so every seeded shape above keeps
+  // its exact layout and only gains detail. For grass/meadow the
+  // seed ignores wframe (frame-stable, like their base art — only
+  // the sway layer moves); for water it follows wframe, like the
+  // shimmer. Alphas stay low: texture, not noise — the bold Pass 7
+  // shapes still carry the look, and every colour comes from the
+  // tile's own seasonal palette family.
+  const frng = mulberry32((variant * 104729 + ch.charCodeAt(0) * 1299709 + ((ch === "." || ch === "M") ? 0 : (wframe || 0)) * 31 + mask * 7 + feat * 13 + nbHash + 424243) >>> 0);
+  const fleck = (x, y, w, h, col, a) => { g.fillStyle = col; g.globalAlpha = a; g.fillRect(x, y, w, h); g.globalAlpha = 1; };
+  const gTop = treeTile ? y0 : 0, gBot = treeTile ? y0 + TS : TS; // this tile's ground band
+  const grain = (n, cols, aMax) => { // fine tonal grain over the ground band
+    for (let i = 0; i < n; i++)
+      fleck(frng() * TS, gTop + frng() * (gBot - gTop), 0.8 + frng() * 1.4, 0.5 + frng() * 0.7, cols[(frng() * cols.length) | 0], 0.08 + frng() * aMax);
+  };
+  const miniBlades = (n, hMax) => { // hairline blades: a dark stem + a light tip
+    for (let i = 0; i < n; i++) {
+      const x = 2 + frng() * (TS - 4), yB = gTop + 5 + frng() * (gBot - gTop - 6), len = 2.2 + frng() * hMax;
+      fleck(x, yB - len, 0.7, len, dark, 0.5);
+      fleck(x, yB - len - 1.1, 0.7, 1.2, light, 0.55);
+    }
+  };
+  if (ch === "." || ch === "M") {
+    miniBlades(ch === "M" ? 30 : 24, ch === "M" ? 3.6 : 2.8);
+    grain(16, [dark, light], 0.10);
+    // two micro soft patches: softer tonal steps between the bold ones
+    g.fillStyle = frng() < 0.5 ? dark : light; g.globalAlpha = 0.05;
+    for (let i = 0; i < 2; i++) { const cx = frng() * TS, cy = frng() * TS, r = 7 + frng() * 8; g.beginPath(); g.ellipse(cx, cy, r, r * 0.6, 0, 0, 7); g.fill(); }
+    g.globalAlpha = 1;
+  } else if (ch === "~") {
+    // thin wave strokes + hairline sparkles over the bold wave art;
+    // rivers get more, aligned to their flow axis; ponds stay calm
+    const wv = SW || { wave: P[2], mid: P[1], deep: P[1] };
+    const nStrokes = wkind === 3 ? 9 : (wkind === 2 ? 4 : 6);
+    g.strokeStyle = wv.wave; g.lineCap = "round";
+    for (let i = 0; i < nStrokes; i++) {
+      g.globalAlpha = 0.28 + frng() * 0.25; g.lineWidth = 0.6;
+      const a = 4 + frng() * (TS - 8), b = 6 + frng() * (TS - 12), len = 7 + frng() * 11;
+      g.beginPath();
+      if (wflow === 1) { g.moveTo(b, a); g.lineTo(b, a + len); } else { g.moveTo(a, b); g.lineTo(a + len, b); }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 6; i++) fleck(frng() * TS, frng() * TS, 1, 0.8, "#ffffff", 0.35 + frng() * 0.3);
+    grain(8, [wv.deep], 0.10); // deep-water tonal drift
+  } else if (ch === "=" || ch === "-") {
+    // pebble grain + hairline cracks over the packed dirt
+    for (let i = 0; i < 16; i++) {
+      g.fillStyle = frng() < 0.6 ? S5.stone : dark; g.globalAlpha = 0.3 + frng() * 0.25;
+      g.beginPath(); g.ellipse(frng() * TS, frng() * TS, 0.8 + frng() * 1.1, 0.6 + frng() * 0.8, 0, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+    g.strokeStyle = dark; g.lineWidth = 0.5; g.lineCap = "round";
+    for (let i = 0; i < 2; i++) {
+      g.globalAlpha = 0.3;
+      let x = 10 + frng() * (TS - 20), y = 10 + frng() * (TS - 20);
+      g.beginPath(); g.moveTo(x, y);
+      for (let s = 0; s < 3; s++) { x += (frng() - 0.5) * 14; y += (frng() - 0.5) * 14; g.lineTo(x, y); }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    grain(10, [light, dark], 0.08);
+  } else if (ch === "F" || ch === "T") {
+    // fine soil clods + grain between the furrows
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = frng() < 0.55 ? dark : light; g.globalAlpha = 0.25 + frng() * 0.25;
+      g.beginPath(); g.ellipse(frng() * TS, frng() * TS, 0.9 + frng() * 1.3, 0.6 + frng() * 0.8, 0, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+    grain(10, [dark, light], 0.08);
+  } else if (ch === "W" || ch === "O") {
+    // leaf litter on the ground band + fine canopy texture
+    for (let i = 0; i < 12; i++)
+      fleck(frng() * TS, gTop + frng() * (gBot - gTop), 1.6 + frng() * 1.6, 0.9 + frng() * 0.8, frng() < 0.5 ? dark : light, 0.16 + frng() * 0.14);
+    if (treeTile && season !== "winter") { // winter trees are bare — no canopy to texture
+      for (let i = 0; i < 26; i++) { // mini leaf blobs: light/shade at half the usual blob scale
+        const x = 4 + frng() * (TS - 8), y = 4 + frng() * (y0 + TS * 0.72), r = 1.2 + frng() * 1.6;
+        g.fillStyle = frng() < 0.5 ? "rgba(0,0,0,0.20)" : "rgba(255,255,255,0.13)";
+        g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      }
+    }
+    if (cleared) miniBlades(10, 2.4);
+  } else if (ch === "R") {
+    miniBlades(14, 2.2);
+    grain(10, [dark, light], 0.08);
+  } else if (ch === "C") {
+    grain(20, [dark, light], 0.10); // pavement grain
+    g.strokeStyle = dark; g.globalAlpha = 0.28; g.lineWidth = 0.5; g.lineCap = "round";
+    let x = 12 + frng() * (TS - 24), y = 12 + frng() * (TS - 24);
+    g.beginPath(); g.moveTo(x, y);
+    for (let s = 0; s < 3; s++) { x += (frng() - 0.5) * 18; y += (frng() - 0.5) * 18; g.lineTo(x, y); }
+    g.stroke(); g.globalAlpha = 1;
+  } else if (ch === "S") {
+    miniBlades(10, 2.0);
+    grain(12, [dark, light], 0.10);
   }
   // ---- soft terrain edges (tile blending) ----
   // Where a neighbour's terrain differs, paint a wavy band of that
