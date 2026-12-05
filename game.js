@@ -365,12 +365,19 @@ const Input = {
 // a warm square lead (lowpass-softened, vibrato on long notes),
 // soft triangle chord pads, a triangle bass, and a quiet
 // eighth-note arpeggio that rests during the final phrase.
-// Key of Eb major, 4/4, quarter = 96. The melody follows the
-// standard hymn tune, checked against the Hymnary incipit for
-// terra_beata_sheppard (scale degrees 12353 21234 65326) and the
-// 1919 printing: a two-eighth pickup, range Bb3–Eb5, the second
-// half opening a fifth higher on Bb4, phrases 7–8 repeating
-// phrases 3–4, and both halves closing on the tonic.
+// Key of Eb major, 4/4, quarter = 96. The melody is the hymn
+// tune note for note, transcribed from two independent full
+// transcriptions that agree exactly (a harmonica-songbook tab
+// of the tune and the benchoom.com engraving) and cross-checked
+// against the Hymnary incipit for terra_beata_sheppard (scale
+// degrees 12353 21234 65326) and the piano.org engraving of the
+// 1919 printing: a two-eighth pickup, range Bb3–Eb5, every
+// line's last word falling by step into a held note, the second
+// half opening a fifth higher on Bb4 and reaching Eb5, a
+// D-natural leading tone in phrases 5–6, the low Bb3 dipping
+// on "The"/"His", and both halves closing on the tonic. (The
+// earlier version of this theme followed the incipit only and
+// improvised the rest of the tune; that is what sounded wrong.)
 // A MIGHTY FORTRESS IS OUR GOD (Martin Luther, 1527–29; public
 // domain) — "Ein feste Burg", key of C major, 4/4, quarter = 112
 // (the Mutopia MIDI tempo). The melody is the Mutopia LilyPond
@@ -399,69 +406,79 @@ const Music = {
     Fm: { pad: ["F3", "Ab3", "C4"], arp: ["F4", "Ab4", "C5", "Ab4"] },
   },
   // The verse as [chord, length in eighth notes] segments: the
-  // pickup, fifteen bars, then a two-bar turnaround (bars 16–17).
-  // A third element of 0 rests the arpeggio (the final phrase).
+  // pickup, sixteen bars (two halves of eight), then a two-bar
+  // turnaround (bars 17–18). A third element of 0 rests the
+  // arpeggio (the final phrase).
   segments: [
     ["Eb", 2],                                  // pickup: "This is..."
     ["Eb", 8],                                  // 1  my Father's world
-    ["Eb", 6], ["Ab", 2],                       // 2  And to my listening...
-    ["Ab", 4], ["Bb", 4],                       // 3  ...ears (half cadence)
-    ["Cm", 8],                                  // 4  All nature sings
-    ["Fm", 4], ["Bb", 4],                       // 5  and round me rings
-    ["Bb", 2], ["Eb", 6],                       // 6  The music of...
-    ["Bb", 2], ["Eb", 6],                       // 7  ...the spheres (close)
-    ["Eb", 8],                                  // 8  This is my Father's world
-    ["Ab", 2], ["Bb", 6],                       // 9  ...held on the dominant
-    ["Eb", 2], ["Ab", 6],                       // 10 I rest me in...
-    ["Eb", 8],                                  // 11 ...the thought (climax)
-    ["Cm", 8],                                  // 12 Of rocks and trees
-    ["Fm", 4], ["Bb", 4],                       // 13 of skies and seas
-    ["Bb", 2, 0], ["Eb", 6, 0],                 // 14 His hand the wonders...
-    ["Bb", 2, 0], ["Eb", 6, 0],                 // 15 ...wrought (final close)
-    ["Eb", 4], ["Cm", 4],                       // 16 interlude
-    ["Fm", 4], ["Bb", 4],                       // 17 turnaround to the top
+    ["Eb", 8],                                  // 2  ...world (held tonic)
+    ["Ab", 4], ["Bb", 4],                       // 3  And to my listening...
+    ["Bb", 6], ["Eb", 2],                       // 4  ...ears (held dominant)
+    ["Cm", 8],                                  // 5  All nature sings
+    ["Cm", 4], ["Eb", 4],                       // 6  and round me rings
+    ["Bb", 2], ["Eb", 6],                       // 7  The music of...
+    ["Bb", 2], ["Eb", 6],                       // 8  ...the spheres (close)
+    ["Bb", 2],                                  // pickup 2 (a fifth higher)
+    ["Eb", 6], ["Bb", 2],                       // 9  my Father's world (high)
+    ["Eb", 8],                                  // 10 ...world (held tonic)
+    ["Cm", 8],                                  // 11 I rest me in the thought
+    ["Bb", 6], ["Eb", 2],                       // 12 ...thought (half cadence)
+    ["Cm", 8],                                  // 13 Of rocks and trees
+    ["Cm", 4], ["Eb", 4],                       // 14 of skies and seas
+    ["Bb", 2, 0], ["Eb", 6, 0],                 // 15 His hand the wonders...
+    ["Bb", 2, 0], ["Eb", 6, 0],                 // 16 ...wrought (final close)
+    ["Eb", 4], ["Cm", 4],                       // 17 interlude
+    ["Fm", 4], ["Bb", 4],                       // 18 turnaround to the top
   ],
-  // Lead melody as [note, length in eighth notes]. Rests during
-  // the two interlude bars, then the pickup comes round again.
+  // Lead melody as [note, length in eighth notes] — the hymn
+  // tune note for note (see the header comment). Most lines
+  // open with a paired-eighth pickup landing in the previous
+  // bar's last beat, and each line's last word falls by step
+  // into a held note. Rests during the two interlude bars,
+  // then the pickup comes round again.
   melody: [
     ["Eb4",1],["F4",1],                                       // pickup
-    ["G4",2],["Bb4",2],["G4",2],["F4",2],                     // 1
-    ["Eb4",2],["F4",2],["G4",2],["Ab4",2],                    // 2
-    ["C5",4],["Bb4",4],                                       // 3
-    ["G4",2],["F4",2],["C4",2],["Eb4",2],                     // 4
-    ["F4",2],["G4",2],["Ab4",2],["Bb4",2],                    // 5
-    ["Bb3",2],["Eb4",2],["F4",2],["G4",2],                    // 6
-    ["F4",2],["Eb4",6],                                       // 7
-    ["Bb4",2],["C5",2],["Eb5",2],["C5",2],                    // 8
-    ["Ab4",2],["Bb4",6],                                      // 9
-    ["G4",2],["Ab4",2],["Bb4",2],["C5",2],                    // 10
-    ["C5",2],["Eb5",6],                                       // 11
-    ["G4",2],["F4",2],["C4",2],["Eb4",2],                     // 12 = 4
-    ["F4",2],["G4",2],["Ab4",2],["Bb4",2],                    // 13 = 5
-    ["Bb3",2],["Eb4",2],["F4",2],["G4",2],                    // 14 = 6
-    ["F4",2],["Eb4",6],                                       // 15 = 7
+    ["G4",2],["Bb4",2],["G4",2],["F4",2],                     // 1 This is my Father's...
+    ["Eb4",6],["F4",1],["G4",1],                              // 2 ...world (held)
+    ["Ab4",2],["C5",2],["Bb4",2],["G4",2],                    // 3 And to my listening...
+    ["F4",6],["C5",1],["Bb4",1],                              // 4 ...ears (held)
+    ["G4",2],["G4",2],["F4",2],["Eb4",2],                     // 5 All nature sings
+    ["G4",2],["F4",2],["Eb4",4],                              // 6 and round me rings
+    ["Bb3",2],["Eb4",2],["F4",2],["G4",2],                    // 7 The music of the...
+    ["Bb4",2],["F4",1],["G4",1],["Eb4",4],                    // 8 ...spheres (close)
+    ["Bb4",2],                                                // pickup 2 (a fifth higher)
+    ["Eb5",2],["Bb4",2],["C5",2],["D5",2],                    // 9 This is my Father's...
+    ["Eb5",6],["Eb5",1],["D5",1],                             // 10 ...world (held)
+    ["C5",2],["Eb5",2],["D5",2],["C5",2],                     // 11 I rest me in...
+    ["Bb4",6],["C5",1],["Bb4",1],                             // 12 ...the thought (held)
+    ["G4",2],["G4",2],["G4",2],["F4",2],                      // 13 Of rocks and trees
+    ["Eb4",2],["G4",2],["F4",2],["Eb4",2],                    // 14 of skies and seas
+    ["Bb3",2],["Eb4",2],["F4",2],["G4",2],                    // 15 His hand the wonders...
+    ["Bb4",2],["F4",1],["G4",1],["Eb4",4],                    // 16 ...wrought (final close)
   ],
   // Bass line as [note, length in eighth notes]: chord roots in
   // half notes, with passing tones walking into the cadences.
   // Enters with bar 1 and plays through the interlude.
   bassLine: [
     ["Eb2",4],["Bb2",4],                                      // 1
-    ["Eb2",4],["Eb2",2],["Ab2",2],                            // 2
+    ["Eb2",8],                                                // 2 (held tonic)
     ["Ab2",4],["Bb2",4],                                      // 3
-    ["C3",4],["G2",4],                                        // 4
-    ["F2",4],["Bb2",4],                                       // 5
-    ["Bb2",2],["Eb2",6],                                      // 6
+    ["Bb2",6],["Eb2",2],                                      // 4
+    ["C3",4],["G2",4],                                        // 5
+    ["C3",4],["Eb2",4],                                       // 6
     ["Bb2",2],["Eb2",6],                                      // 7
-    ["Eb2",4],["Bb2",4],                                      // 8
-    ["Ab2",2],["Bb2",6],                                      // 9
-    ["Eb2",2],["Ab2",6],                                      // 10
-    ["Eb2",8],                                                // 11
-    ["C3",4],["G2",4],                                        // 12
-    ["F2",4],["Bb2",4],                                       // 13
-    ["Bb2",2],["Eb2",6],                                      // 14
+    ["Bb2",2],["Eb2",6],                                      // 8
+    ["Bb2",2],["Eb2",6],["Bb2",2],                            // pickup 2 + 9
+    ["Eb2",4],["Bb2",4],                                      // 10
+    ["C3",4],["G2",4],                                        // 11
+    ["Bb2",6],["Eb2",2],                                      // 12
+    ["C3",4],["G2",4],                                        // 13
+    ["C3",4],["Eb2",4],                                       // 14
     ["Bb2",2],["Eb2",6],                                      // 15
-    ["Eb2",4],["C3",4],                                       // 16
-    ["F2",4],["Bb2",4],                                       // 17
+    ["Bb2",2],["Eb2",6],                                      // 16
+    ["Eb2",4],["C3",4],                                       // 17 interlude
+    ["F2",4],["Bb2",4],                                       // 18 turnaround
   ],
   },
   fortress: {
