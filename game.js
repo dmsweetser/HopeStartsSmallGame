@@ -7467,6 +7467,31 @@ const FOE_STATS = {
   thief: { hp: 18, atk: 5, xp: 14 }, // D-038: mid-route foe, same band as deer/goose
   stag: { hp: 48, atk: 8, xp: 30 }, barber: { hp: 42, atk: 7, xp: 28 },
 };
+// ---------------- foe distance scaling (Daniel, Dec 4, 2026) ------
+// A foe's strength scales with the STRAIGHT-LINE distance (in tiles)
+// between the encounter and the starting house (G.startTile), instead
+// of the old westward-x "progress" plus a per-rescue HP bonus (the
+// rescue term double-counted journey progress — distance carries it
+// now, and north/south distance counts too). Within the grace radius
+// foes are at their unscaled FOE_STATS baseline, so the opening
+// stretch is never harder than the old baseline; the factor then
+// grows linearly to its caps at DIST_SCALE_FULL_TILES (the house ->
+// barn distance is ~501 tiles, so the caps land at the barn end).
+// One factor drives every battle foe — bosses included: there is no
+// second boss multiplier to stack on top, so at their crossings the
+// Stag/Barber land within a point or two of their old effective
+// stats. XP scales with the HP multiplier, so distant fights pay
+// proportionally more. In a survival run the D-043 0.65 factor still
+// applies AFTER this one (see startBattle).
+const DIST_SCALE_GRACE_TILES = 30; // no scaling within this radius of the house
+const DIST_SCALE_FULL_TILES = 500; // full strength at this distance from the house
+const DIST_SCALE_HP_MAX = 1.8;     // HP (and XP) multiplier cap at full distance
+const DIST_SCALE_ATK_MAX = 1.5;    // ATK multiplier cap at full distance
+function foeDistScale(pt) {
+  const d = Math.hypot(pt.x - G.startTile.x, pt.y - G.startTile.y);
+  const t = clamp((d - DIST_SCALE_GRACE_TILES) / (DIST_SCALE_FULL_TILES - DIST_SCALE_GRACE_TILES), 0, 1);
+  return { t: t, hp: 1 + t * (DIST_SCALE_HP_MAX - 1), atk: 1 + t * (DIST_SCALE_ATK_MAX - 1) };
+}
 const MOVE_DEFS = [
   { id: "bark", lv: 1 }, { id: "nudge", lv: 1 }, { id: "bound", lv: 5 },
   { id: "guard", lv: 8 }, { id: "dig", lv: 11 },
@@ -7558,9 +7583,8 @@ function moveName(id) {
 function startBattle(foeKey, opts) {
   opts = opts || {};
   const pt = playerTile();
-  const progress = clamp((700 - pt.x) / 500, 0, 1);
+  const dist = foeDistScale(pt); // distance-from-house scaling (see FOE_STATS)
   const base = FOE_STATS[foeKey];
-  const mult = 1 + progress * 0.8 + rescuedCount() * 0.03;
   // D-043: a run animal fights alone — no family LEAD moves, no bag,
   // no Frank heal — against foes scaled for a journey Alvin WITH
   // all of that. At 1.0 the Stag (83 HP, ~12 atk at the crossing)
@@ -7572,10 +7596,10 @@ function startBattle(foeKey, opts) {
   const runScale = G.run ? 0.65 : 1;
   G.battle = {
     foe: foeKey, def: TEXT.foes[foeKey], boss: !!opts.boss,
-    foeLv: Math.max(2, Math.round(3 + progress * 7 + (opts.boss ? 4 : 0))), // plate display only
-    foeHp: Math.round(base.hp * mult * runScale), foeMax: Math.round(base.hp * mult * runScale),
-    foeAtk: Math.round(base.atk * (1 + progress * 0.5) * runScale),
-    xpVal: base.xp + Math.round(progress * 8),
+    foeLv: Math.max(2, Math.round(3 + dist.t * 7 + (opts.boss ? 4 : 0))), // plate display only
+    foeHp: Math.round(base.hp * dist.hp * runScale), foeMax: Math.round(base.hp * dist.hp * runScale),
+    foeAtk: Math.round(base.atk * dist.atk * runScale),
+    xpVal: Math.round(base.xp * dist.hp),
     phase: "msg", msgQueue: [], afterMsgs: null, sel: 0,
     guardTurns: 0, pieUsed: false, entangled: false, entangleSpent: false, foeSkip: false,
     onWin: opts.onWin || null, shake: 0,
