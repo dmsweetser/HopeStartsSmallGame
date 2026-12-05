@@ -4266,6 +4266,12 @@ const THIEF_POSTS = [
 // Nov 30) — 4 of 7, 4 of 6 — so the unlock is a hunt, not a sweep.
 // D-044 doubled the D-042 twenty (same kinds, same rules, same
 // sheets); the new spots came from pick_spots_d044.py.
+// D-057 (Daniel, Dec 4): quadrupled again to 160 (28/28/28/28/24/24)
+// — the 40 hand-picked spots below stay; the other 120 are placed
+// deterministically at load (placeMoreAnimals). The animals are
+// drawn at proper scale per kind (ANIMAL_DRAW_H in drawAnimal) and
+// they wander a home range around their spawn (updateAnimals).
+// Majority thresholds follow the live counts: 15 of 28, 13 of 24.
 // ---------- novel plants (D-046) ----------
 // Twelve more findable plants, every one named in the novel itself:
 // raspberry / blackberry / strawberry / grapevine from Frank's small
@@ -4334,6 +4340,89 @@ const ANIMAL_SPOTS = [
   { kind: "sheep", x: 227, y: 232 },
   { kind: "chicken", x: 225, y: 255 },
 ];
+// One animal at tile (x, y); i is its roster index and feeds both
+// its id (greeted state keys on it, so the hand-picked 40 keep the
+// ids they have always had) and its deterministic wander timing.
+// grazeDir faces AWAY from the nearest path tile and homeDir toward
+// it — the tell for an un-greeted animal is that it stands with its
+// back to the road, grazing (see drawAnimal).
+function makeAnimal(kind, x, y, i) {
+  const a = {
+    id: kind + i, kind: kind, x: x, y: y,
+    px: x * TILE + TILE / 2, py: (y + 1) * TILE,
+    grazeDir: "up", homeDir: "down", phase: (i * 0.7) % 4,
+    // D-057 wander state: home is the spawn tile; the animal ambles
+    // inside ANIMAL_HOME_R of it. Ambient only — never saved.
+    homeX: x, homeY: y, state: "idle", timer: 0, tx: null, ty: null,
+    faceDir: "down", moving: false, distPx: 0,
+    seed: (Math.imul(i + 1, 2654435761) >>> 0),
+  };
+  let best = null, bd = 1e9;
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    const t = tileAt(x + dx, y + dy);
+    if (t === "-" || t === "=") {
+      const d = Math.abs(dx) + Math.abs(dy);
+      if (d < bd) { bd = d; best = [dx, dy]; }
+    }
+  }
+  if (best) {
+    const [dx, dy] = best;
+    a.grazeDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "left" : "right") : (dy > 0 ? "up" : "down");
+    a.homeDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+  }
+  a.faceDir = a.grazeDir;
+  a.timer = 1 + animalRand(a) * 6 + (i % 5); // staggered first stroll
+  return a;
+}
+// D-057: the full roster. The hand-picked ANIMAL_SPOTS are the first
+// 40; the rest are placed at load, deterministically (seeded rng —
+// the same world every visit), each kind on its own ground: pasture
+// and farmland for cows, sheep and chickens; the water's edge for
+// ducks and geese; the woods' edge for moose. Spread through the
+// route's farm country, spaced off one another and clear of sites,
+// stands, buildings, the barn field, water, roads and paths.
+const ANIMAL_TARGETS = { cow: 28, chicken: 28, sheep: 28, duck: 28, goose: 24, moose: 24 };
+function placeMoreAnimals() {
+  const counts = {};
+  for (const a of G.animals) counts[a.kind] = (counts[a.kind] || 0) + 1;
+  const rng = mulberry32(20261204);
+  const barn = G.barnTile;
+  const inFieldZone = (x, y) => x >= barn.x - 19 && x <= barn.x + 22 && y >= barn.y + 3 && y <= barn.y + 31;
+  const nearChar = (x, y, ch, r) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (tileAt(x + dx, y + dy) === ch) return true;
+    return false;
+  };
+  const nearPath = (x, y, r) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const t = tileAt(x + dx, y + dy); if (t === "-" || t === "=") return true;
+    }
+    return false;
+  };
+  const habitat = (kind, x, y) => {
+    const c = tileAt(x, y);
+    if (kind === "duck" || kind === "goose") return ".MFS".indexOf(c) >= 0 && nearChar(x, y, "~", 2);
+    if (kind === "moose") return ".MS".indexOf(c) >= 0 && (nearChar(x, y, "W", 2) || nearChar(x, y, "O", 2));
+    return ".MF".indexOf(c) >= 0; // cow, sheep, chicken: pasture and farmland
+  };
+  let idx = G.animals.length;
+  for (const kind of ANIMAL_TYPES) {
+    let need = (ANIMAL_TARGETS[kind] || 0) - (counts[kind] || 0);
+    let guard = 0;
+    while (need > 0 && guard++ < 40000) {
+      const x = 185 + ((rng() * 520) | 0), y = 155 + ((rng() * 150) | 0);
+      if (!habitat(kind, x, y)) continue;
+      if (isSolidTile(x, y) || inFieldZone(x, y)) continue;
+      if (guard < 25000 && !nearPath(x, y, kind === "moose" ? 20 : 14)) continue; // stay in the walked farm country
+      const spacing = guard < 20000 ? 4 : 3;
+      let ok = true;
+      for (const a of G.animals) if (Math.abs(a.x - x) + Math.abs(a.y - y) < spacing) { ok = false; break; }
+      if (ok) for (const s of G.sites) if (Math.abs(s.x - x) + Math.abs(s.y - y) < 3) { ok = false; break; }
+      if (!ok) continue;
+      G.animals.push(makeAnimal(kind, x, y, idx++));
+      need--;
+    }
+  }
+}
 function placeWorld() {
   const st = G.startTile, en = G.endTile;
   G.props = [];
@@ -4432,27 +4521,11 @@ function placeWorld() {
   // thieves. grazeDir faces AWAY from the nearest path tile and
   // homeDir toward it — the tell for an un-greeted animal is that it
   // stands with its back to the road, grazing (see drawAnimal).
-  G.animals = ANIMAL_SPOTS.map((s, i) => {
-    const a = {
-      id: s.kind + i, kind: s.kind, x: s.x, y: s.y,
-      px: s.x * TILE + TILE / 2, py: (s.y + 1) * TILE,
-      grazeDir: "up", homeDir: "down", phase: (i * 0.7) % 4,
-    };
-    let best = null, bd = 1e9;
-    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
-      const t = tileAt(s.x + dx, s.y + dy);
-      if (t === "-" || t === "=") {
-        const d = Math.abs(dx) + Math.abs(dy);
-        if (d < bd) { bd = d; best = [dx, dy]; }
-      }
-    }
-    if (best) {
-      const [dx, dy] = best;
-      a.grazeDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "left" : "right") : (dy > 0 ? "up" : "down");
-      a.homeDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
-    }
-    return a;
-  });
+  // D-057: the 40 spots are the core of the roster now — wander
+  // state rides on every animal (makeAnimal), and placeMoreAnimals
+  // fills the roster out to 160.
+  G.animals = ANIMAL_SPOTS.map((s, i) => makeAnimal(s.kind, s.x, s.y, i));
+  placeMoreAnimals();
   // title wanderers
   const keys = LEAD_KEYS.concat(["alvin"]);
   G.wanderers = keys.map((k, i) => ({
@@ -5820,6 +5893,7 @@ function updatePlay(dt) {
     }
   }
   updateWildlife(dt); // ambient birds flush as you approach; butterflies and fish are pure time
+  updateAnimals(dt); // D-057: the farm herd ambles its home ranges
   // random encounters
   if (G.moving && !G.arrived && G.encCooldown <= 0) {
     const terr = tileAt(pt.x, pt.y);
@@ -6031,6 +6105,102 @@ function runWin() {
     G.run = null; G.runWon = false; G.mode = "title";
   });
 }
+// ---------------- animal wandering (D-057) ----------------
+// Deterministic per-animal rng — a small LCG on the animal's own
+// seed, so the herd never moves in sync and never needs
+// Math.random. Ambient timing only; nothing here is saved.
+function animalRand(a) {
+  a.seed = (Math.imul(a.seed, 1664525) + 1013904223) >>> 0;
+  return a.seed / 4294967296;
+}
+const ANIMAL_HOME_R = 8; // tiles — the wander range around the spawn tile
+const ANIMAL_SPEED = { cow: 26, sheep: 28, chicken: 36, duck: 32, goose: 32, moose: 30 }; // px/s, an amble (the player walks 192)
+// Ground an animal may stand on: open country only — never water,
+// roads or paths, pavement or lawns, and never a solid tile
+// (buildings, trees, stands, un-rescued bushes all block, exactly
+// as they block the player).
+function animalGroundOK(tx, ty) {
+  const c = tileAt(tx, ty);
+  if (c === "~" || c === "=" || c === "-" || c === "C" || c === "R") return false;
+  return !isSolidTile(tx, ty);
+}
+function updateAnimals(dt) {
+  const pt = playerTile();
+  for (const a of G.animals) {
+    // only animals anywhere near the action amble; the far side of
+    // the map holds still (they are ambient, and unsaved)
+    if (Math.abs(a.x - pt.x) > 26 || Math.abs(a.y - pt.y) > 26) continue;
+    updateAnimal(a, dt);
+  }
+}
+function updateAnimal(a, dt) {
+  a.moving = false;
+  const pdx = G.px - a.px, pdy = G.py - a.py;
+  // Within the watch radius the animal holds still: a greeted one
+  // turns to watch you (drawAnimal does the facing), an un-greeted
+  // one grazes on — and nobody wanders off mid-greeting. It resumes
+  // its amble once you have walked away.
+  if (pdx * pdx + pdy * pdy < (4 * TILE) * (4 * TILE)) return;
+  if (a.state === "walk" && a.tx != null) {
+    const txp = a.tx * TILE + TILE / 2, typ = (a.ty + 1) * TILE;
+    const dx = txp - a.px, dy = typ - a.py;
+    const d = Math.hypot(dx, dy);
+    if (d < 3) {
+      a.state = "idle"; a.tx = null; a.timer = 2.5 + animalRand(a) * 5; // arrived: graze a while
+    } else {
+      const step = Math.min(ANIMAL_SPEED[a.kind] * dt, d);
+      const ox = a.px, oy = a.py;
+      const nx = a.px + dx / d * step, ny = a.py + dy / d * step;
+      const pt = playerTile();
+      // a step lands only if the collision box is clear, the feet
+      // tile is animal ground, and it is not the player's tile
+      const stepOK = (sx, sy) => {
+        if (boxSolid(sx, sy)) return false;
+        const ftx = Math.floor(sx / TILE), fty = Math.floor((sy - 1) / TILE);
+        if (!animalGroundOK(ftx, fty)) return false;
+        return !(ftx === pt.x && fty === pt.y);
+      };
+      let moved = false;
+      if (Math.abs(nx - a.px) > 0.001 && stepOK(nx, a.py)) { a.px = nx; moved = true; }
+      if (Math.abs(ny - a.py) > 0.001 && stepOK(a.px, ny)) { a.py = ny; moved = true; }
+      if (moved) {
+        a.faceDir = thiefFaceFor(dx, dy);
+        a.distPx += Math.hypot(a.px - ox, a.py - oy);
+        a.moving = true;
+      } else { a.state = "idle"; a.tx = null; a.timer = 1 + animalRand(a) * 2; } // blocked: rest, then try elsewhere
+    }
+  } else {
+    a.timer -= dt;
+    if (a.timer <= 0) {
+      let picked = null;
+      for (let k = 0; k < 8 && !picked; k++) {
+        const ang = animalRand(a) * Math.PI * 2, rad = 2 + animalRand(a) * (ANIMAL_HOME_R - 2);
+        const tx = Math.round(a.homeX + Math.cos(ang) * rad), ty = Math.round(a.homeY + Math.sin(ang) * rad);
+        if (animalGroundOK(tx, ty)) picked = { tx: tx, ty: ty };
+      }
+      if (picked) { a.state = "walk"; a.tx = picked.tx; a.ty = picked.ty; }
+      else a.timer = 1.5 + animalRand(a) * 3;
+    }
+  }
+  // the greeting reach reads a.x/a.y — keep them on the animal's feet
+  a.x = Math.floor(a.px / TILE); a.y = Math.floor((a.py - 1) / TILE);
+}
+// Proper scale (D-057): one drawn HEIGHT per kind, in world px,
+// against Frank's on-screen height of ~54.3 (widthPx 45 × his
+// sheet's union aspect 256/212). Chickens and ducks come up to
+// about your knee, geese and sheep to your hip, a cow stands about
+// as tall as you (and longer than tall in profile), and a moose
+// looks down at you. drawWalkChar derives its draw height from the
+// widthPx argument via the sheet's union trim, so the width that
+// lands a kind on its target height is height × unionW/unionH of
+// its own sheet — computed per draw from the live trim.
+const ANIMAL_DRAW_H = { chicken: 21, duck: 23, goose: 30, sheep: 34, cow: 52, moose: 62 };
+function animalDrawW(kind) {
+  const im = walkImg(kind);
+  if (!im) return 45;
+  const m = walkMeta(kind, im);
+  return ANIMAL_DRAW_H[kind] * (m.r - m.l) / (m.b - m.t);
+}
 // The tell (Daniel, Nov 30): an animal you have NOT greeted grazes
 // — back to the path, head down in a slow nibbling dip (a squash
 // around the feet, down and back up over ~1.6s of every 4s, phase-
@@ -6038,10 +6208,15 @@ function runWin() {
 // it stands alert, facing the road, and turns to watch you when you
 // pass within 4 tiles. No markers, no UI, no map entry — the
 // posture is the whole indicator, visible if you are looking.
+// D-057: a walking animal faces its travel direction and steps
+// through its walk frames instead — the graze and the watch are
+// what it does standing still.
 function drawAnimal(g, a) {
   const greeted = !!G.greeted[a.id];
   let dir = a.homeDir, squash = 1;
-  if (!greeted) {
+  if (a.moving) {
+    dir = a.faceDir;
+  } else if (!greeted) {
     dir = a.grazeDir;
     const u = (G.time / 1000 + a.phase) % 4;
     const dip = u < 1.6 ? Math.sin(Math.PI * u / 1.6) : 0;
@@ -6053,15 +6228,16 @@ function drawAnimal(g, a) {
     }
   }
   if (!walkImg(a.kind)) return; // sheet still loading — the animal pops in with it
+  const w = animalDrawW(a.kind);
   if (squash !== 1) {
     g.save();
     g.translate(a.px, a.py + 3);
     g.scale(1, squash);
     g.translate(-a.px, -(a.py + 3));
-    drawWalkChar(g, a.kind, a.px, a.py + 3, 45, dir, false, 0);
+    drawWalkChar(g, a.kind, a.px, a.py + 3, w, dir, false, 0);
     g.restore();
   } else {
-    drawWalkChar(g, a.kind, a.px, a.py + 3, 45, dir, false, 0);
+    drawWalkChar(g, a.kind, a.px, a.py + 3, w, dir, !!a.moving, a.distPx || 0);
   }
 }
 // One procedural robber, drawn in the caller's units with his feet
