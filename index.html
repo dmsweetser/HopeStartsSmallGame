@@ -2,34 +2,168 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Hope Starts Small</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hope Starts Small — a novel by Daniel Sweetser</title>
+<meta name="description" content="Hope Starts Small is the story of a man named Frank and his family, who moved from their house in town to live in a converted barn so that Frank could plant a field of blueberries. Read the book, listen to the audiobook, or play the game.">
 <link rel="icon" type="image/png" href="assets/sprites/items/blueberries.png">
-<link rel="stylesheet" href="style.css">
+<style>
+  :root {
+    --paper: #faf7ef;
+    --ink: #2c2c2c;
+    --soft: #5c5648;
+    --accent: #3d5a80;
+    --accent-dark: #2e4460;
+    --rule: #ddd5c2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Georgia, "Times New Roman", serif;
+    line-height: 1.65;
+  }
+  main {
+    max-width: 620px;
+    margin: 0 auto;
+    padding: 56px 24px 40px;
+    text-align: center;
+  }
+  img.cover {
+    width: 250px;
+    max-width: 70vw;
+    height: auto;
+    border-radius: 4px;
+    box-shadow: 0 6px 28px rgba(60, 50, 30, 0.22);
+  }
+  h1 {
+    font-size: 2.3rem;
+    font-weight: normal;
+    margin: 30px 0 4px;
+    letter-spacing: 0.01em;
+  }
+  .byline {
+    color: var(--soft);
+    font-style: italic;
+    margin: 0 0 30px;
+  }
+  .blurb {
+    font-size: 1.13rem;
+    margin: 0 auto 34px;
+    max-width: 34em;
+  }
+  blockquote {
+    margin: 0 auto 40px;
+    max-width: 30em;
+    font-size: 1.2rem;
+    font-style: italic;
+    color: var(--accent-dark);
+  }
+  blockquote .from {
+    display: block;
+    margin-top: 8px;
+    font-size: 0.85rem;
+    font-style: normal;
+    color: var(--soft);
+  }
+  section {
+    border-top: 1px solid var(--rule);
+    padding: 28px 0 6px;
+    margin-top: 28px;
+  }
+  section h2 {
+    font-size: 0.95rem;
+    font-weight: normal;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--soft);
+    margin: 0 0 16px;
+  }
+  .links a {
+    display: block;
+    margin: 0 auto 12px;
+    max-width: 340px;
+    padding: 11px 18px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    color: var(--accent-dark);
+    text-decoration: none;
+    font-size: 1.02rem;
+    background: #fffdf8;
+  }
+  .links a:hover { background: var(--accent); color: #fff; }
+  .links .note {
+    display: block;
+    font-size: 0.86rem;
+    color: var(--soft);
+    margin-top: 3px;
+  }
+  .links a:hover .note { color: #dbe4f0; }
+  .about p {
+    text-align: left;
+    max-width: 34em;
+    margin: 0 auto;
+    font-size: 1.0rem;
+  }
+  .game p { max-width: 32em; margin: 0 auto 18px; }
+  .game a.play {
+    display: inline-block;
+    padding: 12px 30px;
+    background: var(--accent);
+    color: #fff;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 1.05rem;
+  }
+  .game a.play:hover { background: var(--accent-dark); }
+  footer {
+    margin-top: 44px;
+    padding-top: 18px;
+    border-top: 1px solid var(--rule);
+    color: var(--soft);
+    font-size: 0.88rem;
+  }
+</style>
 </head>
 <body>
-<div id="unit">
-  <div id="bezel">
-    <div id="screenwrap">
-      <canvas id="game" width="480" height="320"></canvas>
-      <div id="booklinks" class="hidden">
-        <a href="https://www.audible.com/pd/Hope-Starts-Small-Audiobook/B0DZPCHT4M" target="_blank" rel="noopener">Listen to the audiobook</a>
-        <span class="dot">·</span>
-        <a href="https://www.amazon.com/dp/B0DXVKQHZ2" target="_blank" rel="noopener">Read the book</a>
-      </div>
-    </div>
-  </div>
-  <div id="deck">
-    <div id="stick"><div id="knob"></div></div>
-    <button id="menubtn" type="button">MENU</button>
-    <div id="abtns">
-      <button id="btnb" type="button">B</button>
-      <button id="btna" type="button">A</button>
-    </div>
-  </div>
-</div>
-<script src="text.js"></script>
-<script src="game.js"></script>
+<main>
+  <img class="cover" src="assets/cover.jpg" alt="The cover of Hope Starts Small: a small green seedling rising from dark soil">
+  <h1>Hope Starts Small</h1>
+  <p class="byline">a novel by Daniel Sweetser</p>
+
+  <p class="blurb">Hope Starts Small is the story of a man named Frank and his family, who moved from their house in town to live in a converted barn so that Frank could plant a field of blueberries.</p>
+
+  <blockquote>
+    &ldquo;Seeds had become valuable to him, like a promise made and kept.&rdquo;
+    <span class="from">— from the first chapter</span>
+  </blockquote>
+
+  <section class="links">
+    <h2>Listen</h2>
+    <a href="https://www.audible.com/pd/Hope-Starts-Small-Audiobook/B0DZPCHT4M" target="_blank" rel="noopener">The audiobook on Audible
+      <span class="note">Narrated by the author &middot; 5 hrs 14 mins</span></a>
+    <a href="https://danielsweetser.substack.com" target="_blank" rel="noopener">Hear it read aloud
+      <span class="note">The author reads the book aloud, chapter by chapter, on Growing In Grace</span></a>
+  </section>
+
+  <section class="links">
+    <h2>Read</h2>
+    <a href="https://www.amazon.com/dp/B0DXVKQHZ2" target="_blank" rel="noopener">The book on Amazon</a>
+  </section>
+
+  <section class="about">
+    <h2>About the author</h2>
+    <p>Daniel Sweetser is a follower of Jesus, husband and father, software engineer, and wanna-be farmer/winemaker who lives with his wife and three kids in upstate New York. He gets up way too early, drinks way too much coffee, and has an inordinate appreciation for blueberry plants, especially when they are just getting started.</p>
+  </section>
+
+  <section class="game">
+    <h2>Play</h2>
+    <p>There is a game, too — walk Frank&rsquo;s road from the house to the barn, gather the plants, and tend the field. Free, in your browser.</p>
+    <a class="play" href="play.html">Play the game</a>
+  </section>
+
+  <footer>&copy; 2025 Daniel Sweetser</footer>
+</main>
 <script data-goatcounter="https://hopestartssmall.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>
