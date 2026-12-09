@@ -123,11 +123,43 @@
     color: var(--soft);
     font-size: 0.88rem;
   }
+  @media (min-width: 1024px) {
+    main {
+      max-width: 1160px;
+      padding: 72px 48px 48px;
+      text-align: left;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 64px;
+      align-items: start;
+    }
+    img.cover { width: 340px; max-width: none; }
+    h1 { font-size: 3.1rem; margin: 6px 0 6px; }
+    .byline { font-size: 1.1rem; margin-bottom: 34px; }
+    .blurb { font-size: 1.22rem; margin: 0 0 36px; max-width: 36em; }
+    blockquote { margin: 0; max-width: 32em; font-size: 1.3rem; }
+    .cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 64px;
+      margin-top: 56px;
+    }
+    .cols section { margin-top: 0; padding-top: 26px; }
+    .cols section:nth-child(n+3) { margin-top: 36px; }
+    .links a { margin: 0 0 12px; max-width: 380px; }
+    .about p { margin: 0; }
+    .game p { margin: 0 0 18px; }
+    footer { text-align: center; }
+  }
 </style>
 </head>
 <body>
 <main>
+  <div class="hero">
   <img class="cover" src="assets/cover.jpg" alt="The cover of Hope Starts Small: a small green seedling rising from dark soil">
+  <div class="hero-text">
   <h1>Hope Starts Small</h1>
   <p class="byline">a novel by Daniel Sweetser</p>
 
@@ -137,7 +169,10 @@
     &ldquo;Seeds had become valuable to him, like a promise made and kept.&rdquo;
     <span class="from">— from the first chapter</span>
   </blockquote>
+  </div>
+  </div>
 
+  <div class="cols">
   <section class="links">
     <h2>Listen</h2>
     <a href="https://www.audible.com/pd/Hope-Starts-Small-Audiobook/B0DZPCHT4M" target="_blank" rel="noopener">The audiobook on Audible
@@ -161,6 +196,7 @@
     <p>There is a game, too — walk Frank&rsquo;s road from the house to the barn, gather the plants, and tend the field. Free, in your browser.</p>
     <a class="play" href="play.html">Play the game</a>
   </section>
+  </div>
 
   <footer>&copy; 2025 Daniel Sweetser</footer>
 </main>
